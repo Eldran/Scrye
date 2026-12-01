@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;   // Avalonia 12: TryGetTextAsync is an extension method
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Scrye.App.ViewModels;
@@ -390,6 +392,28 @@ public partial class MainWindow : Window
     private int _tabIndex = -1;
     private string _tabLast = "";
 
+    /// <summary>
+    /// Paste into the command line. The box is one line, and left to itself it keeps the first
+    /// line of whatever is on the clipboard and throws the rest away - so a note for a board
+    /// went in a line at a time. The paste is taken over here: one line goes into the box at
+    /// the caret as it always did; several are handed to the world, which holds them until
+    /// Enter (see <see cref="WorldViewModel.HoldPaste"/>).
+    /// </summary>
+    private async void OnInputPasting(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox box || box.DataContext is not WorldViewModel vm) return;
+        if (TopLevel.GetTopLevel(box)?.Clipboard is not { } clipboard) return;
+        e.Handled = true;   // before the first await: after it the box has already pasted
+        try
+        {
+            string? text = await clipboard.TryGetTextAsync();
+            IReadOnlyList<string> lines = Scrye.Core.Text.PasteText.Lines(text);
+            if (lines.Count == 1) box.SelectedText = lines[0];   // at the caret, over a selection
+            else if (lines.Count > 1) vm.HoldPaste(lines);
+        }
+        catch (Exception) { }   // a clipboard another program holds open: nothing to paste
+    }
+
     private void OnInputKeyDown(object? sender, KeyEventArgs e)
     {
         if (sender is not TextBox box || box.DataContext is not WorldViewModel vm) return;
@@ -423,7 +447,8 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.Escape:                              // clear the input; on an empty one, back to live
-                if (string.IsNullOrEmpty(box.Text)) ForScrollback(vm, p => p.JumpToLive());
+                // on an empty box Esc first drops a held paste, and only then means "back to live"
+                if (string.IsNullOrEmpty(box.Text) && !vm.DropPaste()) ForScrollback(vm, p => p.JumpToLive());
                 box.Text = "";
                 box.CaretIndex = 0;
                 e.Handled = true;

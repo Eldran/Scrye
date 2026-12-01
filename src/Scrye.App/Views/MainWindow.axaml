@@ -224,7 +224,8 @@
                                                  PlaceholderText="type a command and press Enter…"
                                                  Classes="terminalinput"
                                                  AutomationProperties.Name="Command input"
-                                                 KeyDown="OnInputKeyDown" />
+                                                 KeyDown="OnInputKeyDown"
+                                                 PastingFromClipboard="OnInputPasting" />
                                     </DockPanel>
 
                                     <!-- running-sequence status strip (visible while a sequence runs) -->

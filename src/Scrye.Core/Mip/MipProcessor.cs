@@ -174,6 +174,7 @@ public sealed class MipProcessor
         if (p.Length < 3) return;
         string marker = p[0], source = p[1], msg = p[2];
         if (source is "0" or "") return;
+        msg = UnwrapChatText(msg);
         Tell?.Invoke(marker == "x" ? $"{OutgoingTellPrefix}{source}: {msg}" : $"{source}: {msg}");
     }
 
@@ -184,9 +185,45 @@ public sealed class MipProcessor
             || data.Contains("[PARTY] coins called by") || data.Contains("[PARTY] Divvy of")) return;
         string[] p = data.Split('~', 4);
         if (p.Length < 4) return;
-        string channel = p[1], msg = p[3];
+        string channel = p[1], msg = UnwrapChatText(p[3]);
         if (msg.Length == 0) return;
+        if (IsPartyCoinNotice(channel, msg)) return;
         Channel?.Invoke(channel, msg);
+    }
+
+    /// <summary>
+    /// A long tell reaches the chat feed already wrapped for an 80-column terminal: the server
+    /// breaks the line and indents the continuation, and what arrives is the break as a run of
+    /// eight or nine spaces in mid-sentence ("the traces of        my steps", capture of
+    /// 25 Nov 2026). A pane wraps for itself, so the server's wrap is undone: a line break with
+    /// its indent, or any run of three or more blanks, becomes one space. Two spaces are left
+    /// alone - that is somebody's typing after a full stop, not a wrap.
+    /// </summary>
+    public static string UnwrapChatText(string text)
+        => text.IndexOf("   ", StringComparison.Ordinal) < 0 && text.IndexOfAny(WrapChars) < 0
+            ? text
+            : Regex.Replace(text, @"[ \t]*[\r\n]+[ \t]*|[ \t]{3,}", " ").Trim();
+
+    private static readonly char[] WrapChars = { '\r', '\n', '\t' };
+
+    /// <summary>
+    /// The party's coin bookkeeping ("Divvy of 2550 coins called by Elifas.") - one line per
+    /// kill in a farming party, which buries the talk in a chat pane. Both chat feeds ask here,
+    /// because the first filter only knew the MIP frame's "[PARTY] ..." spelling and the GMCP
+    /// feed sends the same notice as channel "ptell" with a bare text (seen 1 Dec 2026).
+    /// The notice has to START the line: a player who types "divvy of" on the party channel
+    /// arrives as "Name: divvy of ...", and is talk.
+    /// </summary>
+    public static bool IsPartyCoinNotice(string channel, string text)
+    {
+        const string tag = "[PARTY]";
+        string t = text.TrimStart();
+        if (t.StartsWith(tag, StringComparison.OrdinalIgnoreCase)) t = t[tag.Length..].TrimStart();
+        else if (!channel.Trim().Equals("ptell", StringComparison.OrdinalIgnoreCase)) return false;
+        return t.StartsWith("Divvy of", StringComparison.Ordinal)
+            || t.StartsWith("GOLD divvy called by", StringComparison.Ordinal)
+            || t.StartsWith("All gold divvied", StringComparison.Ordinal)
+            || t.StartsWith("coins called by", StringComparison.Ordinal);
     }
 
     // strip 3k gline colour tags like "<r", "<g", ">" and "red:" colour-words

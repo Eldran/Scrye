@@ -1576,11 +1576,51 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     /// session's own work; silently dropped once the world has been disposed.</summary>
     public void PostToSession(Action action) => _session.Post(action);
 
+    // ---- a paste of several lines ------------------------------------------------------
+    private IReadOnlyList<string>? _heldPaste;
+
+    /// <summary>Several lines were pasted into the command line. They are HELD, not sent: a
+    /// paste is the one input that can be a mistake of two hundred lines, so it waits for an
+    /// Enter on an empty command line (Esc drops it). A second paste replaces the first.</summary>
+    public void HoldPaste(IReadOnlyList<string> lines)
+    {
+        if (lines.Count == 0) return;
+        _heldPaste = lines;
+        static string Show(string l) => l.Length > 60 ? l[..60] + "..." : l;
+        AppendSystem($"paste: {lines.Count} lines held - Enter on an empty command line sends them as they are "
+                     + "(no aliases, no ';' splitting), Esc drops them");
+        AppendSystem("  first: " + Show(lines[0]));
+        AppendSystem("  last:  " + Show(lines[^1]));
+    }
+
+    /// <summary>Drop a held paste. False when there was none, so Esc can go on to mean what it
+    /// meant before.</summary>
+    public bool DropPaste()
+    {
+        if (_heldPaste is null) return false;
+        _heldPaste = null;
+        AppendSystem("paste dropped");
+        return true;
+    }
+
+    private bool SendHeldPaste()
+    {
+        if (_heldPaste is not { } lines) return false;
+        _heldPaste = null;
+        foreach (string line in lines)
+        {
+            _pending.Enqueue(Line.FromText("> " + line, EchoColour));
+            _session.SubmitVerbatim(line);
+        }
+        return true;
+    }
+
     /// <summary>The command line's Enter handler: take what is in the input box, record it
     /// for recall, and run it through the pipeline as local input.</summary>
     private void Submit()
     {
         string text = Input ?? "";
+        if (text.Length == 0 && SendHeldPaste()) return;
         // "Keep the last command" leaves it in the box instead of clearing; the view then
         // selects it, so Enter alone repeats it and the next keystroke replaces it. An empty
         // submit has nothing to keep. Set BEFORE the command goes out, as the clear always was,

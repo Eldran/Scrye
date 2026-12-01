@@ -128,6 +128,30 @@ public class CommandSeparatorTests
 
     // ---- what the MUD authored ---------------------------------------------
 
+    // ---- what was pasted ----------------------------------------------------
+
+    [Fact]
+    public void A_pasted_line_goes_out_as_it_is_past_separators_and_aliases()
+    {
+        // MudSession.SubmitVerbatim, which a multi-line paste uses: a note for a board is
+        // prose. "gg" is an alias and ';' a separator when TYPED; pasted they are text, and
+        // a blank line is a blank line.
+        MudSession s = NewSession();
+        s.Automation.AddAlias(new AliasDef { Name = "gg", Pattern = "gg", Send = "get all" });
+        s.SubmitVerbatim("gg");
+        s.SubmitVerbatim("first; second");
+        s.SubmitVerbatim("");
+
+        var mailbox = (Channel<SessionMessage>)typeof(MudSession)
+            .GetField("_mailbox", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(s)!;
+        var posted = new List<SessionMessage.Invoke>();
+        while (mailbox.Reader.TryRead(out SessionMessage? msg))
+            if (msg is SessionMessage.Invoke i) posted.Add(i);
+        foreach (SessionMessage.Invoke i in posted) i.Action();
+
+        Assert.Equal(new[] { "gg", "first; second", "" }, Outbox(s));
+    }
+
     [Fact]
     public void An_MXP_command_link_is_never_split() =>
         // MudSession.SubmitLiteral, which WorldViewModel.HandleCommandLink uses. "look;quit"

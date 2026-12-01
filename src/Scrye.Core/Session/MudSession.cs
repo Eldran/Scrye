@@ -669,6 +669,20 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// </summary>
     public void SubmitLiteral(string text, IdleSource source = IdleSource.OutputLink) =>
         _mailbox.Writer.TryWrite(new SessionMessage.UserInput(text, Split: false, Source: source));
+
+    /// <summary>Send one line to the MUD exactly as it is: no ';' splitting and NO aliases,
+    /// plugin or profile. For pasted text - a note for a board is prose, and a sentence that
+    /// happens to match an alias (regex aliases are unanchored) must still arrive as the
+    /// sentence. It is still the user: it counts for the idle guard and goes in the transcript
+    /// like a typed line. An empty line is sent as an empty line.</summary>
+    public void SubmitVerbatim(string text, IdleSource source = IdleSource.Keyboard) =>
+        Post(() =>
+        {
+            NoteActivity(source, text);
+            _events.Emit(SessionEventKind.InputSubmitted, text);
+            _logger?.Log("> " + text, InputColour);
+            _mailbox.Writer.TryWrite(new SessionMessage.SendText(text));
+        });
     public void RunScript(string code) => _mailbox.Writer.TryWrite(new SessionMessage.RunScript(code));
     public void SendGmcp(string package, string json) => _telnet.SendGmcp(package, json);
 
@@ -1157,8 +1171,12 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
                 o.TryGetProperty(name, out System.Text.Json.JsonElement e)
                 && e.ValueKind == System.Text.Json.JsonValueKind.String ? e.GetString() ?? "" : "";
             string channel = Str(root, "channel");
-            string text = Str(root, "text");
+            // a long line arrives pre-wrapped by the server, the break left as a run of blanks
+            string text = MipProcessor.UnwrapChatText(Str(root, "text"));
             if (channel.Length == 0 || text.Length == 0) return;   // not a chat line we can file
+            // the party's per-kill coin notices are bookkeeping, not chat - the same lines the
+            // MIP path drops, asked of the raw text before a talker is put in front of it
+            if (MipProcessor.IsPartyCoinNotice(channel, text)) return;
             // WHO said it: channels are inconsistent about embedding the speaker - vik sends
             // "Rictor: neigh" while gossip sends a bare "yep" with the name only in `talker`.
             // When the talker is nowhere in the text, prepend it; when it already appears -

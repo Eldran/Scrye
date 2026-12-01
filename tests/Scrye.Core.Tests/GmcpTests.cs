@@ -140,6 +140,53 @@ public class GmcpTests
     }
 
     [Fact]
+    public void Gmcp_chat_drops_the_party_coin_notices()
+    {
+        // 1 Dec 2026: a farming party filled the chat pane with "[ptell] Divvy of 2550 coins
+        // called by Elifas." - the MIP path had a filter for it, the GMCP path had none.
+        // Party TALK stays, and so does the same wording on any other channel.
+        MudSession s = Connected(out TelnetLayer telnet, out _);
+        var got = new List<(string Ch, string Msg)>();
+        s.ChannelMessage += (ch, msg) => got.Add((ch, msg));
+
+        telnet.Process(Sub("Comm.Channel.Text { \"text\": \"Divvy of 2550 coins called by Elifas.\", \"talker\": \"Elifas\", \"prefix\": \"[PARTY]\", \"channel\": \"ptell\" }"));
+        telnet.Process(Sub("Comm.Channel.Text { \"text\": \"Elifas: Divvy of the loot later?\", \"talker\": \"Elifas\", \"channel\": \"ptell\" }"));
+        telnet.Process(Sub("Comm.Channel.Text { \"text\": \"Divvy of what?\", \"talker\": \"Brynhild\", \"channel\": \"gossip\" }"));
+
+        Assert.Equal(2, got.Count);
+        Assert.Equal(("ptell", "Elifas: Divvy of the loot later?"), got[0]);
+        Assert.Equal(("gossip", "Brynhild: Divvy of what?"), got[1]);
+    }
+
+    [Fact]
+    public void Gmcp_chat_undoes_the_servers_line_wrap()
+    {
+        // A long tell arrives wrapped for 80 columns, each break left as a run of blanks
+        // (capture, Keyser, 25 Nov 2026). The pane wraps for itself; two spaces after a
+        // full stop are somebody's typing and stay.
+        MudSession s = Connected(out TelnetLayer telnet, out _);
+        var got = new List<(string Ch, string Msg)>();
+        s.ChannelMessage += (ch, msg) => got.Add((ch, msg));
+
+        telnet.Process(Sub("Comm.Channel.Text { \"text\": \"so i thought it would wipe out the traces of        my steps.  but it didnt entirely. kept sending me to the electric         level 3\", \"talker\": \"Sermi\", \"prefix\": \"Sermi tells you:\", \"channel\": \"tell\" }"));
+
+        (string ch, string msg) = Assert.Single(got);
+        Assert.Equal("tell", ch);
+        Assert.Equal("Sermi: so i thought it would wipe out the traces of my steps.  but it didnt entirely. kept sending me to the electric level 3", msg);
+    }
+
+    [Theory]
+    [InlineData("ptell", "Divvy of 2550 coins called by Elifas.", true)]
+    [InlineData("party", "[PARTY] Divvy of 2550 coins called by Elifas.", true)]
+    [InlineData("party", "[PARTY] GOLD divvy called by Elifas", true)]
+    [InlineData("party", "[PARTY] All gold divvied", true)]
+    [InlineData("ptell", "coins called by Elifas", true)]
+    [InlineData("ptell", "Elifas: Divvy of the loot later?", false)]
+    [InlineData("gossip", "Divvy of what?", false)]
+    public void Party_coin_notice_is_told_from_party_talk(string channel, string text, bool noise)
+        => Assert.Equal(noise, Scrye.Core.Mip.MipProcessor.IsPartyCoinNotice(channel, text));
+
+    [Fact]
     public void Gmcp_chat_names_the_talker_when_the_text_does_not()
     {
         // Channels are inconsistent: vik embeds "Rictor: neigh", gossip sends a bare "yep"
