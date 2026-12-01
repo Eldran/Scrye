@@ -281,6 +281,18 @@ local stats   = { told = 0, walked = 0, contradictions = 0, desyncs = 0, new = 0
 local quiet_timer, flush_timer
 local warned  = false
 local drawing = true      -- keep the panel up to date (persisted)
+-- ONE DRAW PER ARRIVAL (1.22.1). An arrival is three messages - Room.Info, the farmer's new
+-- leg (a state watch), Room.Map - and each used to end in a full draw(): three of them, about
+-- 130 ms on the session loop per room walked (.profile, 1 Dec 2026). Where the server sends
+-- Room.Map after every Room.Info, the arrival's draw now waits for it: Room.Info only marks
+-- the draw as owed, the route watch sees it is owed and leaves it, and Room.Map pays it with
+-- the sight marks already in. A timer pays it instead when no Room.Map comes, and that miss
+-- puts the mapper back to drawing on Room.Info until the next Room.Map is seen.
+-- The state lives in HL, not in locals: this chunk is at Lua's limit of 200.
+HL.map_feed = false      -- a Room.Map has followed a Room.Info on this connection
+HL.draw_owed = false     -- an arrival's draw is waiting for its Room.Map
+HL.owed_timer = nil
+HL.OWED_WAIT = 0.3       -- seconds the owed draw waits before it is paid without a grid
 local layout  = nil       -- { map=, at={num->{x,y,z}}, cells=, stretched=, id= }
 local view_z  = nil       -- level being looked at, nil = follow the player
 local all_sections = false  -- draw every section of a level, not just the nearest (persisted)
@@ -1050,7 +1062,16 @@ local function on_room_info(json)
   view_z = nil          -- moving means we care about our own level again
   if route_show and moved then route_show = nil end   -- a shown route is for where you stood
   los = nil             -- the sight marks were from the room we left; Room.Map redraws them
-  draw()
+  if HL.map_feed and drawing then
+    HL.draw_owed = true      -- Room.Map is on its way: it draws this arrival, once
+    if HL.owed_timer then scrye.cancel(HL.owed_timer) end
+    HL.owed_timer = scrye.after(HL.OWED_WAIT, function()
+      HL.owed_timer = nil
+      if HL.draw_owed then HL.map_feed = false ; draw() end   -- no grid came: stop waiting for them
+    end)
+  else
+    draw()
+  end
   -- The position oracle for other plugins: every mapped arrival, exactly as stored. Held
   -- and sea arrivals never reach this line, so the feed goes quiet exactly when the map
   -- does. Emitted before walk_arrived so a listener hears the room before any step the
@@ -2444,6 +2465,7 @@ end
 do
   local base_draw = draw
   draw = function()
+    HL.draw_owed = false     -- whoever draws, the arrival is on screen (1.22.1)
     base_draw()
     if drawing then scrye.setState(P .. "explore", explore_line()) end
   end
@@ -4129,7 +4151,9 @@ scrye.addPanel{
 }
 scrye.setState(P .. "legend", legend_text())   -- static: the palette does not change at runtime
 if scrye.watch then scrye.watch(FARMER_RULES, function() draw() end) end   -- a rule set is a redraw
-if scrye.watch then scrye.watch(FARMER_ROUTE, function() draw() end) end   -- so is the farmer's next leg
+if scrye.watch then scrye.watch(FARMER_ROUTE, function()                    -- so is the farmer's next leg,
+  if not HL.draw_owed then draw() end                                           -- unless the arrival's draw will show it
+end) end
 
 scrye.every(1, function() clock = clock + 1 end)
 
@@ -4166,7 +4190,7 @@ scrye.onGmcp("Room.Contents", function(json)
 end)
 
 -- Room.Map: the line-of-sight grid, walked from '@' along the store's exits (see los)
-scrye.onGmcp("Room.Map", function(json)
+HL.los_from = function(json)
   local ok, t = pcall(scrye.json.decode, json)
   if not ok or type(t) ~= "table" or type(t.rows) ~= "table" or not here or not rooms[here] then return end
   local rows = t.rows
@@ -4200,8 +4224,13 @@ scrye.onGmcp("Room.Map", function(json)
       end
     end
   end
-  los = out
-  draw()
+  return out
+end
+scrye.onGmcp("Room.Map", function(json)
+  HL.map_feed = true
+  local out = HL.los_from(json)
+  if out then los = out ; draw()
+  elseif HL.draw_owed then draw() end   -- a grid that cannot be read still ends the wait
 end)
 
 -- The Maps tab, refreshed with the drawing. Alphabetical, and filtered by the search box
@@ -4539,7 +4568,11 @@ scrye.addTrigger{ pattern = "^You cannot go ", regex = true, run = function()
 end }
 scrye.onCommand(on_command)
 scrye.onConnect(arm_quiet_check)
-scrye.onDisconnect(function() walk_stop(nil) ; save(true) end)
+scrye.onDisconnect(function()
+  HL.map_feed, HL.draw_owed = false, false
+  if HL.owed_timer then scrye.cancel(HL.owed_timer) ; HL.owed_timer = nil end
+  walk_stop(nil) ; save(true)
+end)
 -- The idle guard: stop what we are driving and stay stopped. A walk that
 -- silently resumes because you typed 'look' is the surprise the guard exists
 -- to prevent.

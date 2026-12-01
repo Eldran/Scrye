@@ -2811,10 +2811,11 @@ do
   mapg("path 6")
   check(tile(-2, 2) == "m" and tile(-2, 4) == "p" and tile(-2, 6) == "t", "sight marks are drawn over a route")
   -- they are for the room you saw them from: a move clears them until the next grid
+  -- (since 1.22.1 the arrival's draw waits for its Room.Map, so the grid is the judge)
   cmd("n") ; room('{ "num": 2, "name": "Two", "area": "Test", "exits": { "s": 1, "e": 3 } }')
-  check(tile(0, 2) == "#" and tile(0, 4) == "#", "a move clears the sight marks")
-  -- a grid the store cannot walk (no '@') is ignored
+  -- a grid the store cannot walk (no '@') is ignored - and still draws the arrival
   room_map('{ "rows": [ "m-m" ] }')
+  check(tile(0, 2) == "#" and tile(0, 4) == "#", "a move clears the sight marks")
   check(tile(0, 2) == "#", "a grid without '@' paints nothing")
   -- and a hop is only taken over a link glyph: an 'm' with no line to it is not reached
   room_map('{ "rows": [ "@ m" ] }')
@@ -4427,6 +4428,98 @@ do
   store["zoom"] = "77"
   fresh_client(true) ; load_plugin() ; room(R(3))
   check(width() == 41, "zoom: a stored level that is not one is ignored")
+end
+
+-- ============================================================
+-- ONE DRAW PER ARRIVAL (1.22.1). An arrival is Room.Info, the farmer's new leg and Room.Map,
+-- and each used to draw: three full draws a room (.profile, 1 Dec 2026). Where Room.Map
+-- follows Room.Info the arrival is drawn once, by Room.Map; without the feed nothing changed.
+-- ============================================================
+do
+  local draws
+  local function world()
+    fresh_client() ; load_plugin()
+    local set = scrye.setState
+    scrye.setState = function(k, v)
+      if k == "plugin.3s-map-gmcp.grid" then draws = draws + 1 end
+      set(k, v)
+    end
+    draws = 0
+    room('{ "num": 1, "name": "One",   "area": "Test", "exits": { "n": 2 } }')
+    cmd("n") ; room('{ "num": 2, "name": "Two",   "area": "Test", "exits": { "s": 1, "e": 3 } }')
+  end
+  local function room_map(rows)
+    for _, h in ipairs(gmcp_hooks) do if h.pkg == "Room.Map" then h.fn(rows) end end
+  end
+  local function farmer_route(v)
+    state["plugin.3s-farmer.route"] = v
+    for _, w in ipairs(watch_hooks) do if w.prefix == "plugin.3s-farmer.route" then w.fn(v, w.prefix) end end
+  end
+  local function tile(dr, dc)
+    local mr, mc = find_char("@")
+    return (grid_rows()[mr + dr] or ""):sub(mc + dc, mc + dc)
+  end
+  local THREE = '{ "num": 3, "name": "Three", "area": "Test", "exits": { "w": 2 } }'
+  local TWO   = '{ "num": 2, "name": "Two",   "area": "Test", "exits": { "s": 1, "e": 3 } }'
+
+  -- no Room.Map seen yet: an arrival draws at once, as it always did
+  world()
+  draws = 0
+  cmd("e") ; room(THREE)
+  check(draws == 1 and tile(0, -2) == "#" and tile(0, 2) ~= "#", "one draw: without a Room.Map feed the arrival draws on Room.Info")
+  farmer_route("2,3")
+  check(draws == 2, "one draw: ...and the farmer's route draws when it changes")
+
+  -- with the feed: Room.Info and the route wait, Room.Map draws all three at once
+  world()
+  room_map('{ "rows": [ "@-O" ] }')              -- the feed shows itself
+  draws = 0
+  local before = state["plugin.3s-map-gmcp.grid"]
+  cmd("e") ; room(THREE)
+  check(draws == 0 and state["plugin.3s-map-gmcp.grid"] == before, "one draw: with the feed, Room.Info leaves the draw to Room.Map")
+  farmer_route("3,2")
+  check(draws == 0, "one draw: ...and so does the farmer's new leg")
+  room_map('{ "rows": [ "m-@" ] }')
+  check(draws == 1, "one draw: Room.Map draws the arrival, once")
+  check(tile(0, 2) ~= "#" and tile(0, 2) ~= "s" and tile(0, 2) ~= "t", "one draw: ...at the new room, the east end")
+  check(tile(0, -2) == "m", "one draw: ...with the sight marks in")
+  check(status_line():find("farmer's route", 1, true) ~= nil, "one draw: ...and the farmer's leg")
+  farmer_route("")
+  check(draws == 2, "one draw: a route that changes between arrivals still draws at once")
+
+  -- a click, a command, anything that draws meanwhile pays the debt: Room.Map is then one more
+  cmd("w") ; room(TWO)
+  draws = 0
+  mapg("redraw")
+  check(draws == 1 and tile(0, 2) == "#", "one draw: a redraw asked for while one is owed draws now")
+  farmer_route("2,1")
+  check(draws == 2, "one draw: ...and the debt is paid, so the route draws again")
+
+  -- a grid that cannot be read (no '@') still ends the wait
+  farmer_route("")
+  cmd("e") ; room(THREE)
+  draws = 0
+  room_map('{ "rows": [ "m-m" ] }')
+  check(draws == 1, "one draw: a grid without '@' still draws the arrival")
+
+  -- no Room.Map comes: the timer draws, and the mapper stops waiting for grids
+  cmd("w") ; room(TWO)
+  draws = 0
+  check(timer_secs[next_timer] == 0.3, "one draw: the owed draw is on a 0.3 s timer")
+  fire_timers()
+  check(draws == 1 and tile(0, 2) == "#", "one draw: with no Room.Map the timer draws the arrival")
+  cmd("e") ; room(THREE)
+  check(draws == 2, "one draw: ...and the next arrival draws on Room.Info again")
+  fire_timers()
+  check(draws == 2, "one draw: ...with nothing left on a timer to draw twice")
+
+  -- the wait does not outlive the connection
+  room_map('{ "rows": [ "O-@" ] }')
+  cmd("w") ; room(TWO)
+  disconnect() ; connect()
+  draws = 0
+  room(THREE)
+  check(draws >= 1, "one draw: after a reconnect the first arrival draws without waiting")
 end
 fresh_client() ; load_plugin()
 
