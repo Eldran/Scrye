@@ -940,5 +940,46 @@ STORE = {}
 -- are links the player clicks
 check(scrye.send == nil, "the client stub has no send, and the plugin never asked for one")
 
+-- ============================================================
+-- 0.16.0 (capture of 1 Dec 2026): Craft.Market as generations of numbered chunks,
+-- mkt_<gen>_<i>_<n>_<kind>, the way Craft.Jobs has come since 25 Nov. Read with the old
+-- merge the Market tab stood empty and every generation left three keys behind.
+-- ============================================================
+do
+  local S1 = [==[{ "full": 1, "mkt_334_1_3_s": [ { "type": "sell", "recipe": "prod-1101-1H_spear@voidiron", "recipe_name": "Bone Forge - Void Iron Spear", "price": 10, "player": "zev", "id": 2, "created": 1796003546 }, { "type": "sell", "recipe": "prod-1101-1H_spear@voidiron", "recipe_name": "Bone Forge - Void Iron Spear", "price": 10, "player": "zev", "id": 3, "created": 1796003552 } ] }]==]
+  local M1 = [==[{ "full": 1, "mkt_334_2_3_m": [ { "type": "sell", "material": 2301, "price": 1, "material_name": "Rune Fragments", "qty": 50, "id": 10, "player": "core", "created": 1795989334 }, { "type": "sell", "material": 2203, "price": 1, "material_name": "Frost Petals", "qty": 50, "id": 11, "player": "core", "created": 1795989392 } ] }]==]
+  local L1 = [==[{ "full": 1, "mkt_334_3_3_l": [ ] }]==]
+  fresh_client() ; dofile(PLUGIN) ; fire_timers()
+  gmcp("Craft.Market", S1) ; gmcp("Craft.Market", M1) ; fire_timers()
+  check(not has("market_orders", "Rune Fragments"), "market chunks: two of three chunks draw nothing")
+  gmcp("Craft.Market", L1) ; fire_timers()
+  check(has("market_orders", "50 Rune Fragments") and has("market_orders", "50 Frost Petals"),
+        "market chunks: a whole generation lists the material orders")
+  check(has("market_orders", "Bone Forge - Void Iron Spear") and has("market_orders", "zev"),
+        "market chunks: ...and the scroll orders")
+  check(has("market_head", "0 token exchange(s)   2 material order(s)   2 scroll order(s)"),
+        "market chunks: the heading counts them")
+  check(not has("market_head", "mkt") and not has("raw", "mkt_"), "market chunks: no chunk key is shown as a list")
+
+  -- the next generation REPLACES: an order that is gone is gone, and nothing piles up
+  gmcp("Craft.Market", [==[{ "full": 1, "mkt_32e_1_2_m": [ { "type": "buy", "material": 2301, "price": 3, "material_name": "Star Silver", "qty": 5, "id": 12, "player": "keyser", "created": 1796003546 } ] }]==])
+  gmcp("Craft.Market", [==[{ "full": 1, "mkt_32e_2_2_l": [ ] }]==]) ; fire_timers()
+  check(has("market_orders", "5 Star Silver") and not has("market_orders", "Rune Fragments"),
+        "market chunks: a new generation replaces the old one's orders")
+  check(not has("market_orders", "Void Iron Spear") and has("market_head", "1 material order(s)   0 scroll order(s)"),
+        "market chunks: a kind the new generation does not carry is empty")
+
+  -- a kind nobody has named, with something in it: the Raw tab, under its letter
+  gmcp("Craft.Market", [==[{ "full": 1, "mkt_338_1_2_x": [ { "id": 7, "player": "timmy", "give_qty": 10 } ] }]==])
+  gmcp("Craft.Market", [==[{ "full": 1, "mkt_338_2_2_l": [ 4 ] }]==]) ; fire_timers()
+  check(has("raw", "kind x") and has("raw", "timmy"), "market chunks: an unnamed kind with rows is printed on the Raw tab")
+  check(has("raw", "kind l"), "market chunks: ...and so is 'l' the day it is not empty")
+
+  -- the named lists of before 1 Dec still read
+  fresh_client() ; dofile(PLUGIN) ; fire_timers()
+  gmcp("Craft.Market", '{ "full": 1, "material_orders": [ { "type": "sell", "material": 2301, "price": 1, "material_name": "Rune Fragments", "qty": 50, "id": 10, "player": "core", "created": 1795989334 } ] }') ; fire_timers()
+  check(has("market_orders", "50 Rune Fragments"), "market chunks: the named lists of before still read")
+end
+
 print(string.format("craft_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

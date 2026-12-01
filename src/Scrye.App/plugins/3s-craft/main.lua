@@ -2,8 +2,8 @@
 -- packages. 3Scapes only, any guild: crafting belongs to the character, not to a
 -- guild, so this sits beside 3s-vitals and 3s-merc rather than inside a guild HUD.
 --
--- 0.15.0, and early: the system went live on 16 Nov 2026 and is still being built on the
--- server, so this is written from nine captures of one character (Keyser, 16-29 Nov
+-- 0.16.0, and early: the system went live on 16 Nov 2026 and is still being built on the
+-- server, so this is written from ten captures of one character (Keyser, 16 Nov - 1 Dec
 -- 2026), who by the last had a dozen buildings, a production queue and goods to collect.
 -- Every field READ below
 -- was seen with a real value; what was only ever seen empty or zero is not guessed
@@ -43,6 +43,8 @@
 --                      recipe_name,recipe,price,player,created}], and auctions[]
 --                      orders[] scroll_auctions[] scroll_outbox[] (only ever seen
 --                      empty -> Raw tab). Paged, and one list can run over pages.
+--                      SINCE 1 DEC none of those names either: generations of numbered
+--                      chunks, mkt_<gen>_<i>_<n>_<kind> (see commit_market).
 --     Craft.Statedata  four pages: stock_used/stock_cap/souls/soul_cap/
 --                      soul_tiers[], then tokens_chaos[], tokens_fantasy[],
 --                      tokens_science[] ({level,realm,qty,name}); a token delta is
@@ -154,6 +156,7 @@ local EXTRA = {}         -- package -> { key -> value } for keys this plugin can
 local PLANS = {}         -- building -> { realm, needs, skill, cost, token, secs }: see the Structures feed
 local PLANPARTS = {}     -- "buildplans" / "buildplans_1" -> { [page] = rows }
 local JOBGEN = {}        -- generation -> { n = 9, chunks = { [i] = { kind = "q", list = {...} } } }: see commit_jobs
+local MKTGEN = {}        -- the same for Craft.Market: see commit_market
 local PARTS = {}         -- snapshot -> key -> { [page] = list } or { delta = list }: see merge_paged
 local MATS = nil         -- the stored materials, once a whole generation has arrived
 local MATGEN = {}        -- generation -> { count = n or nil, chunks = { [i] = [materials] } }
@@ -1495,7 +1498,59 @@ feed("Craft.Jobs", function(t)
   return changed
 end, "status", "raw")
 
-feed("Craft.Market", function(t) merge_paged(MARKET, t) end, "market", "raw")
+-- Craft.Market since 1 Dec 2026: the same change Craft.Jobs went through. No named lists;
+-- a GENERATION of numbered chunks, one key a message:
+--     mkt_<gen>_<i>_<n>_<kind>       "mkt_334_2_3_m" = generation 334 (hex), chunk 2 of 3
+-- with the kind in the last letter:
+--     s  scroll orders      [{id,type,recipe_name,recipe,price,player,created}]
+--     m  material orders    [{id,type,material_name,material,qty,price,player,created}]
+--     l  only ever seen empty ([ ]) - not named, so it goes to the Raw tab if it fills
+-- The token exchanges, which were always there before, have not come since - their letter
+-- is not known, and an unknown kind lands on the Raw tab as "kind x". As with the jobs a
+-- whole generation is the whole truth and replaces everything when its last chunk is here.
+-- (Read with the old merge, every generation left three new keys behind for good: 105
+-- messages, 105 lists in the snapshot, none of them drawn - the Market tab stood empty.)
+local MKT_KIND = { s = "scroll_orders", m = "material_orders" }
+local function commit_market(gen)
+  local g = MKTGEN[gen]
+  if not g then return false end
+  for i = 1, g.n do if not g.chunks[i] then return false end end
+  local new = { scroll_orders = {}, material_orders = {}, exchanges = {} }
+  local odd = {}
+  for i = 1, g.n do
+    local c = g.chunks[i]
+    local into = new[MKT_KIND[c.kind] or ""]
+    if not into then odd[c.kind] = odd[c.kind] or {}; into = odd[c.kind] end
+    for _, x in ipairs(c.list) do into[#into + 1] = x end
+  end
+  wipe(MARKET); PARTS[MARKET] = nil
+  for k, v in pairs(new) do MARKET[k] = v end
+  for kind, list in pairs(odd) do if #list > 0 then MARKET["kind " .. kind] = list end end
+  wipe(MKTGEN)       -- whatever else was half here is older
+  return true
+end
+
+feed("Craft.Market", function(t)
+  local old, changed = {}, false
+  for k, v in pairs(t) do
+    local gen, i, n, kind = k:match("^mkt_(%x+)_(%d+)_(%d+)_(%a+)$")
+    if gen and type(v) == "table" then
+      i, n = N(i), N(n)
+      if i >= 1 and i <= n then
+        MKTGEN[gen] = MKTGEN[gen] or { n = n, chunks = {} }
+        MKTGEN[gen].chunks[i] = { kind = kind, list = v }
+        if commit_market(gen) then changed = true end
+      end
+    elseif k ~= "full" then
+      old[k] = v
+    end
+  end
+  -- the named lists of before 1 Dec, should a server still send them
+  local named = false
+  for k in pairs(old) do if k ~= "page" and k ~= "pages" then named = true end end
+  if named then merge_paged(MARKET, old) ; changed = true end
+  return changed
+end, "market", "raw")
 
 feed("Craft.Event", function(t)
   -- {id} every two seconds: remembered, and not worth a redraw. The three lists
