@@ -2,8 +2,8 @@
 -- packages. 3Scapes only, any guild: crafting belongs to the character, not to a
 -- guild, so this sits beside 3s-vitals and 3s-merc rather than inside a guild HUD.
 --
--- 0.13.0, and early: the system went live on 16 Nov 2026 and is still being built on the
--- server, so this is written from eight captures of one character (Keyser, 16-25 Nov
+-- 0.15.0, and early: the system went live on 16 Nov 2026 and is still being built on the
+-- server, so this is written from nine captures of one character (Keyser, 16-29 Nov
 -- 2026), who by the last had a dozen buildings, a production queue and goods to collect.
 -- Every field READ below
 -- was seen with a real value; what was only ever seen empty or zero is not guessed
@@ -32,6 +32,11 @@
 --                      masterwork[] (only ever seen empty -> Raw tab). Paged since
 --                      20 Nov. SINCE 25 NOV none of those names: generations of
 --                      numbered chunks, jobs_<gen>_<i>_<n>_<kind> (see commit_jobs).
+--                      Since 29 Nov a queue also carries shortfall ("1 Smart Alloy")
+--                      and current_duration, and there is a settings chunk, kind a.
+--     Craft.Structures also buildplans / buildplans_<N>, paged: every building as
+--                      "name|realm|stands on|skill|cost|token|seconds" (29 Nov).
+--     Craft.Info(data) also upgrade_tiers ["tier|cost|seconds"], on a second page.
 --     Craft.Market     exchanges[{id,player,give_token,give_qty,want_token,
 --                      want_qty,created}], material_orders[{id,type,material_name,
 --                      material,qty,price,player,created}], scroll_orders[{id,type,
@@ -146,6 +151,8 @@ local REFS = {}          -- "refineries_3" -> ["Building|step|Material|a|b|c"]
 local CAT = {}           -- "catalogue_chaos_2" -> { [page] = [entries] }
 local EVENT = {}         -- last id, and the last non-empty finished/items/materials
 local EXTRA = {}         -- package -> { key -> value } for keys this plugin cannot name
+local PLANS = {}         -- building -> { realm, needs, skill, cost, token, secs }: see the Structures feed
+local PLANPARTS = {}     -- "buildplans" / "buildplans_1" -> { [page] = rows }
 local JOBGEN = {}        -- generation -> { n = 9, chunks = { [i] = { kind = "q", list = {...} } } }: see commit_jobs
 local PARTS = {}         -- snapshot -> key -> { [page] = list } or { delta = list }: see merge_paged
 local MATS = nil         -- the stored materials, once a whole generation has arrived
@@ -441,6 +448,46 @@ end
 
 -- Every building, grouped by realm: the ones chelp names first and in its order,
 -- then whatever the catalogue, the refinery list, bldgs or a build adds, by name.
+-- A building's realm: the build plans name it for every building there is (29 Nov 2026);
+-- before they arrive, the recipe catalogue does for the production buildings.
+local function building_realm(name)
+  return (PLANS[name] and PLANS[name].realm ~= "" and PLANS[name].realm) or cat_buildings()[name]
+end
+
+-- What the next step of a building costs, for the building list:
+--   not built   the build plan's own row: "400 dented  1h 00m", what it stands on
+--               ("needs Strip Mines" - a refinery and its extractor) and its skill
+--   T1 to T4    Craft.Info's upgrade_tiers, rows of "tier|cost|seconds": "T2: 800 scorched  4h 00m".
+--               The token is the realm's token of the tier being built - a T2 build was
+--               pending on "800 scorched" (25 Nov) - and a Global building takes some of
+--               each realm's.
+local function next_step(name, tier, realm)
+  if tier == 0 then
+    local p = PLANS[name]
+    if not p then return "" end
+    local t = comma(p.cost) .. " " .. p.token .. "  " .. span(p.secs)
+    if p.needs ~= "" then t = t .. "  needs " .. p.needs end
+    if p.skill ~= "" then t = t .. "  " .. p.skill end
+    return t
+  end
+  if type(INFO.upgrade_tiers) ~= "table" then return "" end
+  for _, row in ipairs(INFO.upgrade_tiers) do
+    local to, cost, secs = S(row):match("^(%d+)|(%d+)|(%d+)$")
+    if to and N(to) == tier + 1 then
+      local token = ""
+      if IS_REALM[realm or ""] then
+        local id = realm:lower() .. "_" .. to
+        local nm = token_name(id)
+        if nm ~= id then token = " " .. nm end
+      elseif realm == "Global" then
+        token = " each realm"
+      end
+      return "T" .. to .. ": " .. comma(cost) .. token .. "  " .. span(secs)
+    end
+  end
+  return ""
+end
+
 local function all_buildings()
   local groups, by, seen = {}, {}, {}
   local function group(realm)
@@ -458,19 +505,20 @@ local function all_buildings()
     for _, name in ipairs(k[2]) do put(k[1], name) end
   end
   local late = {}
-  for name, realm in pairs(cat_buildings()) do late[#late + 1] = { realm, name } end
+  for name, realm in pairs(cat_buildings()) do late[#late + 1] = { building_realm(name), name } end
+  for name in pairs(PLANS) do late[#late + 1] = { building_realm(name) or "Other", name } end
   for _, rows in pairs(REFS) do
     for _, row in ipairs(rows) do
       local name = S(row):match("^([^|]*)")
-      if name ~= "" and not cat_buildings()[name] then late[#late + 1] = { "Other", name } end
+      if name ~= "" and not building_realm(name) then late[#late + 1] = { "Other", name } end
     end
   end
-  for _, b in ipairs(BLDGS) do if not cat_buildings()[b.name] then late[#late + 1] = { "Other", b.name } end end
+  for _, b in ipairs(BLDGS) do if not building_realm(b.name) then late[#late + 1] = { "Other", b.name } end end
   for _, b in ipairs(builds()) do
-    if not cat_buildings()[S(b.building)] then late[#late + 1] = { "Other", S(b.building) } end
+    if not building_realm(S(b.building)) then late[#late + 1] = { "Other", S(b.building) } end
   end
   for _, p in ipairs(pending()) do
-    if type(p) == "table" and not cat_buildings()[S(p.building)] then late[#late + 1] = { "Other", S(p.building) } end
+    if type(p) == "table" and not building_realm(S(p.building)) then late[#late + 1] = { "Other", S(p.building) } end
   end
   table.sort(late, function(a, b)
     if a[1] ~= b[1] then return a[1] < b[1] end
@@ -528,6 +576,22 @@ local function mkadd(L)
 end
 
 -- ------------------------------------------------------------- Status tab
+-- The building list folds by realm (0.15.0): a click on a realm's heading runs
+-- 'crafthud fold <realm>', and a folded realm is one line - its name and how many of
+-- its buildings are built. Which realms are folded is kept in scrye.store (one string,
+-- "chaos,fantasy"), so it survives a restart; without a store it lasts the session.
+local FOLD = {}
+do
+  local ok, v = pcall(function() return scrye.store and scrye.store.get("fold") end)
+  if ok and type(v) == "string" then for r in v:gmatch("[^,]+") do FOLD[r] = true end end
+end
+local function save_fold()
+  local keys = {}
+  for r, on in pairs(FOLD) do if on then keys[#keys + 1] = r end end
+  table.sort(keys)
+  pcall(function() if scrye.store then scrye.store.set("fold", table.concat(keys, ",")) end end)
+end
+
 local ALLOC_PCT = nil     -- an extra share on a material's menu, set with 'crafthud pct <n>'
 
 local function build_line(b)
@@ -607,7 +671,10 @@ local function build_status()
         -- stalled: the job cannot start because a material is short (Joakim, 20 Nov 2026:
         -- one Smart Alloy missing). The feed does not say which, so the known recipe is
         -- asked what the job takes and the store how much of each there is.
-        if N(q.stalled) ~= 0 then
+        if N(q.stalled) ~= 0 and S(q.shortfall) ~= "" then
+          -- since 29 Nov 2026 the queue says what it is short of itself: "1 Smart Alloy"
+          add(col("warning,bold", "  STALLED") .. col("warning", " short of " .. S(q.shortfall)))
+        elseif N(q.stalled) ~= 0 then
           local why = ""
           for _, r in ipairs(known_recipes()) do
             if r.materials ~= "" and ((S(q.current_id) ~= "" and r.id:sub(-#S(q.current_id) - 1) == "-" .. S(q.current_id))
@@ -647,7 +714,7 @@ local function build_status()
         end
         -- the realm the command needs: the catalogue's for the building, else the realm
         -- the store gives one of its materials; with neither there is no menu
-        local realm = cat_buildings()[r.name]
+        local realm = building_realm(r.name)
         if not realm and MATS then
           for _, st in ipairs(r.stages) do
             for _, m in ipairs(MATS) do if S(m.name) == st.material and S(m.realm) ~= "" then realm = S(m.realm) end end
@@ -716,11 +783,19 @@ local function build_status()
   add("")
   add("-- Buildings --")
   add(col("dim", (have_bldgs and (#BLDGS .. " built") or "not listed yet")
-    .. "   click: cbuild info   right-click: build / upgrade"))
+    .. "   click: cbuild info   right-click: build / upgrade   click a realm: fold"))
   for _, g in ipairs(all_buildings()) do
     if #g.items > 0 then
-      add(col(REALM_COLOUR[g.realm] and (REALM_COLOUR[g.realm] .. ",bold") or "dim", g.realm))
-      for _, name in ipairs(g.items) do
+      local folded = FOLD[g.realm:lower()] == true
+      local built = 0
+      for _, name in ipairs(g.items) do if tier_of(name) > 0 then built = built + 1 end end
+      local hcol = REALM_COLOUR[g.realm] and (REALM_COLOUR[g.realm] .. ",bold") or "dim"
+      local head = g.realm:find("^%a+$")
+        and ("@{" .. hcol .. ",click=crafthud fold " .. g.realm:lower() .. "}" .. g.realm .. "@{}")
+        or col(hcol, g.realm)
+      if folded then head = head .. col("dim", "   " .. built .. " of " .. #g.items .. " built   (folded)") end
+      add(head)
+      for _, name in ipairs(folded and {} or g.items) do
         local tier, b = tier_of(name), build_of(name)
         local pad = string.rep(" ", math.max(1, 21 - #name))
         local line = "  " .. building_link(name, tier, b ~= nil, g.realm) .. pad
@@ -728,6 +803,10 @@ local function build_status()
         if b then line = line .. col("warning", "   building T" .. S(b.tier) .. ", " .. span(N(b.due) - now())) end
         local p = pending_of(name)
         if p then line = line .. col("warning", "   pending T" .. S(p.tier)) .. col("dim", ", " .. need_text(p)) end
+        if not b and not p then
+          local nxt = next_step(name, tier, g.realm)
+          if nxt ~= "" then line = line .. col("dim", "   " .. nxt) end
+        end
         add(line)
       end
     end
@@ -898,16 +977,29 @@ local function build_skills()
       end)
       local colour = IS_REALM[realm] and REALM_COLOUR[realm] or ANY_COLOUR
       if #L > 0 then L[#L + 1] = "" end
-      L[#L + 1] = col(colour .. ",bold", "-- " .. realm .. " --")
+      -- the heading folds its realm, as the building list's does (0.15.0): a click runs
+      -- 'crafthud foldskills <realm>', and a folded realm is its heading and a count
+      local fkey = realm:lower():gsub("%W", "")
+      local folded = FOLD["skills_" .. fkey] == true
+      local ready = 0
+      for _, k in ipairs(names) do if skill_group(SKILLS[k]) == 0 then ready = ready + 1 end end
+      L[#L + 1] = "@{" .. colour .. ",bold,click=crafthud foldskills " .. fkey .. "}-- " .. realm .. " --@{}"
+        .. (folded and (col("dim", "   " .. #names .. " skill" .. (#names == 1 and "" or "s"))
+              .. (ready > 0 and col("success,bold", "   " .. ready .. " xp ready") or "")
+              .. col("dim", "   (folded)")) or "")
       for _, k in ipairs(names) do
         local s = SKILLS[k]
         local g = skill_group(s)
         count[g] = count[g] + 1
+        if folded then goto continue end
         -- the trained rank, and the rank the banked xp has already earned when it is ahead
         local rank = S(s.rank)
         if N(s.xp_rank) > N(s.rank) then rank = rank .. " (xp " .. S(s.xp_rank) .. ")" end
         local xp = comma(s.into) .. "/" .. comma(N(s.into) + N(s.to_next))
-        local cost = S(s.train_cost) .. " " .. S(s.train_abbr)
+        -- the cost is in tokens of train_tier (salvaging at rank 25: "104 any", tier 2)
+        local cost = S(s.train_cost) .. " " .. S(s.train_abbr) .. (N(s.train_tier) > 0 and (" T" .. S(s.train_tier)) or "")
+        -- autotrain is the game's own switch, 0 on every skill so far
+        local auto = N(s.autotrain) ~= 0 and col("success", " auto") or ""
         -- the name is the link; the padding and the numbers after it are plain text in
         -- the same colour, so only the word itself is clickable
         local rest = string.rep(" ", math.max(1, 18 - #k)) .. string.format("%-9s %9s  %s", rank, xp, cost)
@@ -915,15 +1007,19 @@ local function build_skills()
           -- a locked skill is dim in any realm
           L[#L + 1] = skill_link(k, "dim", true) .. col("dim", rest .. " locked")
         else
+          -- train_have (29 Nov 2026) is how many of that token there are to pay with
           L[#L + 1] = skill_link(k, colour, false) .. col(colour, rest)
-            .. (g == 0 and col("success,bold", " xp ready") or "")
+            .. (g == 0 and (col("success,bold", " xp ready")
+                 .. (has(s, "train_have") and col("dim", "  have " .. comma(s.train_have)) or "")) or "")
+            .. auto
         end
+        ::continue::
       end
     end
   end
   scrye.setState(P .. "skills_head",
     count[0] .. " with the xp to train   " .. count[1] .. " open   " .. count[2] .. " locked"
-    .. "   click: chelp   right-click: train")
+    .. "   click: chelp   right-click: train   click a realm: fold")
   scrye.setState(P .. "skills", table.concat(L, "\n"))
 end
 
@@ -1023,9 +1119,25 @@ local function recipe_link(r, colour)
   return "@{" .. colour .. ",menu=" .. table.concat(entries, ";") .. click .. "}" .. r.name .. "@{}"
 end
 
+-- The refineries are worked from the Status page (crefine, allocate), so what they refine
+-- is left off this tab (0.15.0): a known recipe or a catalogue row whose building is one
+-- of the refineries Craft.Structures lists is not shown here.
+local function refinery_set()
+  local set = {}
+  for _, rows in pairs(REFS) do
+    for _, row in ipairs(rows) do
+      local name = S(row):match("^([^|]*)")
+      if name ~= "" then set[name] = true end
+    end
+  end
+  return set
+end
+
 local function build_recipes()
-  local list = recipe_buildings()
-  local known = known_recipes()
+  local refs = refinery_set()
+  local list, known = {}, {}
+  for _, b in ipairs(recipe_buildings()) do if not refs[b.name] then list[#list + 1] = b end end
+  for _, r in ipairs(known_recipes()) do if not refs[r.building] then known[#known + 1] = r end end
   if #list == 0 and #known == 0 then
     scrye.setState(P .. "recipes_head", "waiting for Craft.Recipes...")
     scrye.setState(P .. "recipes", "")
@@ -1248,6 +1360,24 @@ feed("Craft.Structures", function(t)
           end
         end
       end
+    elseif (k == "buildplans" or k:find("^buildplans_%d+$")) and type(v) == "table" then
+      -- every building there is, cut into numbered keys AND pages like the catalogue:
+      --   "Alloy Works|Science|Strip Mines||400|dented|3600"
+      --    name | realm | the building it stands on | its skill | cost | token | seconds
+      if page == 1 or not PLANPARTS[k] then PLANPARTS[k] = {} end
+      PLANPARTS[k][page] = v
+      wipe(PLANS)
+      for _, pages in pairs(PLANPARTS) do
+        for _, rows in pairs(pages) do
+          for _, row in ipairs(rows) do
+            local name, realm, needs, skill, cost, token, secs =
+              S(row):match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
+            if name and name ~= "" then
+              PLANS[name] = { realm = realm, needs = needs, skill = skill, cost = N(cost), token = token, secs = N(secs) }
+            end
+          end
+        end
+      end
     elseif k:find("^refineries") and type(v) == "table" then
       REFS[k] = v
     elseif k ~= "full" and k ~= "page" and k ~= "pages" then
@@ -1301,7 +1431,10 @@ end
 -- A list too long for one chunk runs over several of the same kind (ten ready items came
 -- as r, r, r, r), and a kind with nothing in it is simply absent - so a whole generation
 -- is the whole truth, and it replaces everything once its last chunk is here. Half a
--- generation changes nothing. A kind not listed above is kept for the Raw tab.
+-- generation changes nothing. A kind not listed above is kept for the Raw tab - but only
+-- the rows that say something: kind "a" (29 Nov 2026) is one row of settings,
+-- {enabled, collect, scrap, reserve, idle, recipient}, every one 0 or "" so far, and a
+-- row like that is not worth a line.
 local JOB_KIND = { r = "ready", q = "queues", p = "pending_builds", b = "builds" }
 local function commit_jobs(gen)
   local g = JOBGEN[gen]
@@ -1315,15 +1448,23 @@ local function commit_jobs(gen)
       new.queue_total, new.queue_cap = c.list[1], c.list[2]
     else
       local into = new[JOB_KIND[c.kind] or ""]
-      if not into then odd[c.kind] = odd[c.kind] or {}; into = odd[c.kind] end
-      for _, x in ipairs(c.list) do into[#into + 1] = x end
+      local unnamed = not into
+      if unnamed then odd[c.kind] = odd[c.kind] or {}; into = odd[c.kind] end
+      for _, x in ipairs(c.list) do
+        local says = true
+        if unnamed and type(x) == "table" then
+          says = false
+          for _, v in pairs(x) do if not (v == 0 or v == "") then says = true end end
+        end
+        if says then into[#into + 1] = x end
+      end
     end
   end
   announce_built(new.builds)
   wipe(JOBS); PARTS[JOBS] = nil
   for k, v in pairs(new) do JOBS[k] = v end
   EXTRA["Craft.Jobs"] = nil
-  for kind, list in pairs(odd) do extra("Craft.Jobs", "kind " .. kind, list) end
+  for kind, list in pairs(odd) do if #list > 0 then extra("Craft.Jobs", "kind " .. kind, list) end end
   wipe(JOBGEN)       -- whatever else was half here is older
   return true
 end
@@ -1369,7 +1510,8 @@ feed("Craft.Event", function(t)
         if has(f, "quality") and S(f.quality_name) ~= "" then QNAME[N(f.quality)] = S(f.quality_name) end
         if not has(t, "full") then
           scrye.print(TAG .. col("success", S(f.building) .. " finished " .. S(f.name)
-            .. (S(f.quality_name) ~= "" and (" (" .. S(f.quality_name) .. ")") or "")))
+            .. (S(f.quality_name) ~= "" and (" (" .. S(f.quality_name) .. ")") or "")
+            .. (N(f.scrapped) ~= 0 and " - scrapped" or "")))
         end
       end
     end
@@ -1408,7 +1550,7 @@ end, "raw")
 scrye.onConnect(function()
   wipe(INFO); wipe(STATE); wipe(JOBS); wipe(MARKET); wipe(SKILLS); wipe(TOKENS)
   wipe(BLDGS); wipe(REFS); wipe(CAT); wipe(EVENT); wipe(EXTRA)
-  wipe(BPARTS); wipe(PARTS); wipe(JOBGEN); wipe(MATGEN); wipe(KNOWNR); wipe(QNAME); MATS = nil
+  wipe(BPARTS); wipe(PLANS); wipe(PLANPARTS); wipe(PARTS); wipe(JOBGEN); wipe(MATGEN); wipe(KNOWNR); wipe(QNAME); MATS = nil
   have_bldgs = false; seen_any = false; CATB = nil
   for _, s in ipairs(ALL) do dirty[s] = true end
   flush()
@@ -1490,6 +1632,18 @@ scrye.addAlias{ pattern = "^crafthud pct (\\d+)$", regex = true, run = function(
   scrye.print(TAG .. esc(ALLOC_PCT and ("a refinery material's menu now also offers " .. n .. "%")
     or "a refinery material's menu offers 0, 20, 40, 50, 60, 80 and 100%"))
   dirty.status = true; schedule_flush()
+end }
+scrye.addAlias{ pattern = "^crafthud fold (\\w+)$", regex = true, run = function(realm)
+  realm = S(realm):lower()
+  FOLD[realm] = not FOLD[realm] or nil
+  save_fold()
+  dirty.status = true; schedule_flush()
+end }
+scrye.addAlias{ pattern = "^crafthud foldskills (\\w+)$", regex = true, run = function(realm)
+  local key = "skills_" .. S(realm):lower()
+  FOLD[key] = not FOLD[key] or nil
+  save_fold()
+  dirty.skills = true; schedule_flush()
 end }
 scrye.addAlias{ pattern = "^crafthud qty$", regex = true, run = function() set_qty(nil) end }
 scrye.addAlias{ pattern = "^crafthud qty (\\d+)$", regex = true, run = function(n) set_qty(n) end }

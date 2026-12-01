@@ -43,6 +43,13 @@
 -- 0.13.0 (25 Nov): a generation of jobs shown before it is whole, chunks of one kind
 -- overwriting each other, the old generation's lists kept, the chunks not forgotten on
 -- reconnect, the stalled item not found by name, Craft.State left on the Raw tab.
+-- 0.14.0 (29 Nov): build plans keeping only the last page, a plan's realm unused, the
+-- upgrade step read from the wrong tier, the step shown on a building under way, the
+-- shortfall ignored, the all-zero settings row shown, train_have and the token tier
+-- dropped, scrapped unsaid, the plans kept across a reconnect.
+-- 0.15.0: a folded realm still listed, the fold not stored, not read back, the count of
+-- all buildings and not the built, refinery recipes left on the Recipes tab (known, and
+-- catalogue).
 -- 0.2.1: a stale
 -- catalogue page kept when its key is resent shorter (1).
 
@@ -109,6 +116,7 @@ os.time = function() return CLOCK end
 
 local printed, gmcp_hooks, aliases, state, panel, timers, next_id, connect_hooks, tickers
 
+local STORE = {}                   -- scrye.store: outlives a reload of the plugin, as the real one does
 local function fresh_client()
   printed, gmcp_hooks, aliases, connect_hooks, tickers = {}, {}, {}, {}, {}
   state, panel, timers, next_id = {}, nil, {}, 0
@@ -121,6 +129,7 @@ local function fresh_client()
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addPanel = function(pn) panel = pn end,
     setState = function(k, v) state[k] = v end,
+    store = { get = function(k) return STORE[k] end, set = function(k, v) STORE[k] = v end },
     getState = function(k) return state[k] end,
     after = function(d, fn) next_id = next_id + 1; timers[next_id] = fn; return next_id end,
     every = function(d, fn) tickers[#tickers + 1] = fn; return #tickers end,
@@ -249,8 +258,8 @@ check(has("status", "click=cbuild info bone forge}Bone Forge@{}") and has("statu
 check(has("status", "click=cbuild info fleshworks}Fleshworks@{}"), "buildings: a refinery the catalogue did not name is still listed")
 do
   local s = st("status")
-  local c, f, sc, g, o = s:find("@{#E0605A,bold}Chaos@{}", 1, true), s:find("@{#B48CF0,bold}Fantasy@{}", 1, true),
-    s:find("@{#5FA8F5,bold}Science@{}", 1, true), s:find("@{#E8C547,bold}Global@{}", 1, true), s:find("@{dim}Other@{}", 1, true)
+  local c, f, sc, g, o = s:find("@{#E0605A,bold,click=crafthud fold chaos}Chaos@{}", 1, true), s:find("@{#B48CF0,bold,click=crafthud fold fantasy}Fantasy@{}", 1, true),
+    s:find("@{#5FA8F5,bold,click=crafthud fold science}Science@{}", 1, true), s:find("@{#E8C547,bold,click=crafthud fold global}Global@{}", 1, true), s:find("@{dim,click=crafthud fold other}Other@{}", 1, true)
   check(c and f and sc and g and o and c < f and f < sc and sc < g and g < o, "buildings: grouped Chaos, Fantasy, Science, Global, Other")
   local bone, harv = s:find("}Bone Forge@{}", 1, true), s:find("}Flesh Harvesters@{}", 1, true)
   check(bone and harv and c < harv and harv < bone and bone < f, "buildings: a realm's extractors first, then the rest, inside the realm")
@@ -275,17 +284,17 @@ check(has("summary", "121 tokens"), "summary: the token total")
 -- grouped by realm and in the realm's colour (0.4.0): Chaos red, Fantasy purple, Science blue
 local sk = rows("skills")
 check(#sk == 12, "skills: the four chunks are joined - eight skills under four headings (got " .. #sk .. ")")
-check(sk[1] == "@{#E0605A,bold}-- Chaos --@{}" and sk[2] == "@{#E0605A,menu=Train butchery|ctrain butchery,click=chelp butchery}butchery@{}@{#E0605A}          1              0/50  8 crk@{}",
+check(sk[1] == "@{#E0605A,bold,click=crafthud foldskills chaos}-- Chaos --@{}" and sk[2] == "@{#E0605A,menu=Train butchery|ctrain butchery,click=chelp butchery}butchery@{}@{#E0605A}          1              0/50  8 crk T1@{}",
   "skills: Chaos first, its heading and its skill in red (got " .. tostring(sk[2]) .. ")")
-check(sk[3] == "@{#B48CF0,bold}-- Fantasy --@{}", "skills: then Fantasy, in purple")
-check(sk[4] == "@{dim,click=chelp arcana}arcana@{}@{dim}            1              0/50  8 wrn locked@{}", "skills: a locked skill is dim, whatever its realm (got " .. tostring(sk[4]) .. ")")
-check(sk[6] == "@{#5FA8F5,bold}-- Science --@{}" and sk[7] == "@{#5FA8F5,menu=Train quantum-smithing|ctrain quantum-smithing,click=chelp quantum-smithing}quantum-smithing@{}@{#5FA8F5}  1              0/50  8 dnt@{}",
+check(sk[3] == "@{#B48CF0,bold,click=crafthud foldskills fantasy}-- Fantasy --@{}", "skills: then Fantasy, in purple")
+check(sk[4] == "@{dim,click=chelp arcana}arcana@{}@{dim}            1              0/50  8 wrn T1 locked@{}", "skills: a locked skill is dim, whatever its realm (got " .. tostring(sk[4]) .. ")")
+check(sk[6] == "@{#5FA8F5,bold,click=crafthud foldskills science}-- Science --@{}" and sk[7] == "@{#5FA8F5,menu=Train quantum-smithing|ctrain quantum-smithing,click=chelp quantum-smithing}quantum-smithing@{}@{#5FA8F5}  1              0/50  8 dnt T1@{}",
   "skills: then Science in blue, the open skill ahead of the locked ones (got " .. tostring(sk[7]) .. ")")
 check(sk[8]:find("}armstech@{}", 1, true) ~= nil and sk[9]:find("}augmetics@{}", 1, true) ~= nil, "skills: ...which follow, by name")
-check(sk[10] == "@{#E8C547,bold}-- Any realm --@{}", "skills: the skills any realm's tokens train come last, under their own heading, in yellow (0.5.0)")
-check(sk[11] == "@{#E8C547,menu=Train salvaging|ctrain salvaging,click=chelp salvaging}salvaging@{}@{#E8C547}         1 (xp 4)     363/50  8 any@{}@{success,bold} xp ready@{}",
+check(sk[10] == "@{#E8C547,bold,click=crafthud foldskills anyrealm}-- Any realm --@{}", "skills: the skills any realm's tokens train come last, under their own heading, in yellow (0.5.0)")
+check(sk[11] == "@{#E8C547,menu=Train salvaging|ctrain salvaging,click=chelp salvaging}salvaging@{}@{#E8C547}         1 (xp 4)     363/50  8 any T1@{}@{success,bold} xp ready@{}",
   "skills: banked xp shows rank 1 (xp 4), 363 against a threshold of 50, the price, and 'xp ready' first (got " .. tostring(sk[11]) .. ")")
-check(sk[12] == "@{#E8C547,menu=Train reaving|ctrain reaving,click=chelp reaving}reaving@{}@{#E8C547}           1              0/50  8 any@{}", "skills: ...and so is each skill under it")
+check(sk[12] == "@{#E8C547,menu=Train reaving|ctrain reaving,click=chelp reaving}reaving@{}@{#E8C547}           1              0/50  8 any T1@{}", "skills: ...and so is each skill under it")
 check(has("skills_head", "1 with the xp to train   3 open   4 locked"), "skills: the head counts each kind")
 -- the name is a link (0.8.0): click asks, the right-click MENU trains - never a bare right click
 check(has("skills", "@{#E8C547,menu=Train salvaging|ctrain salvaging,click=chelp salvaging}salvaging@{}"),
@@ -393,7 +402,7 @@ check(has("status", "@{dim}nothing@{}") and not has("summary", "pending"), "pend
 -- 6. the skill, trained
 gmcp("Craft.Skills", SK_7_TRAINED); fire_timers()
 sk = rows("skills")
-check(sk[11] == "@{#E8C547,menu=Train salvaging|ctrain salvaging,click=chelp salvaging}salvaging@{}@{#E8C547}         4           153/200  20 any@{}", "trained: rank 4, 153 of 200, the new price, no flag (got " .. tostring(sk[11]) .. ")")
+check(sk[11] == "@{#E8C547,menu=Train salvaging|ctrain salvaging,click=chelp salvaging}salvaging@{}@{#E8C547}         4           153/200  20 any T1@{}", "trained: rank 4, 153 of 200, the new price, no flag (got " .. tostring(sk[11]) .. ")")
 check(#sk == 12, "trained: the resent chunk replaced its two skills and added none")
 check(not has("status", "Train        "), "trained: the status page stops asking")
 check(has("skills_head", "0 with the xp to train   4 open"), "trained: the head follows")
@@ -775,6 +784,157 @@ for _, fn in ipairs(connect_hooks) do fn() end
 fire_timers()
 gmcp("Craft.Jobs", G28[9]); fire_timers()
 check(not has("status", "15/40"), "reconnect: no chunk of the old character's jobs is left to complete a generation")
+
+-- 16. 29 Nov 2026: build plans, upgrade costs, what a stalled queue is short of, the
+-- settings chunk, train_have. Payloads VERBATIM from gmcp-fields-Keyser-20261129-151210
+-- unless marked.
+for _, fn in ipairs(connect_hooks) do fn() end
+fire_timers()
+CLOCK = 1795959000           -- 29 Nov 2026, half an hour into the session
+local ST29 = {
+  [==[{ "full": 1, "bldgs": [ "Powersuit Bay|2", "Weapons Fabricator|2", "Alloy Works|2", "Isotope Separator|2", "Chem Synthlab|2", "Reactor Core|2", "Cybernetics Lab|2", "Logistics Depot|2", "Soul Well|1", "Biolabs|2", "Plasma Reactors|2", "Strip Mines|2" ] }]==],
+  [==[{ "full": 1, "bldgs_1": [ "Quantum Extractors|2" ] }]==],
+  [==[{ "full": 1, "refineries": [ "Alloy Works|1|Smart Alloy|100|2|4", "Alloy Works|2|Carbon Mesh|0|2|4", "Alloy Works|3|Circuit Fiber|0|2|4", "Alloy Works|4|Synth Tissue|0|2|4" ] }]==],
+  [==[{ "full": 1, "refineries_1": [ "Alloy Works|5|Neural Matrix|0|2|4", "Alloy Works|6|Nanite Gel|0|2|4", "Alloy Works|7|Biosteel|0|2|4", "Alloy Works|8|Gene Mesh|0|2|4" ] }]==],
+  [==[{ "full": 1, "refineries_2": [ "Alloy Works|9|Nanoweave|0|2|4", "Alloy Works|10|Singularity Tissue|0|2|4", "Reactor Core|1|Plasma Cell|100|2|4", "Reactor Core|2|Thermal Conduit|0|2|4" ] }]==],
+  [==[{ "full": 1, "refineries_3": [ "Reactor Core|3|Ion Capacitor|0|2|4", "Reactor Core|4|Quantum Core|0|2|4", "Reactor Core|5|Phase Crystal|0|2|4", "Reactor Core|6|Gravimetric Lens|0|2|4" ] }]==],
+  [==[{ "full": 1, "refineries_4": [ "Reactor Core|7|Hyperconductor|0|2|4", "Reactor Core|8|Flux Capacitor|0|2|4", "Reactor Core|9|Void Crystal|0|2|4", "Reactor Core|10|Singularity Shard|0|2|4" ] }]==],
+  [==[{ "full": 1, "refineries_5": [ "Fleshworks|1|Flesh Pulp|0|0|0", "Fleshworks|2|Bone Lattice|0|0|0", "Fleshworks|3|Blood Resin|0|0|0", "Fleshworks|4|Mutation Spores|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_6": [ "Fleshworks|5|Night Venom|0|0|0", "Fleshworks|6|Soul Ash|0|0|0", "Fleshworks|7|Hellfire Ember|0|0|0", "Fleshworks|8|Howling Chains|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_7": [ "Fleshworks|9|Wailing Essence|0|0|0", "Fleshworks|10|Abyssal Ichor|0|0|0", "Rift Foundry|1|Void Iron|0|0|0", "Rift Foundry|2|Entropy Shards|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_8": [ "Rift Foundry|3|Warp Glass|0|0|0", "Rift Foundry|4|Rift Steel|0|0|0", "Rift Foundry|5|Phantom Ore|0|0|0", "Rift Foundry|6|Obsidian Core|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_9": [ "Rift Foundry|7|Blood Crystal|0|0|0", "Rift Foundry|8|Voidstone|0|0|0", "Rift Foundry|9|Hellforged Plate|0|0|0", "Rift Foundry|10|Singularite|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_10": [ "Grove Mill|1|Ironwood Timber|0|0|0", "Grove Mill|2|Sylvan Resin|0|0|0", "Grove Mill|3|Spirit Thread|0|0|0", "Grove Mill|4|Sunleaf Herb|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_11": [ "Grove Mill|5|Frost Oil|0|0|0", "Grove Mill|6|Moonweave Cloth|0|0|0", "Grove Mill|7|Phoenix Ash|0|0|0", "Grove Mill|8|Starweave|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_12": [ "Grove Mill|9|Elderbark|0|0|0", "Grove Mill|10|Worldwood|0|0|0", "Crystal Refinery|1|Mana Crystal|0|0|0", "Crystal Refinery|2|Star Silver|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_13": [ "Crystal Refinery|3|Aether Pearl|0|0|0", "Crystal Refinery|4|Runestone|0|0|0", "Crystal Refinery|5|Celestine|0|0|0", "Crystal Refinery|6|Leyline Shard|0|0|0" ] }]==],
+  [==[{ "full": 1, "refineries_14": [ "Crystal Refinery|7|Arcane Diamond|0|0|0", "Crystal Refinery|8|Moonstone|0|0|0", "Crystal Refinery|9|Ethereal Crystal|0|0|0", "Crystal Refinery|10|Omnystall|0|0|0" ] }]==],
+  [==[{ "pages": 2, "page": 1, "buildplans": [ "Alchemy Lab|Fantasy||alchemy|400|worn|3600", "Alloy Works|Science|Strip Mines||400|dented|3600", "Augmentation Bay|Science||augmetics|400|dented|3600", "Biolabs|Science|||400|dented|3600", "Blight Farms|Chaos|||400|cracked|3600", "Bone Forge|Chaos||bonesmithing|400|cracked|3600", "Bone Reliquary|Chaos||fetishcraft|400|cracked|3600", "Chem Synthlab|Science||chemsynth|400|dented|3600" ], "full": 1 }]==],
+  [==[{ "pages": 2, "page": 2, "buildplans": [ "Crystal Mines|Fantasy|||400|worn|3600", "Crystal Refinery|Fantasy|Crystal Mines||400|worn|3600", "Cursing Altar|Chaos||cursecraft|400|cracked|3600", "Cybernetics Lab|Science||nanoweave|400|dented|3600" ], "full": 1 }]==],
+  [==[{ "pages": 2, "buildplans_1": [ "Distilling Font|Fantasy||enchanting|400|worn|3600", "Enchanter's Spire|Fantasy||arcana|400|worn|3600", "Enchanter's Table|Fantasy||enchanting|400|worn|3600", "Flesh Atelier|Chaos||fleshweaving|400|cracked|3600", "Flesh Harvesters|Chaos|||400|cracked|3600", "Fleshworks|Chaos|Flesh Harvesters||400|cracked|3600", "Gem Atelier|Fantasy||jewelcraft|400|worn|3600" ], "page": 1, "full": 1 }]==],
+  [==[{ "pages": 2, "buildplans_1": [ "Grand Forge|Fantasy||bladesmithing|400|worn|3600", "Grove Mill|Fantasy|Sacred Groves||400|worn|3600", "Herbal Sanctuaries|Fantasy|||400|worn|3600", "Isotope Separator|Science||augmetics|400|dented|3600", "Logistics Depot|Global|||400|each realm|3600" ], "page": 2, "full": 1 }]==],
+  [==[{ "pages": 2, "buildplans_2": [ "Ossuary Crucible|Chaos||cursecraft|400|cracked|3600", "Plasma Reactors|Science|||400|dented|3600", "Powersuit Bay|Science||suitcraft|400|dented|3600", "Quantum Extractors|Science|||400|dented|3600", "Quantum Fabricator|Science||cybernetics|400|dented|3600", "Reactor Core|Science|Plasma Reactors||400|dented|3600", "Rift Drills|Chaos|||400|cracked|3600" ], "page": 1, "full": 1 }]==],
+  [==[{ "pages": 2, "buildplans_2": [ "Rift Foundry|Chaos|Rift Drills||400|cracked|3600", "Rune Monoliths|Fantasy|||400|worn|3600", "Sacred Groves|Fantasy|||400|worn|3600", "Soul Forge|Chaos||soulforging|400|cracked|3600", "Soul Pylons|Chaos|||400|cracked|3600" ], "page": 2, "full": 1 }]==],
+  [==[{ "full": 1, "buildplans_3": [ "Soul Well|Global|||400|each realm|3600", "Strip Mines|Science|||400|dented|3600", "Venom Still|Chaos||toxicology|400|cracked|3600", "Weapons Fabricator|Science||armstech|400|dented|3600", "Weaver's Hall|Fantasy||wardweaving|400|worn|3600" ] }]==],
+}
+local JCE = {
+  [==[{ "full": 1, "jobs_ce_1_5_a": [ { "scrap": 0, "reserve": 0, "idle": 0, "recipient": "", "collect": 0, "enabled": 0 } ] }]==],
+  [==[{ "full": 1, "jobs_ce_2_5_q": [ { "current_name": "", "current_due": 0, "items": "Smart Alloy Greaves, Smart Alloy Greaves, Smart Alloy Greaves, Smart Alloy Greaves, Smart Alloy Greaves", "building": "Powersuit Bay", "current_duration": 0, "cap": 5, "stalled": 1, "current_id": "", "depth": 5, "shortfall": "2 Smart Alloy" } ] }]==],
+  [==[{ "full": 1, "jobs_ce_3_5_q": [ { "current_name": "Reflex Stim", "current_due": 1795962528, "items": "Reflex Stim, Reflex Stim, Reflex Stim, Reflex Stim, Reflex Stim", "building": "Chem Synthlab", "current_duration": 12150, "cap": 5, "stalled": 0, "current_id": "stim_dodge_1", "depth": 5, "shortfall": "" } ] }]==],
+  [==[{ "full": 1, "jobs_ce_4_5_q": [ { "current_name": "Smart Alloy Ring of Might", "current_due": 1795960391, "items": "Smart Alloy Ring of Might, Smart Alloy Ring of Might, Smart Alloy Ring of Might, Smart Alloy Ring of Might, Smart Alloy Ring of ", "building": "Cybernetics Lab", "current_duration": 3375, "cap": 5, "stalled": 0, "current_id": "might", "depth": 5, "shortfall": "" } ] }]==],
+  [==[{ "full": 1, "jobs_ce_5_5_l": [ 15, 40 ] }]==],
+}
+local JD4 = {
+  [==[{ "full": 1, "jobs_d4_1_7_r": [ { "expires": 1796046791, "quality": 2, "obj": "\/players\/skuggis\/crafting\/objs\/crafted\/crafted_accessory", "name": "Smart Alloy Ring of Might" } ] }]==],
+  [==[{ "full": 1, "jobs_d4_2_7_a": [ { "scrap": 0, "reserve": 0, "idle": 0, "recipient": "", "collect": 0, "enabled": 0 } ] }]==],
+  [==[{ "full": 1, "jobs_d4_3_7_q": [ { "current_name": "", "current_due": 0, "items": "Smart Alloy Greaves, Smart Alloy Greaves, Smart Alloy Greaves, Smart Alloy Greaves, Smart Alloy Greaves", "building": "Powersuit Bay", "current_duration": 0, "cap": 5, "stalled": 1, "current_id": "", "depth": 5, "shortfall": "1 Smart Alloy" } ] }]==],
+  [==[{ "full": 1, "jobs_d4_4_7_q": [ { "current_name": "Plasma Cell Sidearm", "current_due": 1795964094, "items": "Plasma Cell Sidearm, Plasma Cell Sidearm, Plasma Cell Sidearm, Plasma Cell Sidearm", "building": "Weapons Fabricator", "current_duration": 3922, "cap": 5, "stalled": 0, "current_id": "sidearm@plasmacell", "depth": 4, "shortfall": "" } ] }]==],
+  [==[{ "full": 1, "jobs_d4_5_7_q": [ { "current_name": "Reflex Stim", "current_due": 1795962528, "items": "Reflex Stim, Reflex Stim, Reflex Stim, Reflex Stim, Reflex Stim", "building": "Chem Synthlab", "current_duration": 12150, "cap": 5, "stalled": 0, "current_id": "stim_dodge_1", "depth": 5, "shortfall": "" } ] }]==],
+  [==[{ "full": 1, "jobs_d4_6_7_q": [ { "current_name": "", "current_due": 0, "items": "Smart Alloy Ring of Might, Smart Alloy Ring of Might, Smart Alloy Ring of Might, Smart Alloy Ring of Might, Smart Alloy Ring of ", "building": "Cybernetics Lab", "current_duration": 0, "cap": 5, "stalled": 1, "current_id": "", "depth": 5, "shortfall": "1 Smart Alloy" } ] }]==],
+  [==[{ "full": 1, "jobs_d4_7_7_l": [ 19, 40 ] }]==],
+}
+local INFO29 = {
+  [==[{ "full": 1, "bonuses": { "speed": 8, "soul_gain": 30, "logistics": 180, "soul_cap": 60 }, "pages": 2, "realms": { "Chaos": { "bonus": 2, "license": 0, "level": 1, "xp": 0 }, "Science": { "bonus": 2, "license": 0, "level": 1, "xp": 0 }, "Fantasy": { "bonus": 2, "license": 0, "level": 1, "xp": 0 } }, "soul": { "cap": 110, "tier": 1 }, "page": 1, "storage": { "cap": 630, "tier": 2 }, "standing": { "Chaos": { "drop_rank": 17, "drop_extra": 8, "drop_bump": 4 }, "Science": { "drop_rank": 25, "drop_extra": 12, "drop_bump": 6 }, "Fantasy": { "drop_rank": 10, "drop_extra": 5, "drop_bump": 2 } } }]==],
+  [==[{ "pages": 2, "page": 2, "upgrade_tiers": [ "2|800|14400", "3|1600|43200", "4|3200|129600", "5|11000|345600" ], "full": 1 }]==],
+}
+local SK29 = {
+  [==[{ "full": 1, "skills_7": { "augmetics": { "rank": 3, "train_abbr": "dnt", "train_cost": 16, "trained": 3, "xp_rank": 3, "unlocked": 1, "train_realm": "Science", "train_have": 20479, "can_train": 0, "to_next": 144, "train_tier": 1, "autotrain": 0, "into": 6 }, "salvaging": { "rank": 25, "train_abbr": "any", "train_cost": 104, "trained": 25, "xp_rank": 26, "unlocked": 1, "train_realm": "any", "train_have": 10164, "can_train": 1, "to_next": -40, "train_tier": 2, "autotrain": 0, "into": 1290 } } }]==],
+}
+local EV29 = {
+  [==[{ "finished": [ { "quality": 2, "building": "Cybernetics Lab", "quality_name": "poor", "scrapped": 0, "name": "Smart Alloy Ring of Might" } ], "full": 1, "items": [ ], "id": 540, "materials": [ ] }]==],
+}
+local TOK29 = {
+  [==[{ "pages": 4, "page": 2, "tokens_chaos": [ { "level": 1, "realm": "Chaos", "qty": 3, "name": "cracked" }, { "level": 2, "realm": "Chaos", "qty": 0, "name": "splintered" }, { "level": 3, "realm": "Chaos", "qty": 890, "name": "seething" }, { "level": 4, "realm": "Chaos", "qty": 60, "name": "imploded" }, { "level": 5, "realm": "Chaos", "qty": 0, "name": "apocalyptic" } ], "full": 1 }]==],
+  [==[{ "pages": 4, "page": 3, "tokens_fantasy": [ { "level": 1, "realm": "Fantasy", "qty": 2, "name": "worn" }, { "level": 2, "realm": "Fantasy", "qty": 55, "name": "weathered" }, { "level": 3, "realm": "Fantasy", "qty": 27, "name": "rune-marked" }, { "level": 4, "realm": "Fantasy", "qty": 10, "name": "radiant" }, { "level": 5, "realm": "Fantasy", "qty": 1, "name": "legendary" } ], "full": 1 }]==],
+  [==[{ "pages": 4, "tokens_science": [ { "level": 1, "realm": "Science", "qty": 7, "name": "dented" }, { "level": 2, "realm": "Science", "qty": 0, "name": "scorched" }, { "level": 3, "realm": "Science", "qty": 0, "name": "calibrated" }, { "level": 4, "realm": "Science", "qty": 2073, "name": "hyper-charged" }, { "level": 5, "realm": "Science", "qty": 144, "name": "quantum" } ], "page": 4, "full": 1 }]==],
+}
+for _, m in ipairs(TOK29) do gmcp("Craft.State", m) end
+for _, m in ipairs(ST29) do gmcp("Craft.Structures", m) end
+for _, m in ipairs(INFO29) do gmcp("Craft.Info", m) end
+for _, m in ipairs(JCE) do gmcp("Craft.Jobs", m) end
+gmcp("Craft.Skills", SK29[1]); fire_timers()
+check(has("status", "Fleshworks@{}           @{dim}T0@{}@{dim}   400 cracked  1h 00m  needs Flesh Harvesters@{}"),
+  "build plans: an unbuilt building shows its cost, token, time and what it stands on")
+check(has("status", "Alchemy Lab@{}          @{dim}T0@{}@{dim}   400 worn  1h 00m  alchemy@{}") and has("status", "Crystal Refinery@{}     @{dim}T0@{}@{dim}   400 worn  1h 00m  needs Crystal Mines@{}"),
+  "build plans: page 1 and page 2 of one key are both there")
+check(has("status", "Gem Atelier@{}          @{dim}T0@{}@{dim}   400 worn  1h 00m  jewelcraft@{}") and has("status", "Grove Mill@{}           @{dim}T0@{}@{dim}   400 worn  1h 00m  needs Sacred Groves@{}") and has("status", "Venom Still@{}          @{dim}T0@{}@{dim}   400 cracked  1h 00m  toxicology@{}"),
+  "build plans: ...and so are the numbered keys, paged or not")
+check(has("status", "@{#5FA8F5,bold,menu=Upgrade Alloy Works to T3|") and not has("status", "Other"), "build plans: they give every building its realm - a refinery is under Science with no catalogue loaded")
+check(has("status", "crefine allocate science smart alloy 40"), "build plans: ...which is the realm its allocate menu needs")
+check(has("status", "Alloy Works@{}        Smart Alloy 100%@{dim}   stages 1-4 of 10@{}") and has("status", "@{#5FA8F5,click=crefine}Synth Tissue@{}") == false and has("status", "}Synth Tissue@{}") and not has("status", "Neural Matrix"),
+  "refineries at T2 (100|2|4): four stages open, the fifth not")
+check(has("status", "Soul Well@{}            @{#E6E6E6}T1@{}@{dim}   T2: 800 each realm  4h 00m@{}"), "upgrade tiers: a Global building at T1 shows the T2 step, paid by each realm")
+check(has("status", "Strip Mines@{}          @{#6CCB5F}T2@{}@{dim}   T3: 1,600 calibrated  12h 00m@{}"), "upgrade tiers: a Science building at T2 shows the T3 step in the realm's tier-3 token")
+check(not has("raw", "buildplans") and not has("raw", "upgrade_tiers") and st("raw"):find("nothing unexplained", 1, true) ~= nil, "none of it is on the Raw tab - the all-zero settings chunk (kind a) included")
+check(has("status", "Powersuit Bay      @{dim}waiting: @{}Smart Alloy Greaves@{dim}   5/5 queued@{}") and has("status", "@{warning,bold}  STALLED@{}@{warning} short of 2 Smart Alloy@{}"),
+  "shortfall: a stalled queue says what it is short of in the server's own words")
+check(has("status", "Chem Synthlab      Reflex Stim   @{warning}58m 48s@{}") and has("status", "Queue        15/40"), "jobs: a generation with an a chunk in it is still whole")
+check(has("skills", "104 any T2@{}@{success,bold} xp ready@{}@{dim}  have 10,164@{}"), "skills: the cost names its token tier, and xp ready shows how many there are to pay with")
+check(has("skills", "16 dnt T1@{}") and not has("skills", " auto"), "skills: a tier-1 cost names its tier too (0.15.0), and nothing is on autotrain")
+for _, m in ipairs(JD4) do gmcp("Craft.Jobs", m) end; fire_timers()
+check(has("status", "1 to collect") and has("status", "Cybernetics Lab    @{dim}waiting: @{}Smart Alloy Ring of Might@{dim}   5/5 queued@{}") and has("status", "short of 1 Smart Alloy") and has("status", "Queue        19/40"),
+  "jobs: the last generation of the capture - seven chunks, r a q q q q l")
+printed = {}
+gmcp("Craft.Event", EV29[1])
+check(not said("finished"), "event: the finished list of the login snapshot is still not announced")
+-- SYNTHETIC from here
+gmcp("Craft.Event", '{ "finished": [ { "quality": 1, "building": "Cybernetics Lab", "quality_name": "crude", "scrapped": 1, "name": "Smart Alloy Ring of Might" } ], "id": 541, "materials": [ ] }')
+check(said("Cybernetics Lab finished Smart Alloy Ring of Might (crude) - scrapped"), "synthetic: a scrapped item says so")
+gmcp("Craft.Jobs", '{ "full": 1, "jobs_d5_1_2_a": [ { "scrap": 0, "reserve": 0, "idle": 0, "recipient": "", "collect": 1, "enabled": 1 } ] }')
+gmcp("Craft.Jobs", '{ "full": 1, "jobs_d5_2_2_b": [ { "tier": 3, "due": 1796002200, "building": "Strip Mines" } ] }'); fire_timers()
+check(has("raw", "kind a [{collect=1, enabled=1, idle=0, recipient=, reserve=0, scrap=0}]"), "synthetic: the settings chunk is shown whole once a setting is on")
+check(has("status", "Strip Mines@{}          @{#6CCB5F}T2@{}@{warning}   building T3, 12h 00m@{}") and not has("status", "building T3, 12h 00m@{}@{dim}   T3:"), "synthetic: a building under way shows its countdown, not the cost of the step it is on")
+gmcp("Craft.Skills", '{ "full": 1, "skills_7": { "augmetics": { "rank": 3, "train_abbr": "dnt", "train_cost": 16, "trained": 3, "xp_rank": 3, "unlocked": 1, "train_realm": "Science", "train_have": 20479, "can_train": 0, "to_next": 144, "train_tier": 1, "autotrain": 1, "into": 6 } } }'); fire_timers()
+check(has("skills", "16 dnt T1@{}@{success} auto@{}"), "synthetic: a skill on autotrain is marked")
+for _, fn in ipairs(connect_hooks) do fn() end
+fire_timers()
+gmcp("Craft.Structures", ST29[1]); gmcp("Craft.Info", INFO29[2]); fire_timers()
+check(not has("status", "400 cracked") and not has("status", "Fleshworks"), "reconnect: the old character's build plans are gone")
+check(has("status", "Strip Mines@{}          @{#6CCB5F}T2@{}@{dim}   T3: 1,600  12h 00m@{}"), "synthetic: with the realm's tokens not yet here the step shows its cost without inventing a token name")
+
+-- 17. 0.15.0: the building list folds by realm; the refineries are off the Recipes tab
+for _, fn in ipairs(connect_hooks) do fn() end
+fire_timers()
+for _, m in ipairs(ST29) do gmcp("Craft.Structures", m) end; fire_timers()
+check(has("status", "@{#E0605A,bold,click=crafthud fold chaos}Chaos@{}") and has("status", "click a realm: fold") and not has("status", "(folded)"),
+  "fold: every realm's heading is a link, and nothing starts folded")
+alias("^crafthud fold (\\w+)$", "chaos"); fire_timers()
+check(has("status", "}Chaos@{}@{dim}   0 of 13 built   (folded)@{}") and not has("status", "Fleshworks") and not has("status", "Flesh Harvesters"),
+  "fold: a folded realm is its heading and a count, with none of its buildings")
+check(has("status", "}Strip Mines@{}") and has("status", "}Alchemy Lab@{}"), "fold: the other realms are untouched")
+alias("^crafthud fold (\\w+)$", "science"); fire_timers()
+check(has("status", "}Science@{}@{dim}   11 of 13 built   (folded)@{}") and not has("status", "}Strip Mines@{}"), "fold: the count is of what is built")
+check(has("status", "-- Refineries --") and has("status", "crefine allocate science smart alloy 40"), "fold: folding a realm's buildings does not fold its refineries")
+alias("^crafthud fold (\\w+)$", "science"); fire_timers()
+check(has("status", "}Strip Mines@{}") and not has("status", "11 of 13 built"), "fold: the same click unfolds")
+check(STORE.fold == "chaos", "fold: what is folded is written to the store (got " .. tostring(STORE.fold) .. ")")
+-- the Recipes tab leaves the refineries out. SYNTHETIC rows for the two refineries; the Chem Synthlab ones are verbatim (20 Nov)
+gmcp("Craft.Recipes", '{ "full": 1, "known_science": [ { "rank": 1, "skill": 0, "building": "Alloy Works", "materials": "4x Titanium Ore", "time": 3600, "name": "Smart Alloy", "id": "ref-1" }, { "rank": 1, "skill": 0, "building": "Reactor Core", "materials": "4x Ion Plasma", "time": 3600, "name": "Plasma Cell", "id": "ref-2" } ] }')
+gmcp("Craft.Recipes", '{ "full": 1, "known_science_2": [ { "rank": 1, "skill": 0, "building": "Chem Synthlab", "materials": "2x Organic Gel", "time": 3636, "name": "Combat Stim", "id": "prod-3103-stim" }, { "rank": 1, "skill": 0, "building": "Chem Synthlab", "materials": "2x Organic Gel", "time": 3636, "name": "Reflex Stim", "id": "prod-3103-stim_dodge_1" } ] }')
+gmcp("Craft.Recipes", '{ "full": 1, "catalogue_science": [ { "rank": 1, "building": "Alloy Works", "tier": 1, "name": "Smart Alloy" }, { "rank": 1, "building": "Chem Synthlab", "name": "Combat Stim", "tier": 1, "production": 1 } ] }'); fire_timers()
+check(has("recipes", "}Combat Stim@{}") and has("recipes_head", "2 known   1 recipes in 1 buildings"), "recipes: what a production building makes is listed and counted")
+check(not has("recipes", "Alloy Works") and not has("recipes", "Reactor Core") and not has("recipes", "Smart Alloy") and not has("recipes", "Plasma Cell"),
+  "recipes: a refinery is on this tab neither as a known recipe nor as a catalogue row")
+-- the Skills tab folds the same way, on its own switch (the payloads are 29 Nov's, verbatim)
+gmcp("Craft.Skills", SK29[1])
+gmcp("Craft.Skills", [==[{ "full": 1, "skills_4": { "logistics": { "rank": 12, "train_abbr": "any", "train_cost": 52, "trained": 12, "xp_rank": 12, "unlocked": 1, "train_realm": "any", "train_have": 20479, "can_train": 0, "to_next": 174, "train_tier": 1, "autotrain": 0, "into": 426 }, "chemsynth": { "rank": 12, "train_abbr": "dnt", "train_cost": 52, "trained": 12, "xp_rank": 12, "unlocked": 1, "train_realm": "Science", "train_have": 20479, "can_train": 0, "to_next": 358, "train_tier": 1, "autotrain": 0, "into": 242 } } }]==]); fire_timers()
+check(has("skills", "@{#E8C547,bold,click=crafthud foldskills anyrealm}-- Any realm --@{}") and has("skills_head", "click a realm: fold") and not has("skills", "(folded)"),
+  "fold skills: each realm's heading is a link ('Any realm' as one word), and nothing starts folded")
+alias("^crafthud foldskills (\\w+)$", "anyrealm"); fire_timers()
+check(has("skills", "}-- Any realm --@{}@{dim}   2 skills@{}@{success,bold}   1 xp ready@{}@{dim}   (folded)@{}") and not has("skills", "}salvaging@{}") and not has("skills", "}logistics@{}"),
+  "fold skills: a folded realm is its heading, how many skills, and how many have the xp to train")
+check(has("skills", "}chemsynth@{}") and has("skills_head", "1 with the xp to train   3 open"), "fold skills: the other realms are untouched, and the head still counts every skill")
+check(has("status", "}Chaos@{}@{dim}   0 of 13 built   (folded)@{}") and has("status", "}Strip Mines@{}"), "fold skills: folding skills does not touch the building list's folds")
+alias("^crafthud foldskills (\\w+)$", "science"); alias("^crafthud foldskills (\\w+)$", "science"); fire_timers()
+check(has("skills", "}chemsynth@{}"), "fold skills: the same click unfolds")
+check(STORE.fold == "chaos,skills_anyrealm", "fold skills: stored beside the buildings' folds (got " .. tostring(STORE.fold) .. ")")
+-- a reload of the plugin (a restart of Scrye) reads the fold back
+fresh_client(); dofile(PLUGIN); fire_timers()
+for _, m in ipairs(ST29) do gmcp("Craft.Structures", m) end; fire_timers()
+check(has("status", "}Chaos@{}@{dim}   0 of 13 built   (folded)@{}") and has("status", "}Strip Mines@{}"), "fold: it survives a restart")
+gmcp("Craft.Skills", SK29[1]); fire_timers()
+check(has("skills", "1 skill@{}@{success,bold}   1 xp ready@{}@{dim}   (folded)@{}") and has("skills", "}augmetics@{}"), "fold skills: ...and so does the skills' fold")
+STORE = {}
 
 -- 13. THE PROPERTY: the plugin itself never sends a command - the two it can cause
 -- are links the player clicks
