@@ -77,6 +77,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     private bool _mipPending, _mipGotData, _mipSent;
     private int _mipRetries, _mipSecondsSinceHandshake;
 
+    private ConnectGate? _frontDoor;   // answers a "press Enter" line before the login; loop-only
     private AutoLogin? _autoLogin;    // armed on connect when the profile has a username; loop-only
     private MccpDecompressor? _mccp;  // active MCCP2 inflater (loop-managed; pump emits via mailbox)
     // Tags the pump's messages so output inflated for an earlier connection (or an earlier
@@ -679,6 +680,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         Post(() =>
         {
             NoteActivity(source, text);
+            _frontDoor?.Close();
             _events.Emit(SessionEventKind.InputSubmitted, text);
             _logger?.Log("> " + text, InputColour);
             _mailbox.Writer.TryWrite(new SessionMessage.SendText(text));
@@ -1251,6 +1253,12 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
             if (mipPre.Length > 0) RaiseLine(Line.FromText(mipPre));
             return;
         }
+        if (_frontDoor is { Done: false } gate && gate.Feed(line.PlainText))
+        {
+            // The MUD is waiting for Enter before it shows its login (3Scapes: "<ENTERING>").
+            _mailbox.Writer.TryWrite(new SessionMessage.SendBytes(_encoding.GetBytes("\r\n")));
+            RaiseLine(Line.FromText("* connect: pressed Enter for you", SysColour));
+        }
         if (_autoLogin is not null)
         {
             // Reply to name/password prompts. SendBytes (not SendText) keeps the
@@ -1258,6 +1266,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
             string? reply = _autoLogin.Feed(line.PlainText, out bool isPassword);
             if (reply is not null)
             {
+                _frontDoor?.Close();   // a login prompt has been answered: past the front door
                 _mailbox.Writer.TryWrite(new SessionMessage.SendBytes(_encoding.GetBytes(reply + "\r\n")));
                 RaiseLine(Line.FromText(
                     isPassword ? "* auto-login: sent password" : $"* auto-login: sent '{reply}'", SysColour));
@@ -1371,6 +1380,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         // keyboard ticked, a tap on the phone or a command broadcast from another world goes
         // out as usual but leaves the clock running.
         NoteActivity(source, text);
+        _frontDoor?.Close();   // the user is typing: any "press Enter" from here on is theirs
 
         _events.Emit(SessionEventKind.InputSubmitted, text);
         _logger?.Log("> " + text, InputColour);   // transcript records what the user typed, as typed
@@ -1421,6 +1431,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
                 _puebloAnswered = false;                      // the greeting comes again per connection
                 _sawGoAhead = false;                          // a different server may not use GA
                 if (Profile.EnableMip) ResetMipForConnect();   // re-arm the handshake on (re)connect
+                _frontDoor = new ConnectGate();             // a "press Enter" line before the login
                 // arm auto-login for this (re)connect when the profile carries a username
                 _autoLogin = Profile.Username.Length > 0
                     ? new AutoLogin(Profile.Username, Profile.Password)
