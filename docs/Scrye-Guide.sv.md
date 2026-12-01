@@ -4,7 +4,7 @@
 
 Scrye är en MUD-klient för flera plattformar (C# / .NET 10, gränssnitt i Avalonia). Den ansluter till textbaserade MUD:ar, visar deras ANSI/MXP-utdata och ger dig den vanliga automatiseringen – triggrar, alias, timrar, makron, markeringar – plus ett profilsystem, teman, fångstpaneler, MIP-flödet, ett **plugin**-system i Lua/JavaScript som kan lägga till kommandon och levande **HUD-paneler**, och en **mobilkompanjon** som speglar alltihop till telefonen.
 
-**Det här är ett urval ur handboken, översatt till svenska** (2026-12-01, från Scrye 1.11.0). Det täcker det du behöver första gången du sätter upp klienten. Resten av handboken finns på engelska i [Scrye-Guide.md](Scrye-Guide.md):
+**Det här är ett urval ur handboken, översatt till svenska** (2026-12-01, från Scrye 1.11.1). Det täcker det du behöver första gången du sätter upp klienten. Resten av handboken finns på engelska i [Scrye-Guide.md](Scrye-Guide.md):
 
 - [skriptkonsolen](Scrye-Guide.md#the-script-console) och hur en regel når en plugin
 - de avancerade triggerfunktionerna (variabler i mönster, triggrar över flera rader, Copy Lua)
@@ -54,7 +54,7 @@ character name or press enter to continue>` där. Scrye trycker åt dig, en gån
 you`). Den svarar bara på en rad som säger att Enter går vidare – "press enter to continue", eller ett ensamt
 `[Hit return]` – och bara vid ytterdörren: efter det första du
 skriver, det första svaret från den automatiska inloggningen eller sextio rader text är varje
-senare "press return" ditt att svara på. *(Nytt efter 1.11.0.)*
+senare "press return" ditt att svara på. *(Nytt i 1.11.1.)*
 
 **En prompt som inte avslutar sin rad.** Vissa MUD:ar skickar en prompt utan både radbrytning och
 telnet-markören GA/EOR som säger "det här är en prompt" (`What is your name: ` och ett ensamt `> `
@@ -95,7 +95,7 @@ det här åt sidan.
     ersätter det. Avstängt som standard – rutan töms, som den alltid har gjort.
   - **Klistra in flera rader** – klistrar du in text med flera rader hålls raderna kvar tills du
     trycker Enter på en tom kommandorad (Esc kastar dem). De skickas precis som de är, utan
-    alias och utan `;`-delning – bra för en hel anslagstavleanteckning. *(Nytt efter 1.11.0.)*
+    alias och utan `;`-delning – bra för en hel anslagstavleanteckning. *(Nytt i 1.11.1.)*
 - **Klicka nästan var som helst och börja skriva.** Kommandoraden tar tillbaka fokus efter ett
   klick som inte hade något bättre för sig – utdatan, en HUD-panel, en världsflik. Kontroller som
   använder tangentbordet behåller det: textrutor, knappar, världslistan, rullningslister, och

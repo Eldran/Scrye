@@ -4,7 +4,7 @@
 
 Scrye è un client MUD multipiattaforma (C# / .NET 10, interfaccia Avalonia). Si collega ai MUD testuali, ne mostra l'output ANSI/MXP e ti offre la consueta automazione (trigger, alias, timer, macro, evidenziazioni), più un sistema di profili, temi, pannelli di cattura, il flusso MIP, un sistema di **plugin** in Lua/JavaScript che può aggiungere comandi e **pannelli HUD** aggiornati dal vivo, e un **companion mobile** che riporta tutto questo sul telefono.
 
-**Questa è una selezione del manuale, tradotta in italiano** (2026-12-01, da Scrye 1.11.0). Copre ciò che ti serve la prima volta che configuri il client. Il resto del manuale è in inglese, in [Scrye-Guide.md](Scrye-Guide.md):
+**Questa è una selezione del manuale, tradotta in italiano** (2026-12-01, da Scrye 1.11.1). Copre ciò che ti serve la prima volta che configuri il client. Il resto del manuale è in inglese, in [Scrye-Guide.md](Scrye-Guide.md):
 
 - [la console di script](Scrye-Guide.md#the-script-console) e come una regola raggiunge un plugin
 - le funzioni avanzate dei trigger (variabili nei pattern, trigger su più righe, Copy Lua)
@@ -55,7 +55,7 @@ Scrye lo preme per te, una volta per connessione, e lo dice (`* connect: pressed
 Risponde solo a una riga che dice che Invio fa proseguire ("press enter to continue", o un
 semplice `[Hit return]`) e solo sulla soglia: dopo la prima cosa che scrivi, la prima risposta
 dell'accesso automatico o sessanta righe di testo, ogni successivo "press return" tocca a te.
-*(Novità successiva alla 1.11.0.)*
+*(Novità della 1.11.1.)*
 
 **Un prompt che non chiude la riga.** Alcuni MUD inviano un prompt senza a capo e senza il
 marcatore telnet GA/EOR che dice "questo è un prompt" (`What is your name: ` e un semplice `> `
@@ -99,7 +99,7 @@ marca i propri prompt con GA/EOR questo meccanismo si fa da parte.
   - **Incollare più righe** – se incolli un testo di più righe, le righe restano in attesa
     finché non premi Invio su una riga di comando vuota (Esc le scarta). Vengono inviate così
     come sono, senza alias e senza divisione sui `;`: comodo per un'intera nota da bacheca.
-    *(Novità successiva alla 1.11.0.)*
+    *(Novità della 1.11.1.)*
 - **Clicca quasi ovunque e comincia a scrivere.** La riga di comando riprende il focus dopo un
   clic che non aveva di meglio da fare: l'output, un pannello HUD, la scheda di un mondo. I
   controlli che usano la tastiera se la tengono: caselle di testo, pulsanti, l'elenco dei mondi,
