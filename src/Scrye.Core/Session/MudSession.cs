@@ -1479,6 +1479,10 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// that reading it the other way once produced a confident and wrong claim that the
     /// server had no merc data.</para>
     ///
+    /// <para>Balatro (the card game) joined on 28 Nov 2026: a capture showed its six packages
+    /// (State, Shop, Cards, Score, Info, Profile) advertised and all at 0, the same
+    /// "not on for you" as Merc and Craft before it.</para>
+    ///
     /// <para>Craft is subscribed even though the system is not live in game: the fields exist,
     /// the cost of asking is one word in the handshake, and a server that sends nothing costs
     /// nothing. Mud.Status is the one to watch — nobody has seen its shape or its cadence, so
@@ -1496,7 +1500,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// the silent kind of missing this list exists to prevent.</para>
     /// </summary>
     public static readonly string[] GmcpPackages =
-        { "Char 1", "Char.XP 1", "Room 1", "Comm 1", "Guild 1", "Merc 1", "Craft 1", "Mud 1" };
+        { "Char 1", "Char.XP 1", "Room 1", "Comm 1", "Guild 1", "Merc 1", "Craft 1", "Mud 1", "Balatro 1" };
 
     private bool _gmcpHandshakeSent;
     private int _gmcpSecondsSinceSubscribe = -1;
