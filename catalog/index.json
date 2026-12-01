@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "ca77c462c34399bf2be4ee63a83cc1af282231ed",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/ca77c462c34399bf2be4ee63a83cc1af282231ed/src/Scrye.App/plugins/",
-  "generated": "2026-11-26T16:26:02Z",
+  "ref": "26ba83707b4f2baa7e5955c48b730872ea22fc67",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/26ba83707b4f2baa7e5955c48b730872ea22fc67/src/Scrye.App/plugins/",
+  "generated": "2026-12-01T18:28:43Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -226,9 +226,9 @@
     {
       "id": "3s-craft",
       "name": "3S Crafting",
-      "version": "0.13.0",
+      "version": "0.15.0",
       "author": "Joakim",
-      "description": "A HUD for the crafting system, fed by the Craft.* GMCP packages (3Scapes only, any guild). Status: storage, souls, what each production building is making with a live countdown, what is ready to collect and when it expires, which skills have the xp to train, every building under construction with a live countdown, builds that are pending and what they need, every building there is with its tier (T0 for the ones not built: click one for 'cbuild info <name>', right-click for a menu that builds or upgrades it with 'cbuild build <name> confirm'), realm levels and drop standing, and your bonuses. Skills: all 36 grouped by realm (Chaos red, Fantasy purple, Science blue, any-realm yellow - the buildings wear the same colours, and each tier T0-T5 has a colour of its own) with trained rank, banked xp, the training price and whether they are locked. Materials: everything in store by category, with quantity and quality. Tokens: every tier in every realm. Market: the open token exchanges, material orders and scroll orders. Recipes: what you know (materials and time), then the catalogue by building ('crafthud recipes <building>' prints one). Raw: anything that has arrived non-empty and is not understood yet, under the server's own names - the system is days old and most of its lists have only ever been seen empty. 'crafthud' prints the Status page. A finished job is announced in the output. Reads the feed; the only commands it can cause are the ones you click: a building's name (cbuild info, and build or upgrade from its right-click menu) a skill's name (chelp, and ctrain from its right-click menu) and a known recipe's name (crecipes, and 'cmake <building> <name> <qty>' for 1-5 from its right-click menu; 'crafthud qty <n>' adds a larger quantity) and a refinery or one of its open materials (crefine, and 'crefine allocate <realm> <material> <n>' from a material's right-click menu; 'crafthud pct <n>' adds a share of your own). Built from eight captures (Keyser, 16-25 Nov 2026).",
+      "description": "A HUD for the crafting system, fed by the Craft.* GMCP packages (3Scapes only, any guild). Status: storage, souls, what each production building is making with a live countdown, what is ready to collect and when it expires, which skills have the xp to train, every building under construction with a live countdown, builds that are pending and what they need, every building there is with its tier (T0 for the ones not built: click one for 'cbuild info <name>', right-click for a menu that builds or upgrades it with 'cbuild build <name> confirm'), realm levels and drop standing, and your bonuses. Skills: all 36 grouped by realm (Chaos red, Fantasy purple, Science blue, any-realm yellow - the buildings wear the same colours, and each tier T0-T5 has a colour of its own) with trained rank, banked xp, the training price and whether they are locked. Materials: everything in store by category, with quantity and quality. Tokens: every tier in every realm. Market: the open token exchanges, material orders and scroll orders. Recipes: what you know (materials and time), then the catalogue by building ('crafthud recipes <building>' prints one). Raw: anything that has arrived non-empty and is not understood yet, under the server's own names - the system is days old and most of its lists have only ever been seen empty. 'crafthud' prints the Status page. A finished job is announced in the output. Reads the feed; the only commands it can cause are the ones you click: a building's name (cbuild info, and build or upgrade from its right-click menu) a skill's name (chelp, and ctrain from its right-click menu) and a known recipe's name (crecipes, and 'cmake <building> <name> <qty>' for 1-5 from its right-click menu; 'crafthud qty <n>' adds a larger quantity) and a refinery or one of its open materials (crefine, and 'crefine allocate <realm> <material> <n>' from a material's right-click menu; 'crafthud pct <n>' adds a share of your own). Built from nine captures (Keyser, 16-29 Nov 2026).",
       "mudIds": [
         "*"
       ],
@@ -237,6 +237,7 @@
       "permissions": [
         "state.read",
         "state.write",
+        "storage.private",
         "timers.manage",
         "aliases.manage",
         "ui.panels"
@@ -245,16 +246,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "ce898b1c4b7f69950558a05ca8c817655ff0716e2a3e51662fc2a4c2aa8098dd",
-          "size": 67982
+          "sha256": "8328ad803012663c9cc757a3f7227b98b4bece882fba27c6fe0979993c89a0d2",
+          "size": 76026
         },
         {
           "path": "plugin.json",
-          "sha256": "6cdbf84b601b6c8dfce4ec2652d528a8ac1d87271737368ba146af959bb6d2fd",
-          "size": 2368
+          "sha256": "83aab4b5da4510df7c8695b50b289c90e53aefdb9d14bfedd57f8617730a6500",
+          "size": 2390
         }
       ],
-      "totalSize": 70350
+      "totalSize": 78416
     },
     {
       "id": "3s-cyborg",
