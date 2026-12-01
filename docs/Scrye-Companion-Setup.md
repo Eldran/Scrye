@@ -1,3 +1,5 @@
+**English** · [Svenska](Scrye-Companion-Setup.sv.md) · [Italiano](Scrye-Companion-Setup.it.md)
+
 # Reaching Scrye from your phone
 
 **Last updated:** 2026-08-02

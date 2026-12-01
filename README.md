@@ -1,3 +1,5 @@
+**English** · [Svenska](README.sv.md) · [Italiano](README.it.md)
+
 # Scrye
 
 A modern MUD client in the spirit of MUSHclient, built in C# / .NET with an [Avalonia](https://avaloniaui.net/) UI.

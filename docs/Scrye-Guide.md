@@ -1,3 +1,5 @@
+**English** · [Svenska](Scrye-Guide.sv.md) · [Italiano](Scrye-Guide.it.md) — the translations cover the getting-started sections
+
 # Scrye — User & Plugin Guide
 
 Scrye is a cross‑platform MUD client (C# / .NET 10, Avalonia UI). It connects to text MUDs, renders their ANSI/MXP output, and gives you the usual automation — triggers, aliases, timers, macros, highlights — plus a profile system, themeable UI, capture panes, the MIP feed, a Lua/JavaScript **plugin** system that can add commands and live **HUD panels**, and a **mobile companion** that mirrors all of it to your phone.
@@ -38,6 +40,13 @@ it* — every account, character, trigger, alias, timer and setting — so it as
 press says what would go and turns the button into **Confirm delete**, and a second press
 within eight seconds does it. Selecting something else, or waiting, puts it back.
 
+**A "press Enter" before the login.** Some MUDs stop between their banner and the login prompt
+and wait for Enter — 3Scapes prints `<Entering 3Scapes.  Enter your character name or press enter to continue>` there. Scrye presses it for
+you, once per connection, and says so (`* connect: pressed Enter for you`). It only answers a
+line that says Enter carries on — "press enter to continue", or a bare `[Hit return]` —
+and only at the front door: after the first thing you type, the first auto-login reply, or sixty
+lines of text, any later "press return" is yours to answer.
+
 **A prompt that does not end its line.** Some MUDs send a prompt with neither a newline nor
 the telnet GA/EOR marker that says "this is a prompt" (`What is your name: ` and a bare `> ` are
 the usual ones). Scrye shows such a line once the server has been quiet for about a third of a
@@ -76,6 +85,11 @@ this steps aside.
   - Global Settings → Appearance has **Keep the last command in the input box**: after Enter
     the command stays put with its text selected, so Enter on its own repeats it and typing
     replaces it. Off by default — the box clears, as it always has.
+  - **Pasting several lines** — paste text of more than one line and the lines are held, not
+    sent: the output says how many, with the first and the last. **Enter** on an empty command
+    line sends them, **Esc** drops them. They go out exactly as they are — no aliases, no `;`
+    splitting, no `.` or `/` handling — which is what a whole note for a board wants. A
+    one-line paste goes into the box as it always did.
 - **Click almost anywhere and start typing.** The command line takes focus back after a click
   that had nothing better to do with it — the output, a HUD panel, a world tab. Controls that
   use the keyboard keep it: text boxes, buttons, the world list, scrollbars, and the output
