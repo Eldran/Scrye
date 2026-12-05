@@ -987,6 +987,7 @@ doesn't exist on 3K, so nothing was left for them to read.)
 | `gt` · `gtsys` | 3S Gentech |
 | `elhud` | 3S Elemental |
 | `bshud` | 3S Bladesinger |
+| `shhud` · `shaman skill` | 3S Shaman |
 | `mhud` | 3S Mercenary |
 | `mage` | 3S Mage |
 | `vfx` | Viking Effects |
@@ -1430,7 +1431,7 @@ A Viking gets HP / Seid / Vig / Rad by their own named keys. A **Cyborg** gets H
 power is the resource and heat is what stops you spending it. A **Gentech** gets HP / PU / CPC, its
 two guild pools. A **Mage** gets HP / SP / Umbra / Conc — SP is real for a mage, spells cost it, so it
 keeps its bar and the two guild pools follow. A **Juggernaut** gets HP / SP / Heat / Stim, heat and stims
-as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
+as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. A **Shaman** gets HP / SP / Vis / Vis Major, its two pools under the server's own names. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
 pools, labelled with the server's own names for them — so any guild's bars come out right without
 the plugin having to know that guild exists. On GMCP the Viking and generic sets carry a fifth
 gauge, **Coffin**; the Cyborg set carries it as its fourth.
@@ -1445,6 +1446,7 @@ gauge, **Coffin**; the Cyborg set carries it as its fourth.
 | `vitals guild juggernaut` | Pin the Juggernaut set regardless. |
 | `vitals guild elemental` | Pin the Elemental set regardless. |
 | `vitals guild bladesinger` | Pin the Bladesinger set regardless. |
+| `vitals guild shaman` | Pin the Shaman set regardless. |
 | `vitals guild generic` | Pin the generic set regardless. |
 
 The **Settings** tab has the same choices as buttons, and says which set is active, which feed it's
@@ -1915,6 +1917,34 @@ The Bladesinger guild HUD, from the guild's GMCP feed. Four tabs:
 The two clocks are timed from what the server sends, so the time left appears after about
 twenty seconds of watching. A character that `gswap`s keeps its last bladesinger figures on the
 panel, with a line saying which guild it is in now.
+
+---
+
+### 3S Shaman — `shhud`
+
+The Shaman guild HUD, from the guild's GMCP feed. Four tabs:
+
+- **Status** — your title (and rank and subguild, when they say something else), guild level,
+  spirits learned, companions and the bond cap; the **Vis** and **Vis Major** pools as bars,
+  under the server's own names; terra, caelum, fervor and claw depth; how many powers are
+  running; and your guild age with the share of it spent in combat.
+- **Skills** — a row for each of the six categories (De Bello Spirituali, Comes Spiritualis,
+  Magia Spiritualis, De Natura, De Societate, De Praesidiis): guild xp, the last round's, skills
+  held, skills maxed and levels against the level cap, with a total. Under it, every skill by
+  category. **Click** a skill to open what it does at the top of the tab, click it again to
+  close; **right-click** it to train it (`shtrain <skill>`).
+- **Powers** — combat powers, pet skillsets, maintained spells and De Societate powers in their
+  own groups, running ones first, each marked on or off and maintained, with what it does
+  written under it. A pet skillset also says whether its spirit is bonded.
+- **Leyline** — the discord where you stand, each realm's total, and every area that has drifted
+  from baseline, most disturbed first.
+
+`shhud` prints the Status page into the output window.
+
+The server does not name the area you stand in, so the Leyline tab names it only when exactly
+one drifted area carries the same discord, and says so. A skill's own level and the cost of its
+next one are not in the feed; `shskills` has them. Another guild's packages are never read as a
+shaman's.
 
 ---
 
