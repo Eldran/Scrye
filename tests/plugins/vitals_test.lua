@@ -169,7 +169,7 @@ do
   local labels = {}
   for _, b in ipairs(btns or {}) do labels[#labels + 1] = b.text end
   local joined = table.concat(labels, ",")
-  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Generic",
+  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Shaman,Generic",
     "settings: a button per guild set, Auto first (got " .. joined .. ")")
 end
 btns[2].action()   -- "Viking"
@@ -396,6 +396,82 @@ do
   fresh_client(); dofile(PLUGIN)
   set_alias("bladesinger")
   check(gauge("HP") ~= nil and gauge("Nekra") == nil and mode():find("Generic", 1, true) ~= nil, "bladesinger: pinned on MIP falls back to the generic set")
+end
+
+-- =====================================================================
+-- Shaman (Hardy's capture, 5 Dec 2026): gp1 / gp2 straight on Guild.State, named by the server
+do
+  fresh_client(); dofile(PLUGIN)
+  state["char.vitals.hp"] = 2138
+  state["char.vitals.maxhp"] = 2297
+  state["char.vitals.sp"] = 763
+  state["char.vitals.maxsp"] = 486
+  state["guild.state.guild"] = "shaman"
+  state["guild.state.gp1"] = 55
+  state["guild.state.gp1_max"] = 58
+  state["guild.state.gp2"] = 29
+  state["guild.state.gp2_max"] = 29
+  prompt()
+  -- the names come only in the whole message at login: without them the bars still have names
+  check(gauge("Vis") ~= nil and gauge("Vis").value == "guild.state.gp1" and gauge("Vis").max == "guild.state.gp1_max",
+    "shaman: Vis is bound to guild.state.gp1, not to a bars block")
+  check(gauge("Vis Major") ~= nil and gauge("Vis Major").value == "guild.state.gp2" and gauge("Vis Major").max == "guild.state.gp2_max",
+    "shaman: Vis Major likewise")
+  do
+    local order = {}
+    for _, g in ipairs(gauges()) do order[#order + 1] = g.text end
+    check(table.concat(order, ",") == "HP,SP,Vis,Vis Major,Coffin,Enemy", "shaman: HP, SP, the two pools, Coffin, then the enemy (" .. table.concat(order, ",") .. ")")
+  end
+  check(gauge("GP1") == nil and gauge("Nekra") == nil and gauge("Energy") == nil and gauge("Seid") == nil, "shaman: not the generic set, nor another guild's")
+  check(mode():find("Shaman", 1, true) ~= nil and mode():find("auto", 1, true) ~= nil, "shaman: the Settings line names the set (" .. mode() .. ")")
+  -- the server's own names, as they are in the capture, and a renamed pool relabels its bar
+  state["guild.state.gp1_name"] = "Vis"
+  state["guild.state.gp2_name"] = "Vis Major"
+  local builds = panel_builds
+  prompt()
+  check(panel_builds == builds and gauge("Vis") ~= nil, "shaman: the server's names are the ones already shown - no rebuild")
+  state["guild.state.gp2_name"] = "Vis Maxima"
+  prompt()
+  check(gauge("Vis Maxima") ~= nil and gauge("Vis Maxima").value == "guild.state.gp2" and gauge("Vis Major") == nil, "shaman: a pool the server names differently wears that name")
+  state["guild.state.gp2_name"] = "Vis Major"
+  -- guild.info names (another guild's leftovers) are not a shaman's
+  state["guild.info.gp1_name"] = "Mana"
+  prompt()
+  check(gauge("Mana") == nil and gauge("Vis") ~= nil, "shaman: guild.info's pool names are not read")
+  state["guild.info.gp1_name"] = nil
+  -- another guild on the same host is unaffected, and a swap is followed
+  state["guild.state.guild"] = "bladesinger"
+  prompt()
+  check(gauge("Nekra") ~= nil and gauge("Vis") == nil, "shaman: a bladesinger still gets the bladesinger set")
+  state["guild.state.guild"] = "shaman"
+  prompt()
+  check(gauge("Vis") ~= nil and gauge("Nekra") == nil, "shaman: and back")
+  set_alias("generic")
+  check(gauge("Vis") == nil and gauge("GP1") ~= nil, "shaman: 'vitals guild generic' still overrides")
+  set_alias("shaman")
+  check(gauge("Vis") ~= nil and store["guild"] == "shaman" and mode():find("pinned", 1, true) ~= nil, "shaman: 'vitals guild shaman' pins it")
+  do
+    local pat = ""
+    for _, a in ipairs(aliases) do if tostring(a.pattern):find("^%^vitals guild ") then pat = a.pattern end end
+    check(pat:find("|shaman|", 1, true) ~= nil, "shaman: the alias takes 'vitals guild shaman' (" .. pat .. ")")
+  end
+  -- the Settings button drives the same path
+  fresh_client(); dofile(PLUGIN)
+  state["char.vitals.hp"] = 2138
+  for _, tab in ipairs(panel.tabs) do
+    if tab.title == "Settings" then
+      for _, w in ipairs(tab.widgets) do
+        if w.type == "buttonrow" then
+          for _, b in ipairs(w.buttons) do if b.text == "Shaman" then b.action() end end
+        end
+      end
+    end
+  end
+  check(gauge("Vis") ~= nil and gauge("Vis Major") ~= nil and store["guild"] == "shaman", "shaman: the button pins the set")
+  -- on MIP there is no known shape: the pin falls back to generic, not to nothing
+  fresh_client(); dofile(PLUGIN)
+  set_alias("shaman")
+  check(gauge("HP") ~= nil and gauge("Vis") == nil and mode():find("Generic", 1, true) ~= nil, "shaman: pinned on MIP falls back to the generic set")
 end
 
 print(string.format("vitals_test: %d passed, %d failed", pass, fail))
