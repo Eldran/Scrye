@@ -67,6 +67,11 @@
 --                      buildings that are not built. What the character DOES know
 --                      comes as known_<realm>, known_<realm>_<N>: {name,building,
 --                      rank,materials,time,id,skill}.
+--     Craft.Refining   (5 Dec 2026) what each gatherer, transmuter and refinery is
+--                      doing, in generations of chunks refining_<gen>_<i>_<n>_<kind>
+--                      (see commit_refining). Craft.Reference, the skills' and buildings'
+--                      help texts sent beside it, is not read: chelp and cbuild info
+--                      have them in game.
 --
 --   a counter
 --     Craft.Event      {id} every two seconds, counting up; with materials[{name,
@@ -157,6 +162,8 @@ local PLANS = {}         -- building -> { realm, needs, skill, cost, token, secs
 local PLANPARTS = {}     -- "buildplans" / "buildplans_1" -> { [page] = rows }
 local JOBGEN = {}        -- generation -> { n = 9, chunks = { [i] = { kind = "q", list = {...} } } }: see commit_jobs
 local MKTGEN = {}        -- the same for Craft.Market: see commit_market
+local WORK = {}          -- what each gatherer, transmuter and refinery is doing: see commit_refining
+local WORKGEN = {}       -- the generations of Craft.Refining, like JOBGEN
 local PARTS = {}         -- snapshot -> key -> { [page] = list } or { delta = list }: see merge_paged
 local MATS = nil         -- the stored materials, once a whole generation has arrived
 local MATGEN = {}        -- generation -> { count = n or nil, chunks = { [i] = [materials] } }
@@ -380,7 +387,9 @@ end
 -- "need 400", or "need 400 hyper-charged" when the server names the token
 local function need_text(p)
   local t = S(p.token)
+  -- shortfall (5 Dec 2026): how much of the need is still missing - 612 of 800
   return "need " .. comma(p.need) .. (t ~= "" and (" " .. token_name(t)) or "")
+         .. (N(p.shortfall) > 0 and (", " .. comma(p.shortfall) .. " short") or "")
 end
 
 local function token_total()
@@ -700,6 +709,32 @@ local function build_status()
           end
           add(col("warning,bold", "  STALLED") .. col("warning", " short of materials" .. why))
         end
+      end
+    end
+  end
+  -- What the gatherers, transmuters and refineries are doing (Craft.Refining, 5 Dec 2026):
+  --   { building, kind, material, due, duration, reason }
+  -- A building with a reason is not working, and the reason is the server's own words
+  -- ("at its production limits (cdiscard)") - its due is then 0 or a time long past. One
+  -- without a reason is working toward due; with neither it is idle.
+  if #WORK > 0 then
+    add("")
+    add("-- Gathering and refining --")
+    for _, w in ipairs(WORK) do
+      if type(w) == "table" then
+        local line = esc(string.format("%-18s ", S(w.building)))
+        local left = N(w.due) - now()
+        if S(w.reason) ~= "" then
+          line = line .. col("warning", S(w.reason))
+        elseif left > 0 then
+          line = line .. col("warning", span(left)) .. col("dim", "  (" .. os.date("%H:%M", N(w.due)) .. ")")
+        elseif N(w.due) > 0 then
+          line = line .. col("success", "due now")
+        else
+          line = line .. col("dim", "idle")
+        end
+        add(line)
+        if S(w.material) ~= "" then add("  " .. col("dim", S(w.material))) end
       end
     end
   end
@@ -1383,6 +1418,10 @@ feed("Craft.Structures", function(t)
       end
     elseif k:find("^refineries") and type(v) == "table" then
       REFS[k] = v
+    elseif k == "building_help" or k:find("^building_help_%d+$") then
+      -- every building there is as "Name|kind|what it is for" (5 Dec 2026), four to a
+      -- message. Reference text, the same for everyone: `cbuild info` has it in game, so
+      -- it is neither drawn nor listed on the Raw tab.
     elseif k ~= "full" and k ~= "page" and k ~= "pages" then
       extra("Craft.Structures", k, v)
     end
@@ -1400,6 +1439,9 @@ feed("Craft.Recipes", function(t)
       if page == 1 or not CAT[k] then CAT[k] = {} end
       CATB = nil
       CAT[k][page] = v            -- the pages share a key: keep each, or page 3 is all that is left
+    elseif k == "recipe_chunk_counts" then
+      -- ["known_chaos|0", "catalogue_chaos|47", ...] (5 Dec 2026): how many chunks each
+      -- list was cut into, sent last. Bookkeeping, not something to show.
     elseif k:find("^known_") and type(v) == "table" then
       -- what the character can make, cut and (should it come to that) paged the same way
       if page == 1 or not KNOWNR[k] then KNOWNR[k] = {} end
@@ -1494,6 +1536,50 @@ feed("Craft.Jobs", function(t)
     if type(old.builds) == "table" then announce_built(old.builds) end
     merge_paged(JOBS, old)
     changed = true
+  end
+  return changed
+end, "status", "raw")
+
+-- Craft.Refining (first seen 5 Dec 2026): generations of numbered chunks like Craft.Jobs,
+--     refining_<gen>_<i>_<n>_<kind>   "refining_a_3_4_s" = generation a (hex), chunk 3 of 4
+-- kind s is the buildings, two or three to a chunk: { building, kind (extractor /
+-- transmuter / refinery), material, due, duration, reason }. kind l closes a generation
+-- with one number, 0 every time so far; a number that is not 0 goes to the Raw tab, as
+-- does any other kind. A whole generation replaces the list; half of one changes nothing.
+local function commit_refining(gen)
+  local g = WORKGEN[gen]
+  if not g then return false end
+  for i = 1, g.n do if not g.chunks[i] then return false end end
+  wipe(WORK)
+  EXTRA["Craft.Refining"] = nil
+  for i = 1, g.n do
+    local c = g.chunks[i]
+    if c.kind == "s" then
+      for _, x in ipairs(c.list) do WORK[#WORK + 1] = x end
+    else
+      local says = false
+      for _, x in ipairs(c.list) do if not (x == 0 or x == "") then says = true end end
+      if says then extra("Craft.Refining", "kind " .. c.kind, c.list) end
+    end
+  end
+  wipe(WORKGEN)
+  return true
+end
+
+feed("Craft.Refining", function(t)
+  local changed = false
+  for k, v in pairs(t) do
+    local gen, i, n, kind = k:match("^refining_(%x+)_(%d+)_(%d+)_(%a+)$")
+    if gen and type(v) == "table" then
+      i, n = N(i), N(n)
+      if i >= 1 and i <= n then
+        WORKGEN[gen] = WORKGEN[gen] or { n = n, chunks = {} }
+        WORKGEN[gen].chunks[i] = { kind = kind, list = v }
+        if commit_refining(gen) then changed = true end
+      end
+    elseif k ~= "full" and k ~= "page" and k ~= "pages" then
+      extra("Craft.Refining", k, v); changed = true
+    end
   end
   return changed
 end, "status", "raw")
@@ -1606,6 +1692,7 @@ scrye.onConnect(function()
   wipe(INFO); wipe(STATE); wipe(JOBS); wipe(MARKET); wipe(SKILLS); wipe(TOKENS)
   wipe(BLDGS); wipe(REFS); wipe(CAT); wipe(EVENT); wipe(EXTRA)
   wipe(BPARTS); wipe(PLANS); wipe(PLANPARTS); wipe(PARTS); wipe(JOBGEN); wipe(MATGEN); wipe(KNOWNR); wipe(QNAME); MATS = nil
+  wipe(WORK); wipe(WORKGEN)
   have_bldgs = false; seen_any = false; CATB = nil
   for _, s in ipairs(ALL) do dirty[s] = true end
   flush()
@@ -1614,7 +1701,11 @@ end)
 -- The countdown: while something is under construction the Status page and the
 -- one-liner are redrawn each second, and not at all otherwise.
 scrye.every(1, function()
-  if #builds() == 0 and #queues() == 0 then return end
+  local working = false
+  for _, w in ipairs(WORK) do
+    if type(w) == "table" and S(w.reason) == "" and N(w.due) > now() then working = true end
+  end
+  if #builds() == 0 and #queues() == 0 and not working then return end
   build_status()
   scrye.setState(P .. "summary", summary())
 end)

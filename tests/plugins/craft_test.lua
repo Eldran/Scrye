@@ -981,5 +981,73 @@ do
   check(has("market_orders", "50 Rune Fragments"), "market chunks: the named lists of before still read")
 end
 
+-- =====================================================================
+-- 0.17.0: Craft.Refining, and what the 5 Dec 2026 capture (Hardy) added beside it
+do
+  local line_of = function(text, needle) for l in text:gmatch("[^\n]+") do if l:find(needle, 1, true) then return l end end return "" end
+  local after = function(text, needle) local out, hit = "", false for l in text:gmatch("[^\n]+") do if hit then return l end; if l:find(needle, 1, true) then hit = true end end return out end
+  fresh_client(); dofile(PLUGIN); login()
+  check(not has("status", "Gathering and refining"), "refining: no section before Craft.Refining speaks")
+  CLOCK = 1796492000
+  local R1 = '{ "full": 1, "refining_a_1_4_s": [ { "reason": "", "duration": 3119, "building": "Strip Mines", "kind": "extractor", "material": "Titanium Ore, Rare Earths, Carbon Ore, Conductive Metals", "due": 1796493116 }, { "reason": "", "duration": 3119, "building": "Plasma Reactors", "kind": "extractor", "material": "Ion Plasma, Reactor Slag, Thermal Isotopes, Flux Residue", "due": 1796492326 } ] }'
+  local R2 = '{ "full": 1, "refining_a_2_4_s": [ { "reason": "", "duration": 3266, "building": "Biolabs", "kind": "extractor", "material": "Stem Cultures, Organic Gel", "due": 1796493905 }, { "reason": "waiting for room under its production limits (cdiscard)", "duration": 0, "building": "Quantum Extractors", "kind": "extractor", "material": "Quantum Foam, Phase Dust, Gravity Residue, Entangled Particles", "due": 1795962617 } ] }'
+  local R3 = '{ "full": 1, "refining_a_3_4_s": [ { "reason": "the allocated essence is at its production limit", "duration": 0, "building": "Isotope Separator", "kind": "transmuter", "material": "", "due": 0 }, { "reason": "", "duration": 3462, "building": "Alloy Works", "kind": "refinery", "material": "Smart Alloy", "due": 1796493459 }, { "reason": "", "duration": 3462, "building": "Reactor Core", "kind": "refinery", "material": "Plasma Cell", "due": 1796492669 } ] }'
+  local R4 = '{ "full": 1, "refining_a_4_4_l": [ 0 ] }'
+  gmcp("Craft.Refining", R1); gmcp("Craft.Refining", R2); gmcp("Craft.Refining", R3); fire_timers()
+  check(not has("status", "Gathering and refining"), "refining: three chunks of four draw nothing")
+  gmcp("Craft.Refining", R4); fire_timers()
+  local s = st("status")
+  check(has("status", "-- Gathering and refining --") and s:find("-- Gathering and refining --", 1, true) > s:find("Queue        ", 1, true)
+        and s:find("-- Gathering and refining --", 1, true) < s:find("-- Under construction --", 1, true),
+        "refining: the section sits above what is under construction")
+  check(line_of(s, "Strip Mines        @{warning}"):find("@{warning}18m 36s@{}", 1, true) ~= nil
+        and after(s, "Strip Mines        @{warning}") == "  @{dim}Titanium Ore, Rare Earths, Carbon Ore, Conductive Metals@{}",
+        "refining: a working gatherer counts down to its due, its materials on the line under it (" .. line_of(s, "Strip Mines        @{warning}") .. ")")
+  check(has("status", "Quantum Extractors @{warning}waiting for room under its production limits (cdiscard)@{}")
+        and not line_of(s, "Quantum Extractors @{warning}"):find("due now", 1, true),
+        "refining: a building with a reason shows the reason, not its long-past due")
+  check(has("status", "Isotope Separator  @{warning}the allocated essence is at its production limit@{}")
+        and after(s, "Isotope Separator  @{warning}"):find("Alloy Works", 1, true) ~= nil,
+        "refining: no material, no second line")
+  do
+    local order, last, ok = { "Strip Mines        @", "Plasma Reactors    @", "Biolabs            @", "Quantum Extractors @", "Isotope Separator  @", "Alloy Works        @", "Reactor Core       @" }, 0, true
+    for _, nm in ipairs(order) do local p = s:find(nm, 1, true); if not p or p < last then ok = false end; last = p or last end
+    check(ok, "refining: seven buildings, in the order the chunks give them")
+  end
+  check(not has("raw", "Craft.Refining"), "refining: the closing 0 is not worth a Raw line")
+  -- the countdown runs, and ends
+  CLOCK = 1796492326 - 60; tick()
+  check(line_of(st("status"), "Plasma Reactors    @{warning}"):find("@{warning}1m", 1, true) ~= nil, "refining: the clock moves the countdown (" .. line_of(st("status"), "Plasma Reactors") .. ")")
+  CLOCK = 1796492326 + 5; tick()
+  check(has("status", "Plasma Reactors    @{success}due now@{}"), "refining: past its due with no reason is due now")
+  -- the next generation replaces the list; an idle building; an unknown kind and a count that says something
+  gmcp("Craft.Refining", '{ "full": 1, "refining_b_1_3_s": [ { "reason": "", "duration": 0, "building": "Biolabs", "kind": "extractor", "material": "", "due": 0 } ] }')
+  fire_timers()
+  check(has("status", "Strip Mines        @{"), "refining: half a new generation changes nothing")
+  gmcp("Craft.Refining", '{ "full": 1, "refining_b_2_3_z": [ { "x": 1 } ] }')
+  gmcp("Craft.Refining", '{ "full": 1, "refining_b_3_3_l": [ 2 ] }'); fire_timers()
+  check(has("status", "Biolabs            @{dim}idle@{}") and not has("status", "Strip Mines        @{"), "refining: a whole new generation replaces the list; no reason and no due is idle")
+  check(has("raw", "Craft.Refining") and has("raw", "kind l") and has("raw", "kind z"), "refining: a kind the plugin cannot name, and a count that is not 0, go to Raw")
+  for _, fn in ipairs(connect_hooks) do fn() end
+  login()
+  check(has("status", "-- Under construction --") and not has("status", "Gathering and refining"), "refining: a new connection starts over")
+
+  -- Craft.Structures building_help and Craft.Recipes recipe_chunk_counts: read, not listed
+  fresh_client(); dofile(PLUGIN); login()
+  gmcp("Craft.Structures", '{ "full": 1, "building_help": [ "Alchemy Lab|producer|Potions, elixirs and food buffs", "Alloy Works|refinery|Metals and biological Science refinery" ] }')
+  gmcp("Craft.Structures", '{ "full": 1, "building_help_10": [ "Weaver\'s Hall|producer|Light cloth armour -- pure AC, easy to move in" ] }')
+  gmcp("Craft.Recipes", '{ "full": 1, "recipe_chunk_counts": [ "known_chaos|0", "catalogue_chaos|47", "known_science|9", "catalogue_science|42", "known_fantasy|0", "catalogue_fantasy|47" ] }')
+  fire_timers()
+  check(not has("raw", "building_help") and not has("raw", "recipe_chunk_counts") and not has("raw", "Weaver"), "the building help and the chunk counts stay off the Raw tab")
+  gmcp("Craft.Structures", '{ "full": 1, "something_new": [ "x" ] }'); fire_timers()
+  check(has("raw", "something_new"), "...and a key nobody has named still lands there")
+
+  -- a pending build says how much of its need is missing
+  gmcp("Craft.Jobs", '{ "full": 1, "jobs_9_1_2_p": [ { "need": 800, "building": "Soul Well", "realm": "", "global": 1, "token": "", "shortfall": 612, "tier": 2 } ] }')
+  gmcp("Craft.Jobs", '{ "full": 1, "jobs_9_2_2_l": [ 16, 40, 50, 0, 0, 0 ] }'); fire_timers()
+  check(has("status", "@{warning}pending@{}@{dim}  need 800, 612 short@{}"), "pending: the shortfall beside the need (" .. line_of(st("status"), "pending") .. ")")
+  check(has("status", "Queue        16/40"), "the totals chunk grew to six numbers; the first two are still queued and cap")
+end
+
 print(string.format("craft_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
