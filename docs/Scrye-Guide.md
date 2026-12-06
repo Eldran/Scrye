@@ -1922,28 +1922,53 @@ panel, with a line saying which guild it is in now.
 
 ### 3S Shaman — `shhud`
 
-The Shaman guild HUD, from the guild's GMCP feed. Four tabs:
+The Shaman guild HUD, from the guild's GMCP feed. Six tabs:
 
 - **Status** — your title (and rank and subguild, when they say something else), guild level,
-  spirits learned, companions and the bond cap; the **Vis** and **Vis Major** pools as bars,
+  spirits learned, companions and the bond cap (click **Companions** for `shcompanion`); the **Vis** and **Vis Major** pools as bars,
   under the server's own names; terra, caelum, fervor and claw depth; how many powers are
   running; and your guild age with the share of it spent in combat.
 - **Skills** — a row for each of the six categories (De Bello Spirituali, Comes Spiritualis,
   Magia Spiritualis, De Natura, De Societate, De Praesidiis): guild xp, the last round's, skills
   held, skills maxed and levels against the level cap, with a total. Under it, every skill by
-  category. **Click** a skill to open what it does at the top of the tab, click it again to
-  close; **right-click** it to train it (`shtrain <skill>`).
+  category - each category's heading says the GXP it has to spend - lowest tier first (I primary, II secondary, III tertiary), and in Comes Spiritualis
+  each spirit's own skills under the spirit's name. **Click** a skill for the game's own help
+  page (`shhelp skills/<skill>`); **right-click** it to train it (`shtrain <skill>`) or, with
+  *Show here*, to open its short text at the top of the tab (the same again closes it).
+  Press **Refresh (shskills)** at the top of the tab, or type `shskills`, and each skill also shows its level and whether it
+  can be trained: **ready** in green when its category has the GXP for the next level,
+  otherwise how much is missing, or *locked* or *capped*.
 - **Powers** — combat powers, pet skillsets, maintained spells and De Societate powers in their
   own groups, running ones first, each marked on or off and maintained, with what it does
-  written under it. A pet skillset also says whether its spirit is bonded.
+  written under it. A pet skillset also says whether its spirit is bonded. **Click** a power
+  to toggle it (`shmaintain <power>`, which the guild remembers over a relog); its
+  **right-click** menu has the help page and, for a De Societate bond, `shactivate` to raise or
+  drop it at once.
 - **Leyline** — the discord where you stand, each realm's total, and every area that has drifted
-  from baseline, most disturbed first.
+  from baseline, most disturbed first. The link at the top runs `shley`, the game's own list
+  of damaged lines and rites.
+- **Map** — the Shaman Wilds in colour: forest, hills, mountains, icy plain, lake and river, the
+  hall and where you stand, with the wildlife abroad listed under it. Press **Refresh (shmap)**
+  to draw or update it; click a cell for what it is and how far from you. The map is read off
+  the screen when `shmap` runs - the guild sends no map of its own. Between two of them the mark
+  follows your steps (north, south, east, west and the diagonals) from the rooms you enter; when
+  it cannot tell where a move took you, the heading says *you have moved: Refresh*.
+- **Session** — the GXP you have earned since you logged in: the total, per hour (and per hour
+  of combat), per round and per fight; what each skill category earned, biggest first, each with a bar of its share that runs from
+  light to dark ochre; and your last
+  eight fights with their rounds, GXP and GXP per round. **Reset session** starts it over.
+  GXP spent on training is not counted as lost, and lifetime figures are not in the feed.
 
 `shhud` prints the Status page into the output window.
 
 The server does not name the area you stand in, so the Leyline tab names it only when exactly
 one drifted area carries the same discord, and says so. A skill's own level and the cost of its
-next one are not in the feed; `shskills` has them. Another guild's packages are never read as a
+next one are not in the feed: the plugin reads them off the screen each time `shskills` runs -
+it sends it once itself a few seconds after a shaman logs in or reconnects -
+and sets them against the live GXP, so a skill turns ready as you earn it. After you train a
+level the costs of that category are out of date until you run `shskills` again - the tab says
+so and stops calling anything in it ready. The Status page counts the skills that are ready. The tiers and spirit groups are not in the
+feed either: they are the guild's help pages' and `shskills`' as of 6 Dec 2026. Another guild's packages are never read as a
 shaman's.
 
 ---
