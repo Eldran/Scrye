@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "c4a73f0ae01832f55508aebe261cb466ff931b08",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/c4a73f0ae01832f55508aebe261cb466ff931b08/src/Scrye.App/plugins/",
-  "generated": "2026-12-05T17:38:10Z",
+  "ref": "7b81786cfa45a6dc81916e8a32c7d7e6a7ecae17",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/7b81786cfa45a6dc81916e8a32c7d7e6a7ecae17/src/Scrye.App/plugins/",
+  "generated": "2026-12-06T15:16:07Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -601,9 +601,9 @@
     {
       "id": "3s-shaman",
       "name": "3S Shaman",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "author": "Joakim",
-      "description": "The Shaman guild HUD, fed by the Guild.State, Guild.Skills, Guild.SkillHelp, Guild.Powers, Guild.Leyline and Guild.Companions GMCP packages. Tabs: Status (title, and rank and subguild when they say something else, guild level, spirits learned, companions and the bond cap, the two Vis pools as bars under the server's own names, the combat resources terra / caelum / fervor / claw depth, how many powers are running, guild age and the share of it spent in combat), Skills (one row per skill category: guild xp, the last round's, skills held of those the category has, maxed, levels of the level cap, and a total; under it every skill by category - click a name to open what it does at the top of the tab, click it again to close; right-click it to 'shtrain' it), Powers (combat powers, pet skillsets, maintained spells and De Societate powers in their own groups, running ones first, each marked on/off and maintained with what it does written under it - a pet skillset also says whether its spirit is bonded - with the party's state) and Leyline (the discord of the area you stand in, the realms' totals and every area that has drifted from baseline, most disturbed first). 'shhud' prints the Status page into the output window. 0.2.0 (5 Dec 2026): checked against the first live capture - paged Guild.Skills merged by category, the skill list and texts from Guild.SkillHelp, level caps, power effects, Guild.Companions, an unlabelled 'here' named by its discord; 0.2.1: the six categories under the guild's own names from shskills (De Bello Spirituali, Comes Spiritualis, Magia Spiritualis, De Natura, De Societate, De Praesidiis), right-click to train. 0.1.0 (19 Nov 2026): built ahead of the guild's release from the server's source. Another guild's same-named packages are ignored.",
+      "description": "The Shaman guild HUD, fed by the Guild.State, Guild.Skills, Guild.SkillHelp, Guild.Powers, Guild.Leyline and Guild.Companions GMCP packages. Six tabs: Status (title, and rank and subguild when they say something else, guild level, spirits learned, companions and the bond cap, the two Vis pools as bars under the server's own names, the combat resources terra / caelum / fervor / claw depth, how many powers are running, guild age and the share of it spent in combat), Skills (one row per skill category: guild xp, the last round's, skills held of those the category has, maxed, levels of the level cap, and a total; under it every skill by category - click a name for the game's own help page ('shhelp skills/<skill>'); its right-click menu trains it ('shtrain') or shows its short text at the top of the tab), Powers (combat powers, pet skillsets, maintained spells and De Societate powers in their own groups, running ones first, each marked on/off and maintained with what it does written under it - a pet skillset also says whether its spirit is bonded - with the party's state) and Leyline (the discord of the area you stand in, the realms' totals and every area that has drifted from baseline, most disturbed first). A Map tab draws the Shaman Wilds from 'shmap' (its Refresh button sends it): the terrain in colour, where you stand, and the wildlife abroad; click a cell for what it is and how far. Between two shmaps the mark follows your steps by dead reckoning on Room.Info, and says so when it has lost you. A Session tab counts the GXP earned since login from the feed: per hour, per round and per fight, the share of each skill category, and the last eight fights; a Reset button starts it over. 'shhud' prints the Status page into the output window. 0.3.0 (6 Dec 2026): each skill's tier (I-III) and, in Comes Spiritualis, the spirit it belongs to, from the guild's help pages; a click on a skill opens its 'shhelp' page; a power is toggled with a click ('shmaintain'), a De Societate bond can be raised or dropped at once from its menu ('shactivate'); Companions opens 'shcompanion' and the Leyline tab links 'shley'. 'shskills' is sent once when a shaman logs in or reconnects, and the Skills tab has a Refresh button for it: the plugin reads each skill's level and next cost off the screen: a skill whose category has the GXP for it turns green and says ready, the Status page counts them, and the rest say how much they are short, locked or capped. 0.2.0 (5 Dec 2026): checked against the first live capture - paged Guild.Skills merged by category, the skill list and texts from Guild.SkillHelp, level caps, power effects, Guild.Companions, an unlabelled 'here' named by its discord; 0.2.1: the six categories under the guild's own names from shskills (De Bello Spirituali, Comes Spiritualis, Magia Spiritualis, De Natura, De Societate, De Praesidiis), right-click to train. 0.1.0 (19 Nov 2026): built ahead of the guild's release from the server's source. Another guild's same-named packages are ignored.",
       "mudIds": [
         "*"
       ],
@@ -614,22 +614,24 @@
         "state.write",
         "timers.manage",
         "aliases.manage",
-        "ui.panels"
+        "triggers.manage",
+        "ui.panels",
+        "commands.send"
       ],
       "folder": "3s-shaman",
       "files": [
         {
           "path": "main.lua",
-          "sha256": "23abc85601e72b734ddc17c015ed634e2ac2e5f75660e14d8c08ec49200d60c0",
-          "size": 27317
+          "sha256": "cd56e2bd85930e6040b4261337c39291c9a440737782fb3adb5b753c01788705",
+          "size": 60206
         },
         {
           "path": "plugin.json",
-          "sha256": "7e3d1d1983e3b05d67313a83f3128bc2b59680f045e68d46b179fccb290a00e9",
-          "size": 2154
+          "sha256": "d662653d56b7e2127279b2e59ef26b793a842b212fb83eca0b0ff0ce44ba882c",
+          "size": 3436
         }
       ],
-      "totalSize": 29471
+      "totalSize": 63642
     },
     {
       "id": "3s-stepper",
