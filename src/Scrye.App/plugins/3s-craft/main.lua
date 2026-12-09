@@ -648,6 +648,32 @@ local function build_status()
   if has(JOBS, "queue_cap") then
     add("Queue        " .. esc(comma(JOBS.queue_total) .. "/" .. comma(JOBS.queue_cap)))
   end
+  -- The Dismantler and the automation switches (first seen 8 Dec 2026, both idle:
+  -- dismantler[] empty, 0 queued of 50 slots, eta 0, quality 0; one automation entry with
+  -- enabled / collect / scrap / reserve / idle all 0 and no recipient). What a piece in
+  -- dismantler[] looks like has not been seen - the list is only counted, and stays on
+  -- the Raw tab. An eta is taken as seconds left, or as a time of day when it is that big.
+  if has(JOBS, "dismantler_slots") or has(JOBS, "dismantler_queued") then
+    local q, eta = N(JOBS.dismantler_queued), N(JOBS.dismantler_eta)
+    if eta > 1000000000 then eta = eta - os.time() end
+    add("Dismantler   " .. (q > 0 and col("info", comma(q)) or col("dim", "0"))
+        .. (has(JOBS, "dismantler_slots") and ("/" .. comma(JOBS.dismantler_slots)) or "") .. col("dim", " queued")
+        .. ((q > 0 and eta > 0) and (col("dim", "   done in ") .. span(eta)) or ""))
+  end
+  if type(JOBS.automation) == "table" and #JOBS.automation > 0 then
+    local on, bits = 0, {}
+    for _, a in ipairs(JOBS.automation) do
+      if type(a) == "table" and N(a.enabled) ~= 0 then
+        on = on + 1
+        for _, k in ipairs({ "collect", "scrap", "reserve", "idle" }) do
+          if N(a[k]) ~= 0 then bits[#bits + 1] = k .. (N(a[k]) ~= 1 and (" " .. comma(a[k])) or "") end
+        end
+        if S(a.recipient) ~= "" then bits[#bits + 1] = "to " .. esc(S(a.recipient)) end
+      end
+    end
+    add("Automation   " .. (on > 0 and (col("success", "on") .. (#bits > 0 and col("dim", "   " .. table.concat(bits, ", ")) or ""))
+                            or col("dim", "off")))
+  end
   if filled(JOBS.ready) then
     add("Ready        " .. col("success", #JOBS.ready .. " to collect") .. col("dim", "   ccollect"))
   end

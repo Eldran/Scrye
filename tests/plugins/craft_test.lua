@@ -1049,5 +1049,19 @@ do
   check(has("status", "Queue        16/40"), "the totals chunk grew to six numbers; the first two are still queued and cap")
 end
 
+-- the Dismantler and automation (Hardy's capture, 8 Dec 2026): Craft.Jobs as it arrived
+do
+  fresh_client(); dofile(PLUGIN)
+  gmcp("Craft.Jobs", '{ "ready": [], "dismantler_quality": 0, "dismantler": [], "dismantler_queued": 0, "queue_total": 0, "queues": [], "queue_cap": 40, "automation": [ { "scrap": 0, "reserve": 0, "idle": 0, "recipient": "", "collect": 0, "enabled": 0 } ], "builds": [], "masterwork": [], "full": 1, "pending_builds": [ { "need": 800, "building": "Soul Well", "realm": "", "global": 1, "token": "", "shortfall": 612, "tier": 2 } ], "dismantler_eta": 0, "dismantler_slots": 50 }'); fire_timers()
+  check(st("status"):find("Dismantler   @{dim}0@{}/50@{dim} queued@{}", 1, true) ~= nil and not st("status"):find("done in", 1, true), "an idle Dismantler shows 0 of its 50 slots (" .. (st("status"):match("Dismantler[^\n]*") or "?") .. ")")
+  check(st("status"):find("Automation   @{dim}off@{}", 1, true) ~= nil, "automation that is not enabled reads off")
+  gmcp("Craft.Jobs", '{ "dismantler_queued": 7, "dismantler_eta": 3725, "dismantler_slots": 50, "automation": [ { "scrap": 1, "reserve": 20, "idle": 0, "recipient": "Keyser", "collect": 1, "enabled": 1 } ], "queue_total": 0, "queue_cap": 40 }'); fire_timers()
+  check(st("status"):find("Dismantler   @{info}7@{}/50", 1, true) ~= nil and st("status"):find("done in @{}1h 02m", 1, true) ~= nil, "a working one shows its queue and when it is done (" .. (st("status"):match("Dismantler[^\n]*") or "?") .. ")")
+  check(st("status"):find("Automation   @{success}on@{}", 1, true) ~= nil and st("status"):find("collect, scrap, reserve 20, to Keyser", 1, true) ~= nil, "automation that is on names what it does (" .. (st("status"):match("Automation[^\n]*") or "?") .. ")")
+  fresh_client(); dofile(PLUGIN)
+  gmcp("Craft.Jobs", JOBS_FULL); fire_timers()
+  check(not st("status"):find("Dismantler", 1, true) and not st("status"):find("Automation", 1, true), "a Craft.Jobs without them shows neither line")
+end
+
 print(string.format("craft_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
