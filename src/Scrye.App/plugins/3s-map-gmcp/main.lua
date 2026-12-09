@@ -1967,6 +1967,14 @@ local function status()
   elseif msgs == 0 then
     note("  nothing has arrived. '.gmcp' will say whether GMCP is negotiated at all.")
   end
+  -- Rooms arriving and none of them mapped looks like a dead feed from here (8 Dec 2026: a
+  -- PAUSED chaos-sea run kept its hold, and status said nothing about it).
+  if held_by then
+    note("  mapping is HELD by " .. held_by .. " - rooms arrive but are not mapped, and there is no 'here'")
+    note("    whoever took the hold releases it (the chaos sea: 'cs off'); reloading this plugin drops it too")
+  elseif in_sea then
+    note("  in the Sea of Chaos - not mapping in here: every layer room is the same number")
+  end
   if walk then
     note(string.format("  WALKING step %d of %d, to %d %s  ('mapg stop')",
                        walk.idx, #walk.steps, walk.target, name_of(walk.target)))
