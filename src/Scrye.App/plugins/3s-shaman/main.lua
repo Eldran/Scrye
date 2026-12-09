@@ -2043,7 +2043,7 @@ if scrye.addTrigger then
   scrye.addTrigger{ pattern = [[: ([A-Z][A-Za-z' \-]*)\.\s*$]], regex = true, run = function(name) pcall(GA.on_maybe, name) end }
   scrye.addTrigger{ pattern = [[^\s*\(shherb\b]], regex = true, run = function() pcall(GA.on_hint) end }
   -- a cell still cooling, and the line its sentence may run on to
-  scrye.addTrigger{ pattern = [[^You have picked this ground over recently\.(.*)$]], regex = true, run = function(tail) pcall(GA.on_cooling, tail) end }
+  scrye.addTrigger{ pattern = [[^You have picked this ground over recently\.(.*)]], regex = true, run = function(tail) pcall(GA.on_cooling, tail) end }
   scrye.addTrigger{ pattern = [[^((?:It will|recover|in about|about|\d+|hours?|and|minutes?|seconds?)\b.*\.)\s*$]], regex = true, run = function(line) pcall(GA.on_cooling_more, line) end }
   -- the pouch will take no more
   scrye.addTrigger{ pattern = [[^Your herb pouch is full\.]], regex = true, run = function() pcall(GA.on_full) end }
