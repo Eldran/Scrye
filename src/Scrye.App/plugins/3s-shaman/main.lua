@@ -154,6 +154,7 @@ end
 -- ------------------------------------------------------------- snapshots
 local ST, SK, PW, LEY, COMP = {}, {}, {}, {}, {}
 local HELP = {}          -- chunk number -> that Guild.SkillHelpN's rows
+local DUP = {}           -- skill names that more than one category has (Ictus Gravis)
 local SKILLS = {}        -- cat -> { { name, text }, ... } by name, rebuilt from HELP
 local LV = {}            -- cat -> { [name] = { lvl, max, cost, locked, capped } }: the last `shskills` read
 local LV_GXP = {}        -- cat -> the GXP its `shskills` heading printed
@@ -347,6 +348,12 @@ local function rebuild_skills()
     end
   end
   SKILLS = {}
+  local seen = {}
+  DUP = {}
+  for _, sk in ipairs(order) do
+    if seen[sk.name] then DUP[sk.name] = true end
+    seen[sk.name] = true
+  end
   for _, sk in ipairs(order) do
     SKILLS[sk.cat] = SKILLS[sk.cat] or {}
     table.insert(SKILLS[sk.cat], sk)
@@ -457,11 +464,22 @@ end
 -- but letters, digits, spaces, ' and - in it is shown without a link.
 -- menu= is the 1.19 form, rclick= what an older host reads, and both go BEFORE click=.
 local function plain_name(name) return S(name):find("^[%w' %-]+$") ~= nil end
+
+-- What shtrain is given. A name is enough, except where two categories have a skill of
+-- the same name: the game then asks which, by id (7 Dec 2026) -
+--     Ictus Gravis (De Bello Spirituali)   shtrain ictus_gravis
+--     Ictus Gravis (Comes Spiritualis)     shtrain ictus_gravis_pet
+-- so such a skill is trained by its id: the name in snake case, "_pet" on the companion's.
+local function train_word(sk)
+  if not DUP[sk.name] then return sk.name end
+  local id = sk.name:lower():gsub("[ %-']+", "_")
+  return tonumber(sk.cat) == 1 and (id .. "_pet") or id
+end
 local function skill_link(sk, colour)
   if not plain_name(sk.name) then return esc(sk.name) end
-  return "@{" .. (colour or "info") .. ",menu=Train " .. sk.name .. "|shtrain " .. sk.name
+  return "@{" .. (colour or "info") .. ",menu=Train " .. sk.name .. "|shtrain " .. train_word(sk)
          .. ";Show here|shaman skill " .. sk.cat .. " " .. sk.name
-         .. ",rclick=shtrain " .. sk.name
+         .. ",rclick=shtrain " .. train_word(sk)
          .. ",click=shhelp skills/" .. sk.name:lower() .. "}" .. esc(sk.name) .. "@{}"
 end
 
@@ -714,7 +732,7 @@ end
 -- X stands ON a cell and hides its terrain, and H is hidden the same way while you stand
 -- in the hall (see read_shmap_end for how what is under X is worked out). The picture is as old as the last shmap: nothing moves X between two.
 local TERRAIN = { ["?"] = "not seen yet", H = "the hall", f = "forest", h = "hills", ["^"] = "mountains", ["."] = "icy plain",
-                  ["="] = "lake", ["~"] = "river", X = "you" }
+                  ["="] = "lake", ["~"] = "river", X = "you", g = "gathered" }
 local WILDS_PAL = {
   ["."] = "#C4D4DC",                       -- icy plain
   ["f"] = "#208020",                       -- forest
@@ -724,7 +742,15 @@ local WILDS_PAL = {
   ["H"] = "#C9A227",                       -- the hall, in the guild's ochre
   ["X"] = "#FF4040",                       -- you
   ["?"] = "#404040",                       -- a cell you stood on that no map has shown bare
+  ["g"] = "#3A3340",                       -- gathered in the last three hours: dark, so what is left stands out
+  -- a manifestation, where you last met it
+  ["U"] = "#D855B8", ["L"] = "#D855B8", ["Y"] = "#D855B8", ["N"] = "#D855B8", ["C"] = "#D855B8", ["A"] = "#D855B8",
 }
+local MET = {}           -- spirit number (its place in SPIRITS) -> { x, y, name }: where each was last met
+local MET_SEED = nil     -- the seed of the land those cells are on
+local MARK = { "U", "L", "Y", "N", "C", "A" }       -- Ursus, Lupus, lYncis, Noctua, Corvus, Aquila
+local record_here        -- defined with the manifestations, below; shmap's end calls it
+local GA = {}            -- the herb round's hooks (defined after the Session's fight clock, below)
 local map_rows = nil     -- the rows of a map that is arriving, or nil
 local SEEN = nil         -- { seed, w, h, cells = { ["x,y"] = ch } }: terrain seen on earlier maps of this seed
 local wild_text = nil    -- the wildlife sentence while its lines arrive
@@ -734,6 +760,7 @@ local function build_map()
     scrye.setState(P .. "maphdr", "no map yet - press Refresh (shmap)")
     scrye.setState(P .. "map", "")
     scrye.setState(P .. "wildlife", "")
+    scrye.setState(P .. "herbs", GA.line and GA.line() or "")
     return
   end
   local hdr = "The Shaman Wilds   " .. #WILDS.rows .. " x " .. #(WILDS.rows[1] or "")
@@ -745,9 +772,48 @@ local function build_map()
   if WILDS.lost then hdr = hdr .. "   - you have moved: Refresh"
   elseif WILDS.steps then hdr = hdr .. "   - followed " .. WILDS.steps .. (WILDS.steps == 1 and " step" or " steps") end
   scrye.setState(P .. "maphdr", hdr)
-  scrye.setState(P .. "map", table.concat(WILDS.rows, "\n"))
+  -- the manifestations met on this land are drawn over the terrain, you over them
+  local rows = {}
+  for i, r in ipairs(WILDS.rows) do rows[i] = r end
+  -- ground gathered in the last three hours goes dark (the Map tab's button hides that);
+  -- it comes back in its own colour when it is due again
+  if GA.shading and GA.shading() then
+    for y, r in ipairs(rows) do
+      local cells, any = {}, false
+      for x = 1, #r do
+        local ch = r:sub(x, x)
+        if ch ~= "X" and GA.cool_left(x - 1, y - 1) then ch = "g"; any = true end
+        cells[x] = ch
+      end
+      if any then rows[y] = table.concat(cells) end
+    end
+  end
+  if MET_SEED == WILDS.seed then
+    -- last to first, so where two share a cell the one higher in the list shows
+    for i = #SPIRITS, 1, -1 do
+      local m = MET[i]
+      local r = m and rows[m.y + 1]
+      if r and m.x < #r and r:sub(m.x + 1, m.x + 1) ~= "X" then
+        rows[m.y + 1] = r:sub(1, m.x) .. MARK[i] .. r:sub(m.x + 2)
+      end
+    end
+  end
+  scrye.setState(P .. "map", table.concat(rows, "\n"))
   local L = {}
   local add = mkadd(L)
+  add("-- Manifestations --")
+  for i, sp in ipairs(SPIRITS) do
+    local m = MET_SEED == WILDS.seed and MET[i] or nil
+    if m then
+      local ground = SEEN and SEEN.cells[m.x .. "," .. m.y]
+      add(col("#D855B8", MARK[i]) .. " " .. esc(string.format("%-15s", sp[1])) .. esc(S(m.name))
+          .. col("dim", "   met at " .. (m.x + 1) .. "," .. (m.y + 1)
+               .. ((ground and ground ~= "H" and TERRAIN[ground]) and (" (" .. TERRAIN[ground] .. ")") or "")))
+    else
+      add(col("dim", MARK[i] .. " " .. string.format("%-15s", sp[1]) .. "not met yet"))
+    end
+  end
+  add("")
   if WILDS.wild and #WILDS.wild > 0 then
     add("-- Wildlife abroad --")
     local total, bits = 0, {}
@@ -760,6 +826,7 @@ local function build_map()
     add(col("dim", total .. " in all"))
   end
   scrye.setState(P .. "wildlife", table.concat(L, "\n"))
+  scrye.setState(P .. "herbs", GA.line and GA.line() or "")
 end
 
 -- a framed line while a map may be starting or its wildlife arriving; true if it was ours
@@ -834,7 +901,9 @@ local function read_shmap_end(seed)
     else w.under = SEEN.cells[w.x .. "," .. w.y] end
   end
   WILDS = w
+  record_here()
   dirty.map = true; schedule_flush()
+  if GA.on_map then GA.on_map() end
 end
 
 -- ---- following you between two shmaps ----
@@ -842,10 +911,17 @@ end
 -- the mark is moved by dead reckoning on Room.Info, which every room sends: in the wilds
 -- (area "Shaman Wilds") a new room number means a step, and its direction is the exit of
 -- the room before that leads to the new number - or, where the exits carry no numbers,
--- the direction last typed. NOT SEEN LIVE: no capture has a walk in the wilds in it. A
--- move the plugin cannot read (no direction, off the edge) marks the position as lost
--- rather than guessing, and the next shmap always puts it right. Arriving in the hall
--- puts the mark on the hall, when the map has shown where that is.
+-- the direction last typed. A move the plugin cannot read (no direction, off the edge)
+-- marks the position as lost rather than guessing, and the next shmap always puts it
+-- right. Arriving in the hall puts the mark on the hall, when the map has shown where
+-- that is.
+-- The wilds are virtual rooms (seen 7 Dec 2026: the mapper showed 60591 "Forested hills"
+-- with n and w leading to 60591 itself): every cell answers with ONE room number, so a
+-- new number cannot be what a step is. Inside the wilds a step is a room arriving after
+-- a direction went out that the room before offered - told by Room.Info, or by the
+-- room's own short line ("Forested hills (e,w,n,s)"), whichever comes first; the other
+-- of the two is then the same arrival and moves nothing. A direction waits ten seconds
+-- for its room and no longer.
 local STEP = { n = { 0, -1 }, s = { 0, 1 }, e = { 1, 0 }, w = { -1, 0 },
                ne = { 1, -1 }, nw = { -1, -1 }, se = { 1, 1 }, sw = { -1, 1 } }
 local LONG = { north = "n", south = "s", east = "e", west = "w", northeast = "ne", northwest = "nw",
@@ -853,6 +929,10 @@ local LONG = { north = "n", south = "s", east = "e", west = "w", northeast = "ne
 local HALL_ROOM = "the shaman guild hall"
 local last_room = nil    -- { num, exits, wilds } of the room before
 local typed_dir = nil    -- the last direction typed since the last Room.Info
+local typed_at = nil     -- when it went out
+local typed_exits = nil  -- the exits of the room you stood in when it went out
+local TYPED_KEEP = 10    -- seconds a direction waits for its room
+local step_by, step_at = nil, nil    -- which of the two told of the last step ("info" / "line"), and when
 
 local function cell_at(x, y)
   local r = WILDS.rows[y + 1]
@@ -883,31 +963,73 @@ local function hall_cell()
   return nil
 end
 
-local function on_room(t)
+local function offers(exits, dir)
+  local any = false
+  for k in pairs(exits or {}) do
+    any = true
+    local d = S(k):lower()
+    if (LONG[d] or d) == dir then return true end
+  end
+  return not any      -- a room that names no exits at all is not a wall on every side
+end
+
+-- a room has arrived. True when it was a step (followed or not), "left" when it is out of the wilds.
+local function room_arrives(t, from_header)
   local here = { num = tonumber(t.num), exits = type(t.exits) == "table" and t.exits or {},
                  wilds = S(t.area):lower():find("shaman wilds", 1, true) ~= nil }
-  local before, typed = last_room, typed_dir
-  last_room, typed_dir = here, nil
-  if not WILDS or not WILDS.x or not here.wilds then return end
+  local before, typed, from_exits = last_room, typed_dir, typed_exits
+  if typed and typed_at and os.time() - typed_at > TYPED_KEEP then typed = nil end
+  -- the other of the two has just told of this arrival: it is the same one. A direction
+  -- that has gone out since (the herb round answers an arrival at once) is the next step's.
+  local by = from_header and "line" or "info"
+  if step_by and step_by ~= by and step_at and os.time() - step_at <= 2 then
+    step_by, step_at = nil, nil
+    if not from_header then last_room = here end
+    return false
+  end
+  step_by, step_at = nil, nil
+  last_room, typed_dir, typed_at, typed_exits = here, nil, nil, nil
+  if not here.wilds then
+    -- out of the wilds: wherever you come back in, it is not by a step the map can follow
+    if WILDS and WILDS.x and before and before.num ~= here.num and not WILDS.lost then WILDS.lost = true; dirty.map = true; schedule_flush() end
+    return "left"
+  end
+  if not WILDS or not WILDS.x then return before ~= nil and before.wilds and typed ~= nil end
   if S(t.name):lower() == HALL_ROOM then
     local hx, hy = hall_cell()
     if hx and not (hx == WILDS.x and hy == WILDS.y and not WILDS.lost) then
       mark_at(hx, hy); WILDS.lost = nil; WILDS.steps = (WILDS.steps or 0) + 1
       dirty.map = true; schedule_flush()
+      return true
     end
-    return
+    -- already on it: an arrival only if a direction went out (else it is a look)
+    return typed ~= nil
   end
-  if not before or not before.wilds or before.num == here.num then return end
-  -- the exit of the room before that leads here, if exactly one does
-  local dir, n = nil, 0
-  for k, v in pairs(before.exits) do
-    if tonumber(v) and tonumber(v) ~= 0 and tonumber(v) == here.num then dir = S(k):lower(); n = n + 1 end
+  if not before or not before.wilds then return false end
+  local dir
+  if before.num ~= here.num then
+    -- the exit of the room before that leads here, if exactly one does
+    local n = 0
+    for k, v in pairs(before.exits) do
+      if tonumber(v) and tonumber(v) ~= 0 and tonumber(v) == here.num then dir = S(k):lower(); n = n + 1 end
+    end
+    if n ~= 1 then dir = typed end
+  else
+    -- the same number: a step only if a direction went out that the room before offered
+    dir = typed and (LONG[typed] or typed) or nil
+    -- "The room before" is the one you stood in when the direction went out, not whatever
+    -- last_room holds now: Room.Info for the room you are arriving in can come ahead of
+    -- its short line and be taken for the other half of the arrival before (it is, when
+    -- the game sends Room.Info only for a room that reads differently) - and then
+    -- last_room is already the NEW room. Entering a cell at the map's edge, the new room
+    -- is the one without the exit you came by: the step was thrown away, the mark stayed
+    -- a cell short, and the round took the whole rim for shut (8 Dec 2026).
+    if not dir or not STEP[dir] or not offers(from_exits or before.exits, dir) then return false end
   end
-  if n ~= 1 then dir = typed end
   dir = LONG[dir or ""] or dir
   local d = STEP[dir or ""]
-  if WILDS.lost then return end
-  if not d then WILDS.lost = true; dirty.map = true; schedule_flush(); return end
+  if WILDS.lost then return true end
+  if not d then WILDS.lost = true; dirty.map = true; schedule_flush(); return true end
   local nx, ny = WILDS.x + d[1], WILDS.y + d[2]
   if ny < 0 or ny >= #WILDS.rows or nx < 0 or nx >= #WILDS.rows[1] then
     WILDS.lost = true
@@ -915,14 +1037,117 @@ local function on_room(t)
     mark_at(nx, ny); WILDS.steps = (WILDS.steps or 0) + 1
   end
   dirty.map = true; schedule_flush()
+  return true
+end
+
+local function on_room(t, from_header)
+  local stepped = room_arrives(t, from_header)
+  if stepped == true then step_by, step_at = from_header and "line" or "info", os.time() end
+  return stepped
+end
+
+-- the room's own short line: "Forested hills (e,w,n,s)". Only while a direction is
+-- waiting for its room in the wilds; the exits it names stand in for Room.Info's.
+local function on_header(line)
+  -- (with no direction waiting it is still let through straight after a Room.Info step,
+  -- to be known as that step's own line)
+  if not (last_room and last_room.wilds and (typed_dir or step_by == "info")) then return nil end
+  local name, list = S(line):match("^(.-) %(([%a,]+)%)$")
+  if not name then return nil end
+  local exits, compass = {}, false
+  for e in list:gmatch("%a+") do
+    exits[e] = last_room.num
+    if STEP[LONG[e] or e] then compass = true end
+  end
+  if not compass then return nil end
+  local t = { num = last_room.num, area = "Shaman Wilds", name = name, exits = exits }
+  return on_room(t, true), t
+end
+
+-- ---- the manifestations ----
+-- The six ancestral manifestations stand in the wilds as ordinary monsters to the feed:
+-- Room.Contents lists "Cor Forte, Ursus Avitus" (seen 6 Dec 2026 on the mountains at
+-- 22,6) - a name of its own, a comma, and the spirit's group as `shskills` spells it.
+-- One seen in the room you stand in is marked on the map at your cell, but only while
+-- the plugin knows where that is: straight after a shmap, or while the steps since have
+-- all been followed. What was met is kept between sessions with the land's seed.
+local GENUS = { "ursus", "lupus", "lyncis", "noctua", "corv", "aquila" }
+local here_spirits = {}      -- { i, name } for each manifestation in the latest Room.Contents
+
+local function save_met()
+  if not (scrye.store and scrye.store.set) then return end
+  local bits = { S(MET_SEED) }
+  for i = 1, #SPIRITS do
+    local m = MET[i]
+    if m then bits[#bits + 1] = i .. ":" .. m.x .. "," .. m.y .. ":" .. S(m.name):gsub("[;:]", " ") end
+  end
+  scrye.store.set("met", table.concat(bits, ";"))
+end
+
+local function load_met()
+  local raw = scrye.store and scrye.store.get and scrye.store.get("met") or nil
+  if type(raw) ~= "string" or raw == "" then return end
+  local seed = raw:match("^([^;]*)")
+  MET_SEED, MET = tonumber(seed), {}
+  for i, x, y, name in raw:gmatch(";(%d+):(%d+),(%d+):([^;]*)") do
+    if SPIRITS[tonumber(i)] then MET[tonumber(i)] = { x = tonumber(x), y = tonumber(y), name = name } end
+  end
+end
+load_met()
+
+local function spirit_in(name)
+  local low = S(name):lower()
+  for i, sp in ipairs(SPIRITS) do
+    if low:find(sp[1]:lower(), 1, true) or low:find("%f[%a]" .. GENUS[i]) then return i end
+  end
+  return nil
+end
+
+record_here = function()
+  if not WILDS or not WILDS.x or WILDS.lost or #here_spirits == 0 then return end
+  -- another seed is another land: what was met on the old one does not carry over
+  if MET_SEED ~= WILDS.seed then MET, MET_SEED = {}, WILDS.seed end
+  local changed = false
+  for _, h in ipairs(here_spirits) do
+    local m = MET[h.i]
+    if not m or m.x ~= WILDS.x or m.y ~= WILDS.y or m.name ~= h.name then
+      MET[h.i] = { x = WILDS.x, y = WILDS.y, name = h.name }; changed = true
+    end
+  end
+  if changed then save_met(); dirty.map = true; schedule_flush() end
+end
+
+local function on_contents(t)
+  if type(t.items) ~= "table" then return end
+  here_spirits = {}
+  for _, it in ipairs(t.items) do
+    if type(it) == "table" and S(it.type) ~= "item" then
+      local i = spirit_in(it.name)
+      if i then
+        -- its own name is what stands before the comma
+        local own = S(it.name):match("^%s*(.-)%s*,") or S(it.name)
+        here_spirits[#here_spirits + 1] = { i = i, name = own }
+      end
+    end
+  end
+  -- a moment on, so the Room.Info of the same arrival has moved the mark first
+  if #here_spirits > 0 then scrye.after(1, function() record_here() end) end
 end
 
 -- a click on the map says what is there and how far it is from you
 local function map_click(cx, cy, ch)
   if not WILDS or ch == nil or ch == "" or ch == " " then return end
   local what = TERRAIN[ch] or ("'" .. tostring(ch) .. "'")
+  for i, mk in ipairs(MARK) do
+    if ch == mk and MET[i] then what = SPIRITS[i][1] .. " (" .. S(MET[i].name) .. ")" end
+  end
   if ch == "X" and WILDS.under then
     what = what .. ", " .. (WILDS.under == "H" and "in the hall" or ("on " .. (TERRAIN[WILDS.under] or WILDS.under)))
+  end
+  if ch == "g" then
+    local under = SEEN and SEEN.cells[cx .. "," .. cy]
+    local left = GA.cool_left(cx, cy)
+    what = (TERRAIN[under or ""] or "ground") .. ", gathered" .. (left and (" - back in " .. fmt_span(left)) or "")
   end
   local where = ""
   if WILDS.x and not (cx == WILDS.x and cy == WILDS.y) then
@@ -992,6 +1217,566 @@ local function session_combat(t)
   if not SES.fight then SES.fight = { name = who, rounds = 0, gxp = 0 } end
   if N(t.rounds) > SES.fight.rounds then SES.fight.rounds = N(t.rounds) end
 end
+
+-- ---------------------------------------------------------------- the herb round
+-- `shgather` works in any forest, hills, mountains or icy-plain room of the wilds, and a
+-- room that has given will not give to you again for three hours (shhelp shgather). The
+-- round walks the map to every such cell that is not cooling and sends `shgather` there:
+--   * it starts with a `shmap`, so it knows where it stands, and asks for another every
+--     CHECK_EVERY steps - the map is the truth, the dead reckoning between two is not;
+--   * it is a scripted sweep, row by row: in the row it is on it walks to the nearer end
+--     of the cells to do and along the row to the other, then drops to the next row and
+--     comes back the other way; after the last row it goes on from the first. The row a
+--     round stops on is kept, and the next round starts there - so rounds cut short still
+--     get round the whole land. (Nearest-first, the first design, left holes and walked
+--     back for them: 273 steps for 156 cells. Never-gathered-first, the second, chased
+--     scattered leftovers across the map: 316 steps for 46 cells, 8 Dec 2026.) A due
+--     cell it walks over on the way is gathered all the same;
+--   * the exits of every room it stands in are remembered with the land's seed. An exit
+--     a room does not offer is a wall, for this round and the ones after; and a cell that
+--     a room beside it has refused the way into, with no room known to offer one, is
+--     taken as shut and not gone for - the map's outer cells behaved so on 8 Dec 2026:
+--     the round spent itself walking the rim looking for a way in, again on each start;
+--   * each step is one cell north, east, south or west, by the shortest way to that cell
+--     (rivers are forded; lakes are walked through only when there is no way round),
+--     taken only if the room's own exits offer it; the next step waits for the room to
+--     arrive. A step that does not arrive is taken as a wall and walked round;
+--   * it stands still while something fights you and goes on when the fight is over;
+--   * it stops when the herb pouch is full - raw herbs at their cap, as `shherb` shows
+--     them ("Raw herbs: 0/30    Prepared: 0/10"): a herb picked into a full pouch gives no
+--     GXP. It asks `shherb` at the start, counts its finds, and asks again when the count
+--     reaches the cap before it believes it;
+--   * it stops when HP is under HP_FLOOR percent, when it loses its place, when you leave
+--     the wilds, on Stop, and when the client's idle guard says nobody is at the keyboard.
+-- Where it has gathered is kept with the land's seed, so a round started again - today or
+-- after a restart - goes on with what is left, and a `shgather` you type counts as well.
+-- First run live 7 Dec 2026: it stood still, because every cell of the wilds has one room
+-- number (see on_room); with that put right it walked 17 cells. A cell counts as gathered
+-- once `shgather` has gone out there, whatever the answer. What it finds is counted from
+-- the answer (same day's paste) - a find ends in the herb's name and the pouch hint,
+-- which the game may wrap onto the next line:
+--     Somehow thriving despite the frost: Comfrey.  (shherb to check your
+--     pouch)
+--     In a sheltered hollow where the ground is not quite frozen: Arnica.
+--     (shherb to check your pouch)
+-- The game wraps that line wherever it runs out of room (second paste, same day: "... sheltered
+-- from wind: Comfrey.  (shherb to" / "check your pouch)" - two of three finds went
+-- uncounted), so it is the hint's opening "(shherb" that says a herb was picked: on the
+-- line that names the herb, or opening the line after it. A hint whose herb could not be
+-- read is still a find.
+-- Coming up empty reads differently on every ground ("You come up empty-handed on the
+-- hillside.", "The frozen ground offers nothing. ...", "You search the white expanse.
+-- ...") and is not read. A cell still cooling says when it is back, wrapped anywhere:
+--     You have picked this ground over recently. It will recover in about 2
+--     hours and 59 minutes.
+-- and that time replaces the plugin's own guess for the cell you stand on.
+local LAND = { f = true, h = true, ["^"] = true, ["."] = true }
+local GATHER_COOL = 3 * 3600
+local GATHER_WAIT = 0.4    -- seconds in a room after shgather (Joakim, 7 Dec 2026: 0.4 is enough; the client's timers tick every 250 ms)
+local FIGHT_WAIT = 2       -- seconds after a fight before the next step
+local STEP_WAIT = 6        -- seconds a step may take to arrive
+local CHECK_EVERY = 40     -- steps between two position checks by shmap
+local HP_FLOOR = 40
+local WALK = { { "n", 0, -1 }, { "e", 1, 0 }, { "s", 0, 1 }, { "w", -1, 0 } }
+local GATH = { seed = nil, cells = {} }      -- "x,y" -> when shgather went out there
+local RUN = nil          -- the round in hand: { phase, tick, gathered, steps, since, fails, blocked, want }
+local gath_unsaved = 0
+local FOUND = { n = 0, by = {}, names = {} }     -- herbs found since the plugin loaded
+local gather_at = nil    -- when a shgather last went out
+local POUCH = nil         -- { raw, cap, prep, pcap } as shherb last showed them, raw counted on with each find
+local maybe_herb = nil   -- a name a line ended in, waiting for the pouch hint on the next
+
+local function gsay(msg) scrye.print("@{#C9A227,bold}[shaman]@{} " .. msg) end
+
+local EXITS = { seed = nil, cells = {} }     -- "x,y" -> the compass exits ("nesw" in part) the room offered when last stood in
+local SWEEP = { seed = nil, row = 0 }        -- the row the last round stopped on
+local exits_unsaved = 0
+
+local function save_gath()
+  gath_unsaved = 0
+  if not (scrye.store and scrye.store.set) then return end
+  if exits_unsaved > 0 then
+    exits_unsaved = 0
+    local eb = { S(EXITS.seed) }
+    for key, m in pairs(EXITS.cells) do eb[#eb + 1] = key .. "," .. (m == "" and "-" or m) end
+    scrye.store.set("exits2", table.concat(eb, ";"))
+  end
+  scrye.store.set("sweeprow", S(SWEEP.seed) .. ";" .. S(SWEEP.row))
+  local t, bits = now(), { S(GATH.seed) }
+  -- cells that are due again are kept too: how long each has waited steers the next round
+  for key, at in pairs(GATH.cells) do bits[#bits + 1] = key .. "," .. at end
+  scrye.store.set("gathered", table.concat(bits, ";"))
+end
+
+local function load_gath()
+  local raw = scrye.store and scrye.store.get and scrye.store.get("gathered") or nil
+  if type(raw) ~= "string" or raw == "" then return end
+  GATH = { seed = tonumber(raw:match("^([^;]*)")), cells = {} }
+  for x, y, at in raw:gmatch(";(%d+),(%d+),(%d+)") do GATH.cells[x .. "," .. y] = tonumber(at) end
+end
+load_gath()
+do
+  local raw = scrye.store and scrye.store.get and scrye.store.get("exits2") or nil      -- "exits" was 0.10.0's, learned while the mark could be a cell off
+  if type(raw) == "string" and raw ~= "" then
+    EXITS = { seed = tonumber(raw:match("^([^;]*)")), cells = {} }
+    for x, y, m in raw:gmatch(";(%d+),(%d+),([nesw%-]+)") do EXITS.cells[x .. "," .. y] = (m == "-") and "" or m end
+  end
+  raw = scrye.store and scrye.store.get and scrye.store.get("sweeprow") or nil
+  if type(raw) == "string" then
+    local sd, row = raw:match("^([^;]*);(%d+)$")
+    if row then SWEEP = { seed = tonumber(sd), row = tonumber(row) } end
+  end
+end
+
+local function ground(x, y)
+  if WILDS and WILDS.x == x and WILDS.y == y and WILDS.under then return WILDS.under end
+  return SEEN and SEEN.cells[x .. "," .. y] or nil
+end
+local function cooling(x, y)
+  local at = WILDS and GATH.seed == WILDS.seed and GATH.cells[x .. "," .. y] or nil
+  return at ~= nil and now() - at < GATHER_COOL
+end
+-- the exits the room on a cell offered when last stood in, or nil
+local function exits_of(x, y) return WILDS and EXITS.seed == WILDS.seed and EXITS.cells[x .. "," .. y] or nil end
+-- stood on x,y and the room did not offer `d`
+local function wall(x, y, d)
+  local m = exits_of(x, y)
+  return m ~= nil and not m:find(d, 1, true)
+end
+-- never stood on, a room beside it has refused the way in, and none is known to offer one
+local function refused(x, y)
+  if exits_of(x, y) or (WILDS and GATH.seed == WILDS.seed and GATH.cells[x .. "," .. y]) then return false end
+  local no = false
+  for _, d in ipairs(WALK) do
+    local m = exits_of(x - d[2], y - d[3])       -- the cell from which `d` leads here
+    if m then
+      if m:find(d[1], 1, true) then return false end
+      no = true
+    end
+  end
+  return no
+end
+-- ...or every cell beside it is one of those (the corner of a rim nothing leads into)
+local function shut(x, y)
+  if refused(x, y) then return true end
+  if exits_of(x, y) or (WILDS and GATH.seed == WILDS.seed and GATH.cells[x .. "," .. y]) then return false end
+  local any = false
+  for _, d in ipairs(WALK) do
+    local nx, ny = x - d[2], y - d[3]
+    if WILDS and nx >= 0 and ny >= 0 and ny < #WILDS.rows and nx < #WILDS.rows[1] then
+      if not refused(nx, ny) then return false end
+      any = true
+    end
+  end
+  return any
+end
+-- remember what the room you stand in offers (the round's start and every arrival)
+local function learn_exits()
+  if not (WILDS and WILDS.x and not WILDS.lost and last_room and last_room.wilds) then return end
+  if next(last_room.exits or {}) == nil then return end
+  if EXITS.seed ~= WILDS.seed then EXITS = { seed = WILDS.seed, cells = {} } end
+  local m = ""
+  for _, d in ipairs(WALK) do if offers(last_room.exits, d[1]) then m = m .. d[1] end end
+  local key = WILDS.x .. "," .. WILDS.y
+  if EXITS.cells[key] ~= m then
+    EXITS.cells[key] = m
+    exits_unsaved = exits_unsaved + 1
+    if not RUN and exits_unsaved >= 20 then save_gath() end
+  end
+end
+
+local function to_do(x, y) return LAND[ground(x, y) or ""] == true and not cooling(x, y) and not shut(x, y) end
+
+local function mark_gathered()
+  if GATH.seed ~= WILDS.seed then GATH = { seed = WILDS.seed, cells = {} } end
+  GATH.cells[WILDS.x .. "," .. WILDS.y] = now()
+  gath_unsaved = gath_unsaved + 1
+  if gath_unsaved >= 10 then save_gath() end
+  dirty.map = true; schedule_flush()
+end
+
+-- when shgather last went out on a cell of this land, or nil
+local function last_at(x, y) return WILDS and GATH.seed == WILDS.seed and GATH.cells[x .. "," .. y] or nil end
+
+-- the first step toward the nearest cell `want` picks, or nil. `soft` lets the way run
+-- over water; a cell no map has shown bare is walked like land.
+local function nearest(soft, want)
+  local w, h = #WILDS.rows[1], #WILDS.rows
+  local seen, queue, head = { [WILDS.x .. "," .. WILDS.y] = true }, { { WILDS.x, WILDS.y, nil, 0 } }, 1
+  while queue[head] do
+    local x, y, first, dist = queue[head][1], queue[head][2], queue[head][3], queue[head][4]
+    head = head + 1
+    if first and want(x, y) then return first, dist end
+    for _, d in ipairs(WALK) do
+      local nx, ny = x + d[2], y + d[3]
+      local key = nx .. "," .. ny
+      if nx >= 0 and ny >= 0 and nx < w and ny < h and not seen[key]
+         and not RUN.blocked[x .. "," .. y .. d[1]] and not wall(x, y, d[1]) then
+        local g = ground(nx, ny)
+        -- the hall's cell is a room of the wilds like any other ("The Shaman Guild Hall
+        -- (hall,e,w,n,s)", 7 Dec 2026): nothing grows there, but the way runs through it
+        -- rivers are forded like land (Joakim, 8 Dec 2026: most river cells can be walked
+        -- on, a few in the south cannot - those are learned as walls, since the room
+        -- before one does not offer the exit); nothing is gathered on them
+        if g == nil or LAND[g] or g == "H" or g == "~" or soft then
+          seen[key] = true
+          queue[#queue + 1] = { nx, ny, first or d[1], dist + 1 }
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- how many cells of the land are land at all, and how many of them are cooling
+local function herb_counts()
+  local land, cool, soonest, closed = 0, 0, nil, 0
+  if not (WILDS and SEEN) then return 0, 0, nil, 0 end
+  for y = 0, #WILDS.rows - 1 do
+    for x = 0, #WILDS.rows[1] - 1 do
+      if LAND[ground(x, y) or ""] and shut(x, y) then
+        closed = closed + 1
+      elseif LAND[ground(x, y) or ""] then
+        land = land + 1
+        if cooling(x, y) then
+          cool = cool + 1
+          local left = GATHER_COOL - (now() - GATH.cells[x .. "," .. y])
+          if not soonest or left < soonest then soonest = left end
+        end
+      end
+    end
+  end
+  return land, cool, soonest, closed
+end
+
+local function herb_found(name)
+  name = S(name):gsub("^%s+", ""):gsub("%s+$", "")
+  if name == "" then return end
+  if not FOUND.by[name] then FOUND.by[name] = 0; FOUND.names[#FOUND.names + 1] = name end
+  FOUND.by[name] = FOUND.by[name] + 1
+  FOUND.n = FOUND.n + 1
+  if RUN then RUN.found = RUN.found + 1 end
+  if POUCH then
+    POUCH.raw = POUCH.raw + 1
+    if RUN and POUCH.raw >= POUCH.cap then RUN.ask_pouch = true end
+  end
+  -- a find can put more than one herb in the pouch (Joakim, 8 Dec 2026), so the count runs
+  -- low: every few finds the round asks shherb how full it really is
+  if RUN then
+    RUN.since_ask = (RUN.since_ask or 0) + 1
+    if RUN.since_ask >= 6 then RUN.ask_pouch = true end
+  end
+  dirty.map = true; schedule_flush()
+end
+-- a find whose pouch hint is on the same line
+GA.on_find = function(name) maybe_herb = nil; herb_found(name) end
+-- a line that ends ": Name.": the herb's name if the hint opens the next line
+local maybe_at = nil
+GA.on_maybe = function(name) maybe_herb, maybe_at = name, now() end
+GA.on_hint = function()
+  local n = (maybe_herb and maybe_at and now() - maybe_at <= 2) and maybe_herb or "a herb (name not read)"
+  maybe_herb = nil
+  herb_found(n)
+end
+
+-- "It will recover in about ...": the rest may be on the next line
+local cool_text = nil
+local function cooling_said()
+  local text = cool_text
+  cool_text = nil
+  local left = N(text:match("(%d+)%s+hour")) * 3600 + N(text:match("(%d+)%s+minute")) * 60 + N(text:match("(%d+)%s+second"))
+  if left <= 0 or left > GATHER_COOL then left = left <= 0 and 60 or GATHER_COOL end
+  if not (WILDS and WILDS.x and not WILDS.lost and last_room and last_room.wilds) then return end
+  if not (gather_at and now() - gather_at <= 8) then return end
+  -- the answer is for the cell the round last gathered on: with its short wait it may
+  -- have stepped on before the answer came. The round counted that cell as gathered
+  -- when it sent the command, and it was not.
+  local key = WILDS.x .. "," .. WILDS.y
+  if RUN and RUN.last_cell then
+    key = RUN.last_cell
+    if GATH.seed == WILDS.seed and GATH.cells[key] == gather_at then RUN.gathered = RUN.gathered - 1 end
+    RUN.last_cell = nil
+  end
+  if GATH.seed ~= WILDS.seed then GATH = { seed = WILDS.seed, cells = {} } end
+  GATH.cells[key] = now() - (GATHER_COOL - left)
+  save_gath()
+  dirty.map = true; schedule_flush()
+end
+GA.on_cooling = function(tail)
+  cool_text = S(tail)
+  if cool_text:find("%.%s*$") then cooling_said() end
+end
+GA.on_cooling_more = function(line)
+  if not cool_text then return end
+  cool_text = cool_text .. " " .. S(line)
+  cooling_said()
+end
+
+local PHASE = { map = "reading the map", check = "checking its place", pouch = "checking the pouch", step = "walking", wait = "gathering",
+                fight = "waiting out a fight" }
+GA.line = function()
+  local land, cool, soonest, closed = herb_counts()
+  local L = {}
+  if land > 0 then
+    L[#L + 1] = "Herbs: " .. col(land - cool > 0 and "success" or "dim", (land - cool) .. " of " .. land .. " spots to gather")
+      .. (soonest and col("dim", "   next one back in " .. fmt_span(soonest)) or "")
+      .. (closed > 0 and col("dim", "   " .. closed .. " with no way in") or "")
+  end
+  if POUCH then
+    local full = POUCH.raw >= POUCH.cap
+    L[#L + 1] = "Pouch: " .. col(full and "warning" or "info", POUCH.raw .. "/" .. POUCH.cap) .. col("dim", " raw")
+      .. (POUCH.prep and (col("dim", "   ") .. POUCH.prep .. "/" .. POUCH.pcap .. col("dim", " prepared")) or "")
+      .. (full and col("warning", "   full - shherb prepare") or "")
+  end
+  if FOUND.n > 0 then
+    local names = {}
+    for i, n in ipairs(FOUND.names) do names[i] = n end
+    table.sort(names, function(a, b) if FOUND.by[a] ~= FOUND.by[b] then return FOUND.by[a] > FOUND.by[b] end return a < b end)
+    local bits = {}
+    for _, n in ipairs(names) do bits[#bits + 1] = esc(n) .. (FOUND.by[n] > 1 and col("dim", " x" .. FOUND.by[n]) or "") end
+    L[#L + 1] = "Found: " .. col("success", tostring(FOUND.n)) .. col("dim", "  - ") .. table.concat(bits, col("dim", ", "))
+  end
+  if RUN then
+    L[#L + 1] = col("warning", "Round: " .. (PHASE[RUN.phase] or RUN.phase)) .. col("dim", "   " .. RUN.gathered .. " gathered, "
+      .. RUN.steps .. (RUN.steps == 1 and " step" or " steps") .. ", " .. RUN.found .. (RUN.found == 1 and " herb" or " herbs"))
+  end
+  return table.concat(L, "\n")
+end
+
+local function gather_stop(why)
+  if not RUN then return end
+  local r = RUN
+  RUN = nil
+  SWEEP = { seed = WILDS and WILDS.seed or nil, row = r.row or 0 }
+  save_gath()
+  gsay("herb round " .. why .. col("dim", " - " .. r.gathered .. " gathered in " .. r.steps .. (r.steps == 1 and " step" or " steps")
+       .. ", " .. r.found .. (r.found == 1 and " herb found" or " herbs found")))
+  dirty.map = true; schedule_flush()
+end
+
+-- move to a phase; what is still waiting on the phase before is void
+local function phase(name)
+  RUN.phase = name
+  RUN.tick = RUN.tick + 1
+  dirty.map = true; schedule_flush()
+  return RUN.tick
+end
+local function later(secs, fn)
+  local run, tick = RUN, RUN.tick
+  scrye.after(secs, function() if RUN == run and run.tick == tick then fn() end end)
+end
+
+local next_step
+
+local function hp_pct()
+  local cur, max = tonumber(scrye.getState("char.vitals.hp")), tonumber(scrye.getState("char.vitals.maxhp"))
+  if cur and max and max > 0 then return cur * 100 / max end
+  return nil
+end
+
+-- standing on a cell: gather if it is due, then go on
+local function arrive()
+  if not RUN then return end
+  if not (WILDS and WILDS.x) or WILDS.lost then return gather_stop("stopped: it has lost its place (Refresh the map and start it again)") end
+  -- a cell no map has shown bare (the one the round started on) is tried as well
+  if to_do(WILDS.x, WILDS.y) or (ground(WILDS.x, WILDS.y) == nil and not cooling(WILDS.x, WILDS.y)) then
+    gather_at = now()
+    scrye.send("shgather")
+    mark_gathered()
+    RUN.last_cell = WILDS.x .. "," .. WILDS.y
+    RUN.gathered = RUN.gathered + 1
+    phase("wait")
+    later(GATHER_WAIT, function() next_step() end)
+  else
+    next_step()
+  end
+end
+
+local function has_exit(dir) return offers(last_room and last_room.exits, dir) end
+
+next_step = function()
+  if not RUN then return end
+  if SES.fight then phase("fight"); return end
+  local hp = hp_pct()
+  if hp and hp < HP_FLOOR then return gather_stop("stopped: HP is under " .. HP_FLOOR .. "%") end
+  if not (last_room and last_room.wilds) then return gather_stop("stopped: you are not in the wilds") end
+  if not (WILDS and WILDS.x) or WILDS.lost then return gather_stop("stopped: it has lost its place (Refresh the map and start it again)") end
+  if RUN.ask_pouch then
+    RUN.ask_pouch, RUN.since_ask = nil, 0
+    phase("pouch")
+    scrye.send("shherb")
+    later(STEP_WAIT, function() gather_stop("stopped: shherb did not answer, and the pouch may be full") end)
+    return
+  end
+  if RUN.since >= CHECK_EVERY then
+    phase("check")
+    scrye.send("shmap")
+    later(STEP_WAIT, function() gather_stop("stopped: no map came back") end)
+    return
+  end
+  -- the row sweep: the first step toward the nearer end of the cells to do in the row the
+  -- round is on; a row with none left hands on to the next, the last to the first. A cell
+  -- there is no way to is left out for the rest of this round.
+  local function sweep()
+    local h = #WILDS.rows
+    for i = 0, h - 1 do
+      local y = (RUN.row + i) % h
+      local L, R
+      for x = 0, #WILDS.rows[1] - 1 do
+        if to_do(x, y) and not RUN.skip[x .. "," .. y] then L = L or x; R = x end
+      end
+      if L then
+        RUN.row = y
+        local tx = (math.abs(L - WILDS.x) <= math.abs(R - WILDS.x)) and L or R
+        local function there(x, yy) return x == tx and yy == y end
+        local dir = nearest(false, there) or nearest(true, there)
+        if dir then return dir end
+        RUN.skip[tx .. "," .. y] = true
+        return sweep()
+      end
+    end
+    return nil
+  end
+  for _ = 1, 24 do
+    local dir = sweep()
+    if not dir then
+      local land, cool, _, closed = herb_counts()
+      RUN.row = 0
+      return gather_stop("done" .. ((land - cool > 0) and (": " .. (land - cool) .. " spots are left that it found no way to") or "")
+        .. (closed > 0 and (" (" .. closed .. (closed == 1 and " cell of the land has" or " cells of the land have") .. " no way in)") or ""))
+    end
+    if has_exit(dir) then
+      local d = STEP[dir]
+      RUN.want = { x = WILDS.x + d[1], y = WILDS.y + d[2], dir = dir, from = WILDS.x .. "," .. WILDS.y, num = last_room.num }
+      phase("step")
+      typed_dir, typed_at, typed_exits = dir, now(), last_room.exits
+      scrye.send(dir)
+      typed_dir, typed_at, typed_exits = dir, now(), last_room.exits
+      later(STEP_WAIT, function()
+        if SES.fight then phase("fight"); return end       -- held by a fight, not by a wall
+        RUN.blocked[RUN.want.from .. RUN.want.dir] = true
+        RUN.fails = RUN.fails + 1
+        if RUN.fails >= 3 then return gather_stop("stopped: three steps in a row did not arrive") end
+        next_step()
+      end)
+      return
+    end
+    RUN.blocked[WILDS.x .. "," .. WILDS.y .. dir] = true
+  end
+  gather_stop("stopped: no way on from here")
+end
+
+-- a framed line of guild output: shherb's "Raw herbs: 0/30    Prepared: 0/10"
+local PAUSED_FULL = "paused: the herb pouch is full"
+GA.on_framed = function(inner)
+  local raw, cap = S(inner):match("Raw herbs:%s*(%d+)%s*/%s*(%d+)")
+  if not raw then return end
+  local prep, pcap = S(inner):match("Prepared:%s*(%d+)%s*/%s*(%d+)")
+  POUCH = { raw = tonumber(raw), cap = tonumber(cap), prep = tonumber(prep), pcap = tonumber(pcap) }
+  dirty.map = true; schedule_flush()
+  if not RUN then return end
+  if POUCH.cap > 0 and POUCH.raw >= POUCH.cap then
+    return gather_stop(PAUSED_FULL .. " (" .. POUCH.raw .. "/" .. POUCH.cap .. ") - 'shherb prepare', then start it again")
+  end
+  if RUN.phase == "pouch" then next_step() end
+end
+
+-- the game's own word that nothing more goes in (8 Dec 2026):
+--     Your herb pouch is full. Use 'shherb prepare' to convert raw herbs into
+--     curatives, or 'shherb discard' to make room.
+-- The cell that shgather went out on gave nothing, so it is not counted as gathered.
+GA.on_full = function()
+  if POUCH then POUCH.raw = math.max(POUCH.raw, POUCH.cap) end
+  local key = RUN and RUN.last_cell or (WILDS and WILDS.x and not WILDS.lost and (WILDS.x .. "," .. WILDS.y)) or nil
+  if key and gather_at and now() - gather_at <= 8 and WILDS and GATH.seed == WILDS.seed and GATH.cells[key] == gather_at then
+    GATH.cells[key] = nil
+    if RUN and RUN.last_cell == key then RUN.gathered = RUN.gathered - 1; RUN.last_cell = nil end
+  end
+  dirty.map = true; schedule_flush()
+  if RUN then
+    gather_stop(PAUSED_FULL .. (POUCH and (" (" .. POUCH.raw .. "/" .. POUCH.cap .. ")") or "") .. " - 'shherb prepare', then start it again")
+  else
+    save_gath()
+  end
+end
+
+GA.on_map = function()
+  learn_exits()
+  if not RUN or (RUN.phase ~= "map" and RUN.phase ~= "check") then return end
+  if not WILDS.x then return gather_stop("stopped: the map does not show where you are") end
+  -- the first map of a round: go on from the row the last one stopped on
+  if RUN.phase == "map" then
+    RUN.row = (SWEEP.seed == WILDS.seed and SWEEP.row < #WILDS.rows) and SWEEP.row or 0
+  end
+  RUN.since = 0
+  arrive()
+end
+
+-- a room has been through on_room: `stepped` is what that made of it
+GA.on_room = function(stepped)
+  if stepped == true then learn_exits() end
+  if not RUN or RUN.phase ~= "step" then return end
+  if stepped == "left" then return gather_stop("stopped: you have left the wilds") end
+  if not stepped then return end                            -- the same room again: a look
+  if WILDS.lost then return gather_stop("stopped: it has lost its place (Refresh the map and start it again)") end
+  RUN.steps = RUN.steps + 1
+  RUN.since = RUN.since + 1
+  if WILDS.x == RUN.want.x and WILDS.y == RUN.want.y then RUN.fails = 0 end
+  arrive()
+end
+
+GA.on_combat = function()
+  if RUN and RUN.phase == "fight" and not SES.fight then
+    phase("wait")
+    later(FIGHT_WAIT, function() next_step() end)
+  end
+end
+
+-- a shgather you type yourself counts for the cell you stand on
+GA.on_typed = function()
+  if WILDS and WILDS.x and not WILDS.lost and last_room and last_room.wilds
+     and LAND[ground(WILDS.x, WILDS.y) or ""] and not cooling(WILDS.x, WILDS.y) then
+    mark_gathered(); save_gath()
+  end
+end
+
+local function gather_start()
+  if RUN then return gsay("the herb round is already running") end
+  if not (last_room and last_room.wilds) then
+    return gsay("the herb round starts in the wilds - step out of the hall first" .. col("dim", " (no room of the Shaman Wilds has been seen yet)"))
+  end
+  RUN = { phase = "map", tick = 0, gathered = 0, steps = 0, since = 0, fails = 0, found = 0, blocked = {}, skip = {}, row = 0 }
+  phase("map")
+  gsay("herb round started" .. col("dim", " - 'shaman gather stop' or the Stop button ends it"))
+  scrye.send("shherb")
+  scrye.send("shmap")
+  later(STEP_WAIT, function() gather_stop("stopped: no map came back") end)
+end
+-- the map's shading of gathered ground: on until the button turns it off
+local shade = true
+GA.shading = function() return shade end
+GA.cool_left = function(x, y)
+  if not cooling(x, y) then return nil end
+  return GATHER_COOL - (now() - GATH.cells[x .. "," .. y])
+end
+GA.toggle_shade = function()
+  shade = not shade
+  gsay(shade and "gathered ground is shown dark on the map" or ("the map is back to the land itself" .. col("dim", " - what was gathered is still remembered")))
+  dirty.map = true; schedule_flush()
+end
+-- forget where it has gathered (the game does not: those cells still answer that they are picked over)
+GA.forget = function()
+  if RUN then return gsay("stop the herb round first") end
+  GATH = { seed = WILDS and WILDS.seed or nil, cells = {} }
+  EXITS = { seed = WILDS and WILDS.seed or nil, cells = {} }
+  SWEEP = { seed = nil, row = 0 }
+  exits_unsaved = 1
+  save_gath()
+  gsay("forgot where it has gathered, and the walls it had learned")
+  dirty.map = true; schedule_flush()
+end
+GA.start, GA.stop = gather_start, function() if RUN then gather_stop("stopped") else gsay("no herb round is running") end end
+GA.running = function() return RUN ~= nil end
 
 local function rate(n, d) return d > 0 and string.format("%.1f", n / d) or "-" end
 
@@ -1184,7 +1969,7 @@ if scrye.onConnect then
     asked = false
     LV = {}; LV_GXP = {}; reading = nil
     WILDS = nil; map_rows = nil; wild_text = nil; SEEN = nil
-    last_room = nil; typed_dir = nil
+    last_room = nil; typed_dir = nil; here_spirits = {}
     session_reset(); is_shaman = false; dirty.session = true
     dirty.skills = true; dirty.status = true; dirty.map = true
     schedule_flush()
@@ -1241,12 +2026,27 @@ feed("Guild.Leyline", function(s) LEY = s end, { "leyline" })
 -- every framed line the guild prints; read_shskills picks the listing's out
 if scrye.addTrigger then
   scrye.addTrigger{ pattern = [[^\s*-~\*(.*)\*~-\s*$]], regex = true, run = function(inner)
+    pcall(GA.on_framed, inner)
     if read_shmap_framed(inner) then return end
     if read_shskills(inner) then dirty.skills = true; dirty.status = true; schedule_flush() end
   end }
   -- shmap's grid lines are not framed: a row of single cells, and the line that ends them
   scrye.addTrigger{ pattern = [[^((?:\S ){4,}\S?)\s*$]], regex = true, run = function(line) read_shmap_row(line) end }
   scrye.addTrigger{ pattern = [[^North is up\. Seed (\d+)]], regex = true, run = function(seed) read_shmap_end(seed) end }
+  -- a room's short line, with or without a compass drawn beside it: "Forested hills (e,w,n,s)"
+  scrye.addTrigger{ pattern = [[^(\S.*? \([a-z]+(?:,[a-z]+)*\))(?:\s|$)]], regex = true, run = function(line)
+    local fine, stepped = pcall(on_header, line)
+    if fine and stepped ~= nil then pcall(GA.on_room, stepped) end
+  end }
+  -- what shgather found: the herb's name, then the pouch hint on the same line or the next
+  scrye.addTrigger{ pattern = [[(?:: |^)([A-Z][A-Za-z' \-]*)\.\s+\(shherb\b]], regex = true, run = function(name) pcall(GA.on_find, name) end }
+  scrye.addTrigger{ pattern = [[: ([A-Z][A-Za-z' \-]*)\.\s*$]], regex = true, run = function(name) pcall(GA.on_maybe, name) end }
+  scrye.addTrigger{ pattern = [[^\s*\(shherb\b]], regex = true, run = function() pcall(GA.on_hint) end }
+  -- a cell still cooling, and the line its sentence may run on to
+  scrye.addTrigger{ pattern = [[^You have picked this ground over recently\.(.*)$]], regex = true, run = function(tail) pcall(GA.on_cooling, tail) end }
+  scrye.addTrigger{ pattern = [[^((?:It will|recover|in about|about|\d+|hours?|and|minutes?|seconds?)\b.*\.)\s*$]], regex = true, run = function(line) pcall(GA.on_cooling_more, line) end }
+  -- the pouch will take no more
+  scrye.addTrigger{ pattern = [[^Your herb pouch is full\.]], regex = true, run = function() pcall(GA.on_full) end }
 end
 
 -- the fight in hand, for the Session tab
@@ -1254,6 +2054,7 @@ scrye.onGmcp("Char.Combat", function(json)
   local ok, t = pcall(scrye.json.decode, json)
   if ok and type(t) == "table" then
     session_combat(t)
+    pcall(GA.on_combat)
     dirty.session = true; schedule_flush()
   end
 end)
@@ -1261,15 +2062,26 @@ end)
 -- where you walk: Room.Info for the step, the command line for its direction
 scrye.onGmcp("Room.Info", function(json)
   local ok, t = pcall(scrye.json.decode, json)
-  if ok and type(t) == "table" then pcall(on_room, t) end
+  if ok and type(t) == "table" then
+    local fine, stepped = pcall(on_room, t)
+    if fine then pcall(GA.on_room, stepped) end
+  end
+end)
+scrye.onGmcp("Room.Contents", function(json)
+  local ok, t = pcall(scrye.json.decode, json)
+  if ok and type(t) == "table" then pcall(on_contents, t) end
 end)
 if scrye.onCommand then
   scrye.onCommand(function(cmd)
     local c = S(cmd):lower():gsub("^%s+", ""):gsub("%s+$", "")
     c = LONG[c] or c
-    if STEP[c] then typed_dir = c end
+    if STEP[c] then typed_dir, typed_at, typed_exits = c, os.time(), last_room and last_room.exits or nil end
+    if c == "shgather" then gather_at = os.time(); pcall(GA.on_typed) end
   end)
 end
+-- nobody at the keyboard, or the connection gone: the round does not walk on by itself
+if scrye.onIdle then scrye.onIdle(function() if GA.running() then GA.stop(); scrye.print("@{#C9A227,bold}[shaman]@{} idle guard fired - 'shaman gather' when you are back") end end) end
+if scrye.onDisconnect then scrye.onDisconnect(function() if GA.running() then GA.stop() end end) end
 
 -- --------------------------------------------------------------- aliases
 -- shhud: the status page in the output window, for a glance without the panel
@@ -1297,6 +2109,12 @@ scrye.addAlias{ pattern = "^shaman skill (\\d+ .+)$", regex = true, run = functi
   dirty.skills = true; flush()
 end }
 
+-- shaman gather / shaman gather stop: the herb round, as the Map tab's buttons
+scrye.addAlias{ pattern = "^shaman gather$", regex = true, run = function() GA.start() end }
+scrye.addAlias{ pattern = "^shaman gather stop$", regex = true, run = function() GA.stop() end }
+scrye.addAlias{ pattern = "^shaman gather map$", regex = true, run = function() GA.toggle_shade() end }
+scrye.addAlias{ pattern = "^shaman gather forget$", regex = true, run = function() GA.forget() end }
+
 -- --------------------------------------------------------------- panel
 scrye.addPanel{
   title = "Shaman",
@@ -1319,11 +2137,15 @@ scrye.addPanel{
     { title = "Map", widgets = {
         { type = "buttonrow", buttons = {
             { text = "Refresh (shmap)", action = function() scrye.send("shmap") end },
+            { text = "Gather round", action = function() GA.start() end },
+            { text = "Stop", action = function() GA.stop() end },
+            { text = "Gathered on/off", action = function() GA.toggle_shade() end },
         } },
         { type = "value", text = "", bind = P .. "maphdr", color = "info" },
+        { type = "text", bind = P .. "herbs" },
         { type = "colorgrid", bind = P .. "map", palette = WILDS_PAL, cell = 16, onClick = map_click },
         { type = "label", color = "dim",
-          text = "X you  H hall  f forest  h hills  ^ mountains  . icy plain  = lake  ~ river   North is up. Click a cell for what it is." },
+          text = "X you  H hall  f forest  h hills  ^ mountains  . icy plain  = lake  ~ river   magenta: a manifestation you have met. North is up. Click a cell for what it is." },
         { type = "text", bind = P .. "wildlife" },
     } },
     { title = "Session", widgets = {
