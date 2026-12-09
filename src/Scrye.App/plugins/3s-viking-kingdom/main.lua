@@ -145,7 +145,30 @@ local function build_hird()
       S(gn.stationed), S(gn.city_pool), S(gn.on_duty),
       N(gn.wounded) > 0 and ("   " .. col("error", "wounded " .. S(gn.wounded))) or ""))
   else
-    add("waiting for Guild.Roster...")
+    -- The server stopped sending the `gneeds` counts (Goran's capture, 9 Dec 2026: the
+    -- roster arrives - hird_page, hird_total, staff, thralls - with no gneeds in it), and
+    -- this line went on saying "waiting" above a roster that was there. Without them the
+    -- head count is hird_total, and where the hird stand is counted from the roster itself;
+    -- the caps (hird, garrison) are no longer told.
+    local men = hird_list()
+    local total = tonumber(ROSTER.hird_total) or (#men > 0 and #men or nil)
+    if total then
+      local by, order = {}, {}
+      for _, h in ipairs(men) do
+        local stt = S(h.status) ~= "" and S(h.status):gsub("_", " ") or "unplaced"
+        if not by[stt] then by[stt] = 0; order[#order + 1] = stt end
+        by[stt] = by[stt] + 1
+      end
+      table.sort(order, function(x, y) if by[x] ~= by[y] then return by[x] > by[y] end return x < y end)
+      local bits = {}
+      for _, stt in ipairs(order) do
+        bits[#bits + 1] = (stt == "wounded" and col("error", "wounded " .. by[stt]) or (esc(stt:sub(1, 1):upper() .. stt:sub(2)) .. " " .. by[stt]))
+      end
+      add("Hird " .. S(total) .. (#bits > 0 and ("   " .. table.concat(bits, "   ")) or "")
+          .. ((#men > 0 and #men < total) and col("dim", "   (" .. #men .. " of them listed so far)") or ""))
+    else
+      add("waiting for Guild.Roster...")
+    end
   end
   add("")
   local hird = hird_list()

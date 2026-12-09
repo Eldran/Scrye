@@ -297,5 +297,22 @@ check(w6:find("INCOMING: Rouen marches on you - strength 116, 2 days left", 1, t
 local loss, omen = w6:find("Winchester sacks", 1, true), w6:find("Winchester declares", 1, true)
 check(loss and omen and loss < omen and w6:find("@{error}Winchester sacks", 1, true), "6 Oct: the war saga, newest first, losses in red")
 
+-- the roster without its gneeds counts (Goran's capture, 9 Dec 2026): the head line is
+-- made from the roster itself, and "waiting" is only said while nothing has come
+fresh_client(); dofile(PLUGIN)
+gmcp("Guild.Roster", '{ "full": 1, "pages": 3, "courier_tier": 5, "hird_from": 0, "page": 1, "courier": [ ], "guild": "viking" }')
+gmcp("Guild.Roster", '{ "hird_page": [ { "level": 50, "status": "city_pool", "trait": "0", "age": "elder", "atk": 9, "champ": 0, "mode": "neutral", "wpn": 5, "def": 10, "arm": 5, "loyalty": 3, "name": "Roar Bjornsson", "id": 7 }, { "level": 50, "status": "wounded", "trait": "berserker", "age": "elder", "atk": 9, "champ": 0, "mode": "neutral", "def": 10, "loyalty": 5, "name": "Erik Thordsson", "id": 8 } ], "full": 1, "pages": 3, "guild": "viking", "page": 2 }')
+gmcp("Guild.Roster", '{ "hird_total": 3, "hird_slices": 2, "staff_from": 0, "staff_total": 32, "full": 1, "thralls": { "mine": 5, "total": 0 }, "pages": 3, "page": 3, "guild": "viking" }')
+fire_timers()
+check(not st("hird"):find("waiting for Guild.Roster", 1, true), "a roster without gneeds is not 'waiting'")
+check(st("hird"):find("Hird 3   City pool 1   @{error}wounded 1@{}", 1, true) ~= nil and st("hird"):find("(2 of them listed so far)", 1, true) ~= nil, "its head line counts the hird from the roster (" .. (st("hird"):match("Hird %d[^\n]*") or "?") .. ")")
+check(st("hird"):find("Roar Bjornsson", 1, true) ~= nil, "...above the men themselves")
+gmcp("Guild.Roster", '{ "pages": 1, "hird_from": 2, "hird_page": [ { "level": 50, "status": "city_pool", "age": "elder", "atk": 9, "def": 10, "loyalty": 4, "name": "Brand Brandsson", "id": 13 } ], "page": 1, "guild": "viking" }')
+fire_timers()
+check(st("hird"):find("Hird 3   City pool 2   @{error}wounded 1@{}", 1, true) ~= nil and not st("hird"):find("listed so far", 1, true), "the next window completes the count (" .. (st("hird"):match("Hird %d[^\n]*") or "?") .. ")")
+gmcp("Guild.Roster", '{ "gneeds": { "hird_cap": 10, "hird_count": 3, "garrisoned": 0, "garrison_cap": 4, "stationed": 0, "city_pool": 3, "on_duty": 0, "wounded": 0 } }')
+fire_timers()
+check(st("hird"):find("Hird 3/10   Garrison 0/4", 1, true) ~= nil, "gneeds, should the server send them again, are shown as before")
+
 print(string.format("vikingkingdom_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
