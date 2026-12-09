@@ -1951,8 +1951,32 @@ The Shaman guild HUD, from the guild's GMCP feed. Six tabs:
   hall and where you stand, with the wildlife abroad listed under it. Press **Refresh (shmap)**
   to draw or update it; click a cell for what it is and how far from you. The map is read off
   the screen when `shmap` runs - the guild sends no map of its own. Between two of them the mark
-  follows your steps (north, south, east, west and the diagonals) from the rooms you enter; when
+  follows your steps (north, south, east, west and the diagonals) from the rooms you enter - the
+  wilds answer with one room number for every cell, so a step there is a room arriving after a
+  direction went out, told by GMCP or by the room's own short line; when
   it cannot tell where a move took you, the heading says *you have moved: Refresh*.
+  The six ancestral manifestations are marked in magenta where you last met each one, and
+  listed under the map with their own names; the plugin remembers them between sessions.
+  **Gather round** (or `shaman gather`) walks the wilds for you and sends `shgather` on every
+  forest, hills, mountains and icy-plain cell that has not been gathered in the last three
+  hours, sweeping the land row by row from the north - one row end to end, the next one back -
+  and fording rivers on the way. It starts with a `shmap` and asks for another every 40 steps to check
+  its place, waits for each room to arrive before the next step, and stands still while
+  something fights you. It pauses when the herb pouch is full (raw herbs at their cap, read
+  from `shherb` at the start and counted on with each find) - `shherb prepare`, then start it
+  again. It stops on **Stop** (`shaman gather stop`), under 40% HP, when it
+  loses its place or leaves the wilds, and when the idle guard fires. Where it has gathered is
+  remembered, so a round started again does what is left; a `shgather` you type counts too.
+  The next round starts on the row the last one stopped on and wraps round to the top, so
+  rounds you cut short still get round the whole land. The exits of each room it stands in
+  are remembered: a cell that nothing leads into is given up at the first
+  refusal, counted apart as *with no way in*, and not looked for again.
+  Ground gathered in the last three hours is drawn dark on the map, so what is left stands
+  out; a click on a dark cell says when it is back. **Gathered on/off** (`shaman gather map`)
+  puts the map back to the land itself without forgetting anything, and `shaman gather forget`
+  wipes the record.
+  The lines under the buttons say how many spots are due, when the next one comes back, and
+  which herbs `shgather` has found since the plugin loaded, by name.
 - **Session** — the GXP you have earned since you logged in: the total, per hour (and per hour
   of combat), per round and per fight; what each skill category earned, biggest first, each with a bar of its share that runs from
   light to dark ochre; and your last
