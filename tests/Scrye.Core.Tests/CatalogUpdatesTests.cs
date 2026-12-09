@@ -45,6 +45,35 @@ public sealed class CatalogUpdatesTests : IDisposable
     private static HashSet<string> Set(params string[] ids) => new(ids, StringComparer.OrdinalIgnoreCase);
 
     [Fact]
+    public void The_catalogue_lists_what_can_be_updated_first_then_the_rest_by_name()
+    {
+        CatalogIndex index = Release(("delta", "1.0.0"), ("alpha", "1.0.0"), ("charlie", "2.0.0"),
+                                     ("bravo", "1.5.0"), ("echo", "1.0.0"));
+        var have = new Dictionary<string, string>
+        {
+            ["alpha"] = "1.0.0",      // up to date
+            ["bravo"] = "1.4.0",      // update
+            ["charlie"] = "1.0.0",    // update
+            ["echo"] = "3.0.0",       // newer on disk
+        };                            // delta: not installed
+
+        IReadOnlyList<CatalogEntry> order =
+            CatalogUpdates.ListOrder(index.Plugins, e => have.TryGetValue(e.Id, out string? v) ? v : null);
+
+        Assert.Equal(new[] { "bravo", "charlie", "alpha", "delta", "echo" }, order.Select(e => e.Id).ToArray());
+    }
+
+    [Fact]
+    public void With_nothing_to_update_the_catalogue_is_simply_by_name()
+    {
+        CatalogIndex index = Release(("charlie", "1.0.0"), ("alpha", "1.0.0"), ("bravo", "1.0.0"));
+
+        IReadOnlyList<CatalogEntry> order = CatalogUpdates.ListOrder(index.Plugins, e => e.Id == "bravo" ? "1.0.0" : null);
+
+        Assert.Equal(new[] { "alpha", "bravo", "charlie" }, order.Select(e => e.Id).ToArray());
+    }
+
+    [Fact]
     public void Only_an_installed_plugin_with_a_newer_catalogue_version_is_named()
     {
         string user = Plugin("user", "a", "1.1.0");

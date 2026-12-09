@@ -166,8 +166,9 @@ public sealed class PluginsViewModel : ViewModelBase
         foreach (PluginInfo p in _list()) have[p.Id] = p.Version;
 
         int updates = 0;
-        foreach (CatalogEntry e in _index.Plugins.Where(e => e.AppliesTo(_mudId))
-                                                 .OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+        // the ones with an update waiting first, then the rest, each by name
+        foreach (CatalogEntry e in CatalogUpdates.ListOrder(_index.Plugins.Where(e => e.AppliesTo(_mudId)),
+                                                            e => have.TryGetValue(e.Id, out string? v) ? v : null))
         {
             var row = new CatalogRowViewModel(e, have.TryGetValue(e.Id, out string? v) ? v : null, InstallFromCatalogue);
             if (row.Status == CatalogStatus.UpdateAvailable) updates++;

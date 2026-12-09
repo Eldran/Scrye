@@ -36,6 +36,16 @@ public static class CatalogUpdates
         return found.OrderBy(p => p.Entry.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>The order the Catalogue page lists its entries in: the ones with an update
+    /// waiting first, then the rest, each group by name (Joakim, 9 Dec 2026: what can be
+    /// updated should be at the top, not somewhere in two dozen rows).
+    /// <paramref name="installedVersion"/> gives the version on disk, null when not installed.</summary>
+    public static IReadOnlyList<CatalogEntry> ListOrder(IEnumerable<CatalogEntry> entries,
+                                                        Func<CatalogEntry, string?> installedVersion) =>
+        entries.OrderBy(e => CatalogIndex.StatusOfVersion(e, installedVersion(e)) == CatalogStatus.UpdateAvailable ? 0 : 1)
+               .ThenBy(e => string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name, StringComparer.OrdinalIgnoreCase)
+               .ToList();
+
     /// <summary>"2 plugin updates: 3S Viking Status 2.27.5, 3S Viking Kingdom 1.1.0" -
     /// the first few by name, then "and N more".</summary>
     public static string Describe(IReadOnlyList<Pending> pending, int names = 3)
