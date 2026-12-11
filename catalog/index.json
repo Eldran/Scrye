@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "v1.11.2",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/v1.11.2/src/Scrye.App/plugins/",
-  "generated": "2026-12-09T15:18:15Z",
+  "ref": "e91f3c66f06c481bda6b5fbcae5ce5731c759393",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/e91f3c66f06c481bda6b5fbcae5ce5731c759393/src/Scrye.App/plugins/",
+  "generated": "2026-12-11T16:17:05Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -42,6 +42,40 @@
         }
       ],
       "totalSize": 59924
+    },
+    {
+      "id": "3s-balatro",
+      "name": "3S Balatro",
+      "version": "0.3.0",
+      "author": "Joakim",
+      "description": "A table for the Balatro card game, fed by the six Balatro.* GMCP packages (3Scapes only, any guild - the game belongs to the account). Tabs: Table (deck and stake, phase, ante, round, money, hands and discards left, the score against its target, the blind being played with its rule and the hand the game last scored as chips x mult, the ante's three blinds - target, state, what skipping pays, the boss's rule, a mark on the one that is up - then your Jokers and consumables by number and the hand: every card under the number the game knows it by, in its suit's colour. Click cards to pick up to five - the panel names the poker hand they make and its chips x mult before Jokers - then Play or Discard sends 'balatro play/discard <numbers>' in the order picked), Run (every poker hand with its level, base chips x mult and times played, and the deck: how many of each suit and rank are left to draw), Shop (money, the reroll price, and the cards, vouchers and booster packs for sale under their numbers, the price green when you can pay it: click a name for the game's explanation of it, right-click to buy, redeem or open it; an opened pack's cards are picked the same way) and Profile (career counts, every deck - click an unlocked one for 'balatro new <deck>', right-click for a stake once more than one is earned - the twenty challenges, click an unlocked one for 'balatro challenge <n>', and the achievements with their requirements). A Joker you own shows what the game says of it underneath (its rule, or what it has stored up): click for the full explanation, right-click to move it left or right in the scoring order or to sell it; a consumable is used from the same menu, on the picked cards too. Buttons: Start blind, Skip blind, Cash out, Status, Play, Discard, Clear, Sort suit and Sort rank on the Table, Reroll and Leave shop on the Shop - the game's own text commands, sent only when clicked. 'balhud' prints the Table page; 'balhud debug' prints what the plugin has heard on each package. The game's large figures (3e2, 4.5e2) are written out. 0.3.0 (11 Dec 2026): each Joker's own line under it, Jokers moved from their menu, the last hand shown only once one is scored this round, defeated blinds coloured; 0.2.x: the hand, the pick and the shop. Still only seen empty, so drawn on the shop's item shape or as generic rows: consumables, an opened pack, tags waiting, matches and tournaments.",
+      "mudIds": [
+        "*"
+      ],
+      "lang": "lua",
+      "requires": ">=1.19 <2.0",
+      "permissions": [
+        "state.read",
+        "state.write",
+        "timers.manage",
+        "aliases.manage",
+        "ui.panels",
+        "commands.send"
+      ],
+      "folder": "3s-balatro",
+      "files": [
+        {
+          "path": "main.lua",
+          "sha256": "f88c3b26f9eae53919d3745449a98d98e3595b7b385b48a72e0e4d9243247c06",
+          "size": 51469
+        },
+        {
+          "path": "plugin.json",
+          "sha256": "b47929fc9476f800ce54972b724662e3f215eddde43e4e518c81b407dc9e7db5",
+          "size": 2804
+        }
+      ],
+      "totalSize": 54273
     },
     {
       "id": "3s-bladesinger",
