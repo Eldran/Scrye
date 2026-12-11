@@ -988,6 +988,7 @@ doesn't exist on 3K, so nothing was left for them to read.)
 | `elhud` | 3S Elemental |
 | `bshud` | 3S Bladesinger |
 | `shhud` · `shaman skill` | 3S Shaman |
+| `balhud` | 3S Balatro |
 | `mhud` | 3S Mercenary |
 | `mage` | 3S Mage |
 | `vfx` | Viking Effects |
@@ -1994,6 +1995,61 @@ level the costs of that category are out of date until you run `shskills` again 
 so and stops calling anything in it ready. The Status page counts the skills that are ready. The tiers and spirit groups are not in the
 feed either: they are the guild's help pages' and `shskills`' as of 6 Dec 2026. Another guild's packages are never read as a
 shaman's.
+
+---
+
+### 3S Balatro — `balhud`
+
+A table for the Balatro card game, from the game's own GMCP feed. It follows the account's
+game, whichever character is carrying the Balatro Hand. Four tabs:
+
+- **Table** — the deck and stake, the phase, ante, round, money, the hands and discards left
+  and the score against its target; the blind being played with its rule, and the hand the game
+  last scored as chips x mult; the ante's three **blinds** with their targets, what skipping
+  each one pays and the boss's rule, the one that is up marked with `>`; then your Jokers and
+  consumables, and **the hand** — every card under the number the game knows it by, in its
+  suit's colour. The first row of buttons sends `balatro blind`, `balatro skip`,
+  `balatro cashout` and `balatro status`.
+- **Run** — every poker hand with its level, base chips x mult and how often you have played
+  it, and the deck: how many of each suit and rank are still left to draw.
+- **Shop** — your money, the reroll price, and the cards, vouchers and booster packs for sale
+  under their numbers; a price is green when you can pay it. **Click a name** for the game's
+  own explanation of it (`balatro view <name>`), **right-click** to buy, redeem or open it.
+  An opened pack's cards are picked the same way. The buttons send `balatro reroll` and
+  `balatro leave`.
+- **Profile** — career counts, every deck, the twenty challenges and the achievements with
+  what each one asks for. **Click an unlocked deck** to start a run with it (`balatro new
+  <deck>`; the game refuses while a run is still going), **right-click** it for a stake once
+  you have earned more than one on it. **Click an unlocked challenge** for `balatro challenge
+  <n>`.
+
+**Playing a hand.** Click cards in the hand to pick them — up to five; click one again to put it
+back. A picked card is starred, and under the hand the panel names the poker hand the pick makes
+and what it is worth: `Full house   (40 + 46) x 4 = 344` is the hand's own chips plus the
+scoring cards', times its mult — the base, which your Jokers and card effects then add to. **Play** and **Discard** then
+send `balatro play` / `balatro discard` with the picked numbers, in the order you picked them;
+**Clear** empties the pick, and **Sort suit** / **Sort rank** send `balatro sort` /
+`balatro sort nosuit`. The pick follows the cards, not the numbers, so sorting keeps it.
+Nothing is sent while the game is still working on your last action. A card marked `!` must be
+played; `??` is face down.
+
+**What you own.** Under each Joker is the game's own line about it — its rule, or what it has
+stored up (`Stored: +4 Mult`, `Current: +120 Chips`). Click a Joker or consumable for the full
+explanation; right-click a Joker to **move it left or right** (Jokers score left to right; the
+plugin sends `balatro reorder` with the whole new order) or to sell it, and a consumable to use
+it — on the picked cards too, for the ones that want targets.
+
+`balhud` prints the Table page into the output window. The game's large figures arrive as
+`3e2` or `4.5e2` and are written out (300, 450) for as long as that is readable.
+
+The game sends its feed when you ask it about the game, so after a login the tabs say
+`waiting for Balatro.State...` until you do: **click `balatro status`** on that line (or type
+it) and they fill. If a tab stays empty after that, `balhud debug` prints what the plugin has
+heard on each package.
+
+Built from one run's captures up to its third shop. Consumables you own, an opened pack and
+tags waiting have not been seen filled yet: they are drawn the way the shop's items are, and
+will be checked against the real thing when a capture has them.
 
 ---
 
