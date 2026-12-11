@@ -889,16 +889,26 @@ public sealed class PluginRuntimeApiTests : IDisposable
         b.Load();
         host.EventSink = (source, name, data) => b.DispatchPluginEvent(name, data, source);
 
+        // The first dispatch pays for things that are nobody's script: the JIT compiling the
+        // emit path, the first trip through the event sink. On a cold Windows CI runner that
+        // once cost pa more than pb's whole loop (run #166, 11 Dec 2026), so the comparison
+        // of whose time it is is made on the calls after it.
         a.DispatchCommand("go");
         Assert.True(host.State.ContainsKey("n"));
+        ProfileRow cmd0 = ProfileRowOf(diag, "pa", ProfileKind.Handler, "onCommand")!.Value;
+        ProfileRow emit0 = ProfileRowOf(diag, "pa", ProfileKind.Api, "emit")!.Value;
+        ProfileRow work0 = ProfileRowOf(diag, "pb", ProfileKind.Handler, "on:work")!.Value;
+
+        for (int i = 0; i < 5; i++) a.DispatchCommand("go");
 
         ProfileRow cmd = ProfileRowOf(diag, "pa", ProfileKind.Handler, "onCommand")!.Value;
         ProfileRow emit = ProfileRowOf(diag, "pa", ProfileKind.Api, "emit")!.Value;
         ProfileRow work = ProfileRowOf(diag, "pb", ProfileKind.Handler, "on:work")!.Value;
+        Assert.Equal(6, cmd.Calls);
         Assert.True(cmd.TotalMs >= emit.TotalMs && emit.TotalMs >= work.TotalMs);
         // the loop is pb's: pa's own time (script + the emit call itself) excludes it
         Assert.Equal(emit.TotalMs - work.TotalMs, emit.SelfMs, 6);
-        Assert.True(work.SelfMs > cmd.SelfMs + emit.SelfMs);
+        Assert.True(work.SelfMs - work0.SelfMs > (cmd.SelfMs - cmd0.SelfMs) + (emit.SelfMs - emit0.SelfMs));
     }
 
     [Fact]
