@@ -3037,6 +3037,96 @@ do
   check(not sent_has("kill mutant"), "'cs exclude <name>' still spares a monster from the first room on")
 end
 
+-- 79. A prompt the next line ran into (2.6.1). 3Scapes' prompt is "> " with no newline; text
+--     that arrives before the client has called it a prompt joins it, and onPrompt never
+--     fires. Verbatim from another player's log of 13 Dec 2026 - the second room after a
+--     kill, the pet a moment behind:    > Erm arrives, following Akida.
+--     Their 'cs trail' had the arrival, then nothing for seven seconds, then the step that
+--     went out when they typed 'look'.
+do
+  local function ran_into(rest) return fire_trigger("(?:>", rest) end
+  local ERM = "Erm arrives, following Akida."
+
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm()
+  sent = {}
+  check(ran_into(ERM), "(there is a trigger for a line that begins with the prompt)")
+  check(#sent == 1 and (sent[1] == "n" or sent[1] == "s"),
+        "the prompt in front of '" .. ERM .. "' is acted on: the walk goes on (" .. table.concat(sent, " ") .. ")")
+  clear(); csg("trail")
+  check(said("prompt, run into: Erm arrives, following Akida."), "...and the trail says that is what happened")
+
+  -- the whole of the log's case: a route walked to its end, its room described, no prompt
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); prompt()                  -- the step out
+  room(L3_NSE); arm()                           -- it lands; the prompt that follows is...
+  sent = {}
+  ran_into(ERM)                                 -- ...this
+  check(#sent == 1 and DIRS[sent[1]] ~= nil, "the second room after a kill: the next step leaves on the swallowed prompt")
+
+  -- a monster the room listed is attacked on it, as on any prompt
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); contents(MOB); arm()
+  sent = {}; ran_into(ERM)
+  check(#sent == 1 and sent[1] == "kill mutant", "a listed monster is attacked on a swallowed prompt too")
+
+  -- the two lines the bot waits on, behind a prompt: still read
+  ran_into("There is no mutant here.   ")
+  sent = {}; fire_timers()
+  check(#sent == 1 and DIRS[sent[1]] ~= nil, "'> There is no mutant here.' still clears the room and the walk resumes")
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); prompt()
+  clear(); ran_into("You cannot go north.")
+  check(said("blocked going"), "'> You cannot go north.' is still a refusal")
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); prompt()
+  clear(); ran_into("You are unable to penetrate the wall that surrounds you.")
+  check(said("blocked going"), "...and so is the wall")
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); prompt()
+  clear(); ran_into(ERM)
+  check(not said("blocked going"), "(any other line behind a prompt is not one)")
+
+  -- not ours to act on when the bot is off
+  fresh_client(); dofile(PLUGIN)
+  room(L3_NS); arm()
+  sent = {}; ran_into(ERM)
+  clear(); csg("trail")
+  check(#sent == 0 and not said("run into"), "disabled: a swallowed prompt sends nothing and leaves no trail")
+
+  -- and should a prompt go missing some other way: a route walked to its end is "nothing
+  -- happening" to the watchdog as well, where it used to stand as a plan for good
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); prompt()
+  room(L3_NSE); arm()                           -- landed; no prompt, of any kind
+  sent = {}; clear()
+  for _ = 1, 3 do tick() end
+  check(#sent == 0, "(the watchdog waits its twenty seconds)")
+  tick()
+  check(said("watchdog: nudging the explorer") and #sent == 1 and DIRS[sent[1]] ~= nil,
+        "no prompt at all after the last room of a route: the watchdog walks on (" .. table.concat(sent, " ") .. ")")
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); prompt()
+  room(L3_NSE); contents(MOB); arm()
+  sent = {}
+  for _ = 1, 4 do tick() end
+  check(#sent == 1 and sent[1] == "kill mutant", "...and attacks what the room listed, rather than walking out on it")
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); prompt()                  -- a step out, unanswered
+  sent = {}; clear()
+  for _ = 1, 2 do tick() end
+  check(not said("nudging"), "a step still in flight is not a route walked out")
+end
+
 -- 11. THE PROPERTY. Across the whole suite, the bot never asks the MUD to re-describe
 --     a room: '!glance' produces no Room.Info, so sending it would be asking for silence.
 local glanced = false

@@ -2410,12 +2410,16 @@ local function cs_watchdog()
   end
   stuck_since = nil
   -- auto mode but nothing happening at all for ~20s: nudge it
-  if auto and not plan and not fighting and not in_combat() then
+  -- ...and a route walked to its end is nothing happening too (2.6.1): it is retired by the
+  -- prompt after its last room, and a prompt that never comes (see "A PROMPT THE NEXT LINE
+  -- RAN INTO") left it standing as a plan for good, which kept this from ever looking.
+  local walked_out = plan and not plan.awaiting and plan.idx > #plan.dirs
+  if auto and (not plan or walked_out) and not fighting and not in_combat() then
     idle_ticks = idle_ticks + 1
     if idle_ticks >= 4 then
       idle_ticks = 0
       note("watchdog: nudging the explorer")
-      cs_step()
+      if walked_out then cs_on_prompt() else cs_step() end
     end
   else
     idle_ticks = 0
@@ -3129,6 +3133,30 @@ scrye.addTrigger{ pattern = [[dealt the killing blow to (.+)\.]], regex = true,
 
 -- the original's "^>\s*$" prompt trigger
 scrye.onPrompt(cs_on_prompt)
+
+-- A PROMPT THE NEXT LINE RAN INTO (2.6.1). 3Scapes sends its prompt as "> " with no newline
+-- and no GA, so the client can only call it a prompt once the line ends or the server has
+-- been quiet for a third of a second. Text that arrives inside that moment and does not
+-- begin with a newline joins it instead:
+--     > Erm arrives, following Akida.
+-- one line, not a prompt, and onPrompt never fires for it. Nothing is owed to us after
+-- that - the room has said all it will - so the bot stood there until something else made
+-- the MUD print a prompt: a 'look' by hand. A companion that follows a moment behind does
+-- this in the second room after every kill (a log and 'cs trail' from another player,
+-- 13 Dec 2026: every stall was there, and none had a line in the trail).
+-- The prompt was there, in front of the text: act on it, then on what the text says - the
+-- two lines the bot waits on are anchored at the line's start and would miss it too.
+scrye.addTrigger{ pattern = [[^(?:>\s*)+(\S.*)]], regex = true,
+  run = function(rest)
+    rest = tostring(rest or "")
+    if enabled then trail("  prompt, run into: " .. rest:sub(1, 40)) end
+    cs_on_prompt()
+    local none = rest:match("^There is no (.+) here%.%s*$")
+    if none then cs_no_mob(none)
+    elseif rest:find("^You cannot go ") or rest:find("^You are unable to penetrate the wall that") then
+      lost_refused() ; cs_blocked()
+    end
+  end }
 
 -- Every command that goes to the MUD, whoever sent it. Observe-only, and now ONLY so
 -- that "you walked out of a fight" can be told from "wimpy dragged you out" -- which
