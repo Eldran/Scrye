@@ -5,6 +5,17 @@
 -- The properties this fork exists to keep are at the bottom: it never asks the MUD to
 -- re-describe a room, and it never needs the '=S=' display markers to know where it is.
 --
+-- Equivalent mutants of 2.6.0, documented rather than hunted:
+--   * hold_tick's `if plan then cs_advance()`: a plan alive when a hold ends was made on
+--     Auto (a refusal and a timeout both drop the plan they interrupt), and on Auto
+--     cs_step() hands a live plan to cs_advance() itself.
+--   * soft_relearn's `taken = {}`: every relearn the suite can reach has already emptied it
+--     (the pacing alarm empties it itself; a stuck router's blind steps count nothing).
+--   * relocate's `taken = {}`: counts made while the position was wrong are thrown away with
+--     it; no test walks the same exit twice, is found elsewhere, and walks it again.
+--   * the watchdog's `lost.idle = nil` once a room can be judged: it only moves WHEN the
+--     next fifteen seconds start, and a judged room on Auto is walked out of at once.
+--
 -- Equivalent mutants of the locator (2.4.0), documented rather than hunted. (Its odds of a
 -- WRONG place are measured separately, on simulated mazes - see the comment on LOC_BITS.)
 --   * the teleport line emptying what we saw: Room.Info empties it a moment later, and on a
@@ -307,6 +318,7 @@ room(L3_NS); arm()
 csg("step")
 local before = #sent
 clear()
+prompt()                                   -- the MUD answered - with something that is no room
 tick(); tick(); tick()
 check(said("the step is unconfirmed"), "an unconfirmed step is called out after 3s, not 15")
 check(#sent == before, "...and nothing is re-sent for it")
@@ -320,6 +332,7 @@ room(SINGLE_EXIT); arm()
 sent = {}
 csg("step")
 check(#sent == 1 and sent[1] == "n", "the one exit is stepped")
+prompt()                                   -- answered, and not with a room
 tick(); tick(); tick()
 sent = {}
 csg("step")
@@ -709,7 +722,8 @@ room(L3_NS)
 roommap(MAP_NS)
 prompt()                         -- first step goes out
 sent = {}
-roommap(MAP_NS)                  -- arrival with NO Room.Info: confirms, and ends the burst
+-- the next room of the corridor, a side passage now in sight: the maze around us has changed
+roommap(themap('"        #        ", "        |        ", "        O        ", "        |        ", "        @-O      ", "        |        ", "        O        ", "        |        ", "        #        "'))
 prompt()
 check(#sent == 1, "a Room.Map-only arrival arms the next step as well as confirming the last")
 check(#sent == 1, "...and it goes out on THAT prompt: the burst had already ended")
@@ -1010,12 +1024,19 @@ csg("set 0 0 0")
 room(layer3('{ "n": 0, "s": 60494 }'))   -- the stall room: all targets known
 arm()
 clear()
-for _ = 1, 25 do                          -- exhaust the blind budget bouncing n/s
-  sent = {}
-  csg("step")
-  local mv = sent[1]
-  if said("relearning from this room") then break end
-  if mv then header(mv == "n" and "s" or "n") end   -- arrive; way back only
+do
+  local home = true                       -- the stall room, or one of its two neighbours
+  for _ = 1, 25 do                        -- exhaust the blind budget bouncing n/s
+    sent = {}
+    csg("step")
+    local mv = sent[1]
+    if said("relearning from this room") then break end
+    if mv then
+      -- arrive: a neighbour has only the way back, the stall room both - as the map has them
+      if home then header(mv == "n" and "s" or "n") else header("n,s") end
+      home = not home
+    end
+  end
 end
 check(said("relearning from this room"), "an unreachable frontier ends in a relearn, not a stop")
 -- the relearn re-enters cs_step itself: the step out of the relearned room is already on the
@@ -1047,12 +1068,18 @@ arm()
 csg("set 0 0 0")
 header("n,s")                            -- the stall room is known from its HEADER alone
 clear()
-for _ = 1, 30 do
-  sent = {}
-  csg("step")
-  local mv = sent[1]
-  if said("relearning from this room") then break end
-  if mv then header(mv == "n" and "s" or "n") end
+do
+  local home = true
+  for _ = 1, 30 do
+    sent = {}
+    csg("step")
+    local mv = sent[1]
+    if said("relearning from this room") then break end
+    if mv then
+      if home then header(mv == "n" and "s" or "n") else header("n,s") end
+      home = not home
+    end
+  end
 end
 check(said("relearning from this room"), "a header-only stall relearns too")
 -- The discriminator is the ROUTE note. Every pre-relearn step in this world is blind (the
@@ -1151,7 +1178,11 @@ room(L3_NSE); arm()
 prompt()
 sent = {}
 fire_trigger("cannot go", "n")             -- the MUD refuses it
-fire_timers()                              -- cs_blocked's one-second replan
+fire_timers()                              -- cs_blocked's one-second replan...
+check(#sent == 0, "a refusal lets the line go quiet first: nothing goes out in the same breath")
+prompt()
+check(#sent == 0, "...nor on the refusal's own prompt")
+tick(); tick()                             -- ...which waits out the two quiet seconds
 check(#sent >= 1, "a refused step re-arms, so the replan can actually walk")
 check(DIRS[sent[1]] ~= nil, "...with a bare direction")
 
@@ -1162,7 +1193,8 @@ csg("auto on")
 room(L3_NSE); arm()
 prompt()
 clear()
-tick(); tick(); tick()                     -- the 3s timeout
+prompt()                                   -- an answer that is not a room...
+tick(); tick(); tick()                     -- ...and the 3s timeout
 check(said("the step is unconfirmed"), "the timeout fires")
 sent = {}
 csg("step")
@@ -2348,7 +2380,8 @@ fire_trigger("Suddenly you find yourself", nil)
 roommap(T_PIC); header(T_HDR)
 clear(); sent = {}
 csg("pause")
-for _ = 1, 4 do tick() end ; fire_timers()   -- the step in flight when paused times out first
+prompt()                                      -- (answered, and not with a room)
+for _ = 1, 7 do tick() end ; fire_timers()   -- the step in flight when paused times out first, then the quiet
 local d4 = sent[#sent]
 check(d4 ~= nil, "(walks on after the pause)")
 if d4 and MZ_STEP[d4] then roommap(mz_window(START_R + MZ_STEP[d4][1], START_C + MZ_STEP[d4][2], 2)) end
@@ -2559,6 +2592,449 @@ do
   check(said("cs view 2d|3d"), "anything else gets the usage")
   clear() ; csg("")
   check(said("cs view 2d|3d"), "the help lists 'cs view'")
+end
+
+-- ============================================================
+-- 2.6.0: KEEPING THE COUNT. Found on a simulated sea (a grid maze, a server that sends the
+-- header for every move and GMCP only when it changed, a link that can stall): the timeout
+-- ran on across steps, silence was taken for a failed step, a redrawn picture for an
+-- arrival, and one slipped answer put every later step a room ahead for good.
+-- ============================================================
+local function walked(n)                   -- a step out, answered at once by its header: n times
+  for _ = 1, n do
+    prompt()
+    if sent[#sent] == "n" then header("s,n") else header("n,s") end
+  end
+end
+
+-- 70. The timeout is each step's own. A long walk has a step in flight at nearly every
+--     tick; counting those ticks together called a step lost that had left a moment before.
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n")                                -- a corridor running north from here
+clear(); sent = {}
+for _ = 1, 8 do
+  prompt()                                 -- a step goes out...
+  tick()                                   -- ...a second ticks by while it is in flight...
+  header("s,n")                            -- ...and it lands
+end
+check(#sent == 8, "(eight steps walked, a tick inside each: " .. #sent .. ")")
+check(not said("the step is unconfirmed") and not said("lag; waiting"), "ticks that fall inside eight different steps do not add up to one lost step")
+check(not said("blocked") and not said("not the room"), "...and the walk is undisturbed")
+-- (the trail keeps the last eighty events of it, however long the walk)
+for _ = 1, 50 do prompt(); header("s,n") end
+clear(); csg("trail")
+check(said("the last 80 events"), "the trail is the last eighty events, not all of them")
+do
+  local n = 0
+  for _, l in ipairs(printed) do if l:find("from [", 1, true) or l:find("= header", 1, true) then n = n + 1 end end
+  check(n == 80, "...eighty lines of it (" .. n .. ")")
+end
+
+-- 71. Silence is lag, not a failed step: with no prompt since the step left, it is waited for.
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n")
+sent = {}; prompt()                        -- 'n' goes out
+check(sent[1] == "n", "(a step is out)")
+clear(); sent = {}
+for _ = 1, 6 do tick() end
+check(not said("the step is unconfirmed") and #sent == 0, "six silent seconds: the step is not given up, nothing else is sent")
+check(said("lag; waiting for its answer"), "...and the bot says it is waiting on the MUD")
+do
+  local n = 0
+  for _, l in ipairs(printed) do if l:find("lag; waiting", 1, true) then n = n + 1 end end
+  check(n == 1, "...once, not every second (" .. n .. ")")
+end
+header("s,n")                              -- the answer, six seconds late
+sent = {}; prompt()
+check(sent[1] == "n" and not said("not the room"), "the late room confirms the step it answers, and the walk goes on (" .. tostring(sent[1]) .. ")")
+-- ...but not for ever: thirty silent seconds and it is given up as before
+clear()
+for _ = 1, 31 do tick() end
+check(said("the step is unconfirmed"), "thirty seconds of nothing at all: unconfirmed, as before")
+-- ...and an answer that is not a room is still three seconds
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n"); prompt()
+clear(); prompt()                          -- the MUD said SOMETHING, and it was no room
+tick(); tick(); tick()
+check(said("the step is unconfirmed") and not said("lag;"), "a prompt since the step left: three seconds, no talk of lag")
+
+-- ...and "answered" is each step's own too: a prompt during the first step of a route says
+-- nothing about the second
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("e,n")
+sent = {}; prompt()
+do
+  local OPPO = { n = "s", e = "w" }
+  local first = sent[1]
+  header(OPPO[first])                      -- a dead end: the way back is all it has
+  sent = {}; prompt()                      -- a route of two: back, then the other way
+  check(sent[1] == OPPO[first], "(the first step of a route of two: " .. tostring(sent[1]) .. ")")
+  prompt()                                 -- a prompt while it is in flight (somebody chatting)
+  header("e,n")                            -- back in the first room
+  sent = {}; prompt()
+  check(#sent == 1 and sent[1] ~= first and (sent[1] == "n" or sent[1] == "e"), "(the second step: " .. tostring(sent[1]) .. ")")
+  clear()
+  for _ = 1, 6 do tick() end
+  check(not said("the step is unconfirmed"), "a prompt heard during the step before does not make this one's silence a failure")
+end
+
+-- ...and a step given up is followed by the same quiet a refusal is
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n,e")
+sent = {}; prompt()                        -- a step is out
+prompt()                                   -- answered, and not with a room
+tick(); tick(); tick()
+check(said("the step is unconfirmed") and #sent == 1, "(given up after three seconds)")
+fire_timers(); prompt()
+check(#sent == 1, "a step given up is not followed by another in the same breath: its answer may still be coming")
+tick(); tick()
+check(#sent == 2, "...two quiet seconds, then the walk goes on (" .. #sent .. " sent)")
+
+-- 72. A picture of the same maze is a monster moving, not an arrival.
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+local PIC_A  = themap('"        O        ", "        |        ", "        @        "')
+local PIC_Am = themap('"        m        ", "        |        ", "        @        "')
+local PIC_B  = themap('"        O        ", "        |        ", "        @-O      ", "        |        ", "        O        "')
+header("n"); roommap(PIC_A)
+sent = {}; prompt()                        -- 'n' goes out
+check(sent[1] == "n", "(a step is out)")
+roommap(PIC_Am)                            -- something moved in sight of the room we are leaving
+fire_trigger("cannot go", "n")             -- ...and the step is refused
+check(said("blocked going n"), "a redrawn picture of the same maze does not confirm the step: its refusal still finds it")
+-- a picture of a different maze still does, when nothing else speaks for the room
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n"); roommap(PIC_A)
+prompt()
+clear(); roommap(PIC_B)
+fire_trigger("cannot go", "n")
+check(not said("blocked going"), "a picture of a different maze confirms the step (a refusal after it finds nothing waiting)")
+-- ...and "different" includes the same rooms joined differently
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n"); roommap(themap('"      O O        ", "        |        ", "        @        "'))
+prompt()
+clear(); roommap(themap('"      O-O        ", "        |        ", "        @        "'))
+fire_trigger("cannot go", "n")
+check(not said("blocked going"), "the same rooms with a link between them that was not there: a different maze")
+-- as many links, elsewhere; and as many rooms, elsewhere
+for _, pair in ipairs({
+  { '"        O        ", "        |        ", "        @        "', '"        O        ", "                 ", "        @-       "', "one link, moved" },
+  { '"        @   O    "', '"    O   @        "', "one room, moved" } }) do
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  header("n"); roommap(themap(pair[1]))
+  prompt()
+  clear(); roommap(themap(pair[2]))
+  fire_trigger("cannot go", "n")
+  check(not said("blocked going"), "a different maze: " .. pair[3])
+end
+
+-- 73. A refusal, then quiet: the answer still on its way must not confirm the NEXT step.
+--     (One behind: 'n' is out, the room it leads to is late, the bot gives up and sends 'e';
+--     the late room then confirmed 'e'. With the quiet it lands with nothing out.)
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n,e")
+sent = {}; prompt()
+local first = sent[1]
+fire_trigger("cannot go", first)           -- refused...
+prompt()                                   -- ...and its prompt
+check(#sent == 1, "after a refusal nothing more is sent on the next prompt")
+tick()
+check(#sent == 1, "...nor a second later")
+tick()
+check(#sent == 2, "...and after two the walk resumes by itself, no prompt owed (" .. #sent .. " sent)")
+-- ...also when no prompt comes in between to plan on
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n,e")
+sent = {}; prompt()
+fire_trigger("cannot go", sent[1])
+tick(); tick()
+check(#sent == 2, "the quiet ends in a step even with no prompt in between (" .. #sent .. " sent)")
+-- 'cs step' is your say-so and does not wait
+fresh_client(); dofile(PLUGIN)
+csg("enable")
+header("n,e")
+csg("step"); fire_trigger("cannot go", sent[1])
+sent = {}; csg("step")
+check(#sent == 1, "a step you ask for goes at once, quiet or not")
+
+-- 74. Is this the room the map has here? A room that stated its exits states the same ones
+--     next time; when it does not, the bot is somewhere else, and says so instead of
+--     writing this room over that one.
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n")                                -- [0 0 0]: north only
+sent = {}; prompt(); header("s,n")         -- [0 1 0]: a corridor
+prompt(); header("s")                      -- [0 2 0]: its end... the only unwalked way is none
+check(#sent == 2 and sent[1] == "n" and sent[2] == "n", "(walked north twice: " .. table.concat(sent, " ") .. ")")
+-- nothing left to explore from the map's view, so the bot re-orients through a real exit
+sent = {}; clear()
+prompt()
+check(sent[1] == "s", "(back south: " .. tostring(sent[1]) .. ")")
+roommap(themap('"      O-@-O      "'))      -- its picture, then its header:
+header("e,w")                              -- ...the room it lands in is NOT the corridor
+check(said("this is not the room the map has at [0 1 0] (map: n,s - here: e,w)"), "a room that contradicts the map is called out, with both exit lists")
+check(said("position unknown; looking for this room on the saved map"), "...and the position is looked for, as after a teleport")
+csg("debug_all")
+check(said("[ 0 1 ] : ") and not said("[ 0 1 ] : e, w") and not said("[ 0 1 ] : w, e"), "...the map's own room is left as it was")
+clear(); csg("trail")
+check(said("MISMATCH at [0 1 0]: map n,s, room e,w") and said("> s  from [0 2 0]"), "cs trail shows the step and what answered it")
+-- the search waits for the line to go quiet, then walks; thirty rooms that fit nowhere and
+-- it relearns from where it stands instead of waiting for somebody to come and look
+sent = {}; prompt()
+check(#sent == 0, "the search does not walk on the contradicting room's own prompt: the line goes quiet first")
+tick()
+check(#sent == 0, "...nor a second later")
+tick()
+check(#sent == 1 and (sent[1] == "e" or sent[1] == "w"), "...and two quiet seconds later it walks, through an exit of the room it is really in (" .. tostring(sent[1]) .. ")")
+clear()
+for _ = 1, 40 do
+  if said("relearning from this room") then break end
+  roommap(themap('"      O-@-O      "')); header("e,w"); prompt()
+end
+check(said("walked 30 room(s) and could not place them on the saved map - forgetting the map and relearning from this room (1/3)"),
+      "thirty rooms nothing fits: the map is given up and relearned from here")
+check(not said("bot paused"), "...not left paused, as a teleport's search is")
+sent = {}; tick(); tick()
+check(#sent == 1 and (sent[1] == "e" or sent[1] == "w"), "...and it explores on from this room's own exits (" .. tostring(sent[1]) .. ")")
+clear(); csg("debug_all")
+check(said("Current position 0 0 0") or said("Current position 1 0 0") or said("Current position -1 0 0"), "(the relearned map starts over at the origin)")
+-- (the same when it is Room.Info that describes the room, not the header alone)
+do
+  local function info(ex) return '{ "exits": ' .. ex .. ', "area": "Unknown", "name": "Layer three of the Sea of Chaos", "num": 60494 }' end
+  local keep_printed, keep_sent = printed, sent
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(info('{ "n": 0 }')); arm()
+  prompt(); room(info('{ "s": 60494, "n": 0 }')); arm()      -- [0 1 0]
+  prompt(); room(info('{ "s": 60494 }')); arm()               -- [0 2 0], a dead end
+  sent = {}; prompt()                                          -- back south
+  check(sent[1] == "s", "(back south: " .. tostring(sent[1]) .. ")")
+  clear(); room(info('{ "e": 0, "w": 0 }'))
+  check(said("this is not the room the map has at [0 1 0] (map: n,s - here: e,w)"), "a Room.Info that contradicts the map is called out too")
+  clear(); csg("debug_all")
+  check(not said("[ 0 1 ] : e, w") and not said("[ 0 1 ] : w, e"), "...and writes nothing over the map's room")
+end
+-- with Auto off the room is yours to explain: written where the bot stands, as before
+fresh_client(); dofile(PLUGIN)
+csg("enable")
+header("n,s"); clear()
+header("e,w")
+check(not said("not the room the map has"), "with Auto off, a room you walked into is not questioned")
+-- a refusal takes the room's word away: its record is then no longer compared
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n,e")
+sent = {}; prompt()
+fire_trigger("cannot go", sent[1])
+clear()
+header("n,e")                              -- the room describes itself again (a 'look')
+check(not said("not the room the map has"), "a room a refusal took an exit from is not held to its old list")
+
+-- 75. A step you typed is followed. (Before: the room you walked into was written where
+--     the bot already stood.)
+fresh_client(); dofile(PLUGIN)
+csg("enable")
+header("n,s")
+cmd("n")                                   -- you walk north...
+room(L3_NSE)                               -- ...and arrive
+clear(); csg("debug_all")
+check(said("Current position 0 1 0"), "a direction you typed moves the bot's position with you")
+check(said("[ 0 0 ] : ") and said("[ 0 1 ] : "), "...and both rooms are on the map")
+cmd("e"); header("w")                      -- a move with no Room.Info: the header alone
+clear(); csg("debug_all")
+check(said("Current position 1 1 0"), "...also when only the header answers")
+header("w")                                -- a 'look' moments later moves nothing
+clear(); csg("debug_all")
+check(said("Current position 1 1 0"), "a look after it is not a second step")
+
+-- 76. Walked, and still unwalked. An exit the bot has taken twice that the room still reports
+--     as never walked was never taken: it is pacing, each step counted against the wrong room.
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+do
+  local A = '{ "exits": { "n": 0 }, "area": "Unknown", "name": "Layer three of the Sea of Chaos", "num": 60494 }'
+  local B = '{ "exits": { "s": 60494 }, "area": "Unknown", "name": "Layer three of the Sea of Chaos", "num": 60494 }'
+  room(A); arm()
+  local order = {}
+  for lap = 1, 2 do
+    sent = {}; prompt() ; order[#order + 1] = tostring(sent[1])     -- north, the unwalked exit
+    room(B); arm()
+    sent = {}; prompt() ; order[#order + 1] = tostring(sent[1])     -- nothing left: back south
+    room(A); arm()                                                   -- ...and north reads 0 again
+  end
+  check(table.concat(order, " ") == "n s n s", "(two laps of the same two rooms: " .. table.concat(order, " ") .. ")")
+  check(not said("still reads as never walked"), "twice is allowed: the second could be the first one's answer arriving late")
+  clear(); sent = {}; prompt()
+  check(said("took 'n' out of [0 0 0] twice and it still reads as never walked"), "the third time it is called what it is")
+  check(said("position unknown; looking for this room on the saved map") and #sent == 0, "...and the bot looks for itself instead of pacing on")
+  clear(); csg("trail")
+  check(said("PACING: n from [0 0 0] taken twice, still unwalked"), "...with a line on the trail")
+  -- the count belongs to the map: 'cs reset' starts it over with the map
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(A); arm()
+  for _ = 1, 2 do prompt(); room(B); arm(); prompt(); room(A); arm() end
+  csg("reset"); csg("auto on")
+  room(A); arm()
+  clear(); sent = {}; prompt()
+  check(sent[1] == "n" and not said("still reads as never walked"), "after 'cs reset' the same exit is a first time again (" .. tostring(sent[1]) .. ")")
+end
+
+-- 77. Lost with nothing to judge and nothing coming: the bot stirs itself. Exits but no
+--     picture that agrees with them: it walks on without one. Nothing at all: one 'look'.
+fresh_client(); dofile(PLUGIN)
+csg("enable"); csg("auto on")
+header("n")
+sent = {}; prompt(); header("s,n")
+prompt(); header("s")
+prompt()                                   -- back south...
+header("e,w")                              -- ...into a room the map does not have there: lost,
+sent = {}; prompt()                        -- with its exits and no picture at all
+for _ = 1, 12 do tick() end
+check(#sent == 0, "lost with exits and no picture: twelve seconds and it has not moved")
+for _ = 1, 8 do tick() end
+check(#sent == 1 and (sent[1] == "e" or sent[1] == "w"), "...by twenty it walks on through one of them, picture or no (" .. tostring(sent[1]) .. ")")
+fire_trigger("Suddenly you find yourself", nil)     -- thrown again: now it has seen nothing
+sent = {}
+for _ = 1, 8 do tick() end
+check(#sent == 0, "lost with nothing at all: not at once (" .. table.concat(sent, " ") .. ")")
+for _ = 1, 12 do tick() end
+check(#sent == 1 and sent[1] == "look", "...then one look, for the room's own header (" .. table.concat(sent, " ") .. ")")
+header("n,s"); sent = {}
+for _ = 1, 20 do tick() end
+check(#sent == 1 and (sent[1] == "n" or sent[1] == "s"), "...whose exits it then walks (" .. table.concat(sent, " ") .. ")")
+-- with Auto off it is you who walks: lost, it waits, however long
+fresh_client(); dofile(PLUGIN)
+csg("enable")
+header("n")
+csg("step")                                -- 'n' is out...
+fire_trigger("Suddenly you find yourself", nil)
+room(L3_NSE)                               -- ...and the sea throws us somewhere instead
+check(said("position unknown"), "(lost, Auto off)")
+sent = {}
+for _ = 1, 60 do tick() end
+check(#sent == 0, "lost with Auto off: a minute, and the bot has sent nothing of its own")
+
+-- 78. What walks in with you is not the sea's. Room.Contents files a companion as a monster
+--     (type, count, name - nothing about whose it is), so a Shaman's manifestation or a pet
+--     made every room look occupied. Names verbatim: the manifestations from Joakim's
+--     screenshot and paste of 13 Dec 2026 and the capture of 5 Dec; the pets from captures.
+do
+  local function listing(...)
+    local items = {}
+    for _, n in ipairs({ ... }) do items[#items + 1] = '{ "type": "monster", "count": 1, "name": "' .. n .. '" }' end
+    return '{ "full": 1, "items": [ ' .. table.concat(items, ", ") .. ' ] }'
+  end
+  local SEA_MOB = "A enormous misfigured abomination {chaotic}"
+  for _, name in ipairs({
+    "A clear manifestation of Sapientia Mundi, Noctua Maiorum",
+    "A growing manifestation of Pluma Nitida, Corvi Aviti",
+    "A manifestation of Corvus",
+    "A manifestation of Ursus",
+    "Erm, the Genetic Experiment {Offensive}",
+    "Stabby, the Entropy Herald {Offensive}" }) do
+    fresh_client(); dofile(PLUGIN)
+    csg("enable"); csg("auto on")
+    room(L3_NS); contents(listing(name)); arm()
+    sent = {}; prompt()
+    check(not sent_has("kill mutant") and #sent == 1 and (sent[1] == "n" or sent[1] == "s"),
+          "a companion alone in the room is not attacked, and the walk goes on: " .. name .. " (" .. table.concat(sent, " ") .. ")")
+  end
+  -- the sea's own wear braces too, and are still fought - alone, or beside a companion
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); contents(listing(SEA_MOB)); arm()
+  sent = {}; prompt()
+  check(sent_has("kill mutant"), "a sea monster with its {chaotic} is still attacked")
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); contents(listing("A manifestation of Ursus", SEA_MOB, "Erm, the Genetic Experiment {Offensive}")); arm()
+  sent = {}; prompt()
+  check(sent_has("kill mutant"), "...also with companions standing beside it")
+  clear(); csg("trail")
+  check(said("kill mutant  (listed: " .. SEA_MOB .. ")"), "the trail says what the bot swung at, and what the room listed")
+
+  -- a kind nobody has seen: the MUD says there is no mutant while it stands there, twice
+  local PET = "A small brown familiar"
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); contents(listing(PET)); arm()
+  sent = {}; prompt()
+  check(sent_has("kill mutant"), "(an unknown follower is taken for a monster the first time)")
+  clear()
+  fire_trigger("There is no", "mutant"); fire_timers()
+  check(not said("it is not one"), "once is not enough: a monster can walk out as we swing")
+  header("s,n"); contents(listing(PET)); sent = {}; prompt()
+  check(sent_has("kill mutant"), "(...and the second)")
+  fire_trigger("There is no", "mutant"); fire_timers()
+  check(said("'A small brown familiar' has been in two rooms with no mutant to kill - it is not one"),
+        "twice, in two rooms: it is not what we hunt, and the bot says so")
+  header("s,n"); contents(listing(PET)); sent = {}; prompt()
+  check(not sent_has("kill mutant") and #sent == 1, "from then on it is left alone and the walk does not stop for it (" .. table.concat(sent, " ") .. ")")
+  header("s,n"); contents(listing(PET, SEA_MOB)); sent = {}; prompt()
+  check(sent_has("kill mutant"), "...a real monster beside it is still fought")
+
+  -- a monster we FOUGHT that is still on the listing when the room reads clear is not a follower
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  for lap = 1, 3 do
+    if lap == 1 then room(L3_NS) else header("s,n") end
+    contents(listing("A wraith")); arm()
+    prompt()                                   -- kill mutant
+    fire_trigger("killing blow", "A wraith")   -- it dies; the listing has not caught up
+    fire_trigger("There is no", "mutant"); fire_timers()
+    prompt()
+  end
+  check(not said("it is not one"), "a monster killed in the room is never taken for a follower, however stale the listing")
+  header("s,n"); contents(listing("A wraith")); sent = {}; prompt()
+  check(sent_has("kill mutant"), "...and the next one of its kind is fought")
+
+  -- ...and a fight is the ROOM's: it does not stop a follower being told apart in the rooms after
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); contents(listing(PET, "A wraith")); arm()
+  prompt()
+  fire_trigger("killing blow", "A wraith")
+  contents(listing(PET))
+  fire_trigger("There is no", "mutant"); fire_timers()
+  prompt()
+  for _ = 1, 2 do
+    header("s,n"); contents(listing(PET)); prompt()
+    fire_trigger("There is no", "mutant"); fire_timers()
+    prompt()
+  end
+  check(said("'A small brown familiar' has been in two rooms with no mutant to kill"), "a follower is still told apart in the rooms after a fight")
+
+  -- a full listing is the room as it stands: one that walked out before the answer is not counted
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  for lap = 1, 3 do
+    if lap == 1 then room(L3_NS) else header("s,n") end
+    contents(listing("A wandering horror")); arm()
+    prompt()
+    contents('{ "full": 1, "items": [ ] }')    -- it leaves: the room is listed again, empty
+    fire_trigger("There is no", "mutant"); fire_timers()
+    prompt()
+  end
+  check(not said("it is not one"), "a monster that left before our swing landed is not held against its name")
+
+  -- what was learned is the session's: 'cs exclude' is the permanent way, and still works
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  csg("exclude " .. PET)
+  room(L3_NS); contents(listing(PET)); arm()
+  sent = {}; prompt()
+  check(not sent_has("kill mutant"), "'cs exclude <name>' still spares a monster from the first room on")
 end
 
 -- 11. THE PROPERTY. Across the whole suite, the bot never asks the MUD to re-describe

@@ -41,6 +41,21 @@
 -- and, the point of the exercise: none of it costs a MUD display setting, so the '=S='
 -- markers can be switched off and the room read the way a player reads it.
 -- ============================================================
+-- KEEPING THE COUNT (2.6.0). Position is dead-reckoned, so it is exactly as good as the
+-- pairing of each step with the answer to it. Four ways that pairing slipped, all found by
+-- running the bot against a simulated sea (grid mazes, the header for every move, GMCP only
+-- when a payload changed, a link that can stall, monsters moving in sight) and each fixed
+-- where it is commented below:
+--   * the step timeout counted seconds across steps (cs_step_timeout);
+--   * silence was read as a step that failed, when it is lag (STEP_LAG_MAX);
+--   * a Room.Map of the same maze was taken for an arrival (on_room_map);
+--   * after one slipped answer every later step was confirmed by the answer before it,
+--     for good (`hold`, `taken`).
+-- And, since no list of causes is ever complete, the map now notices: a room that has
+-- stated its exits and states different ones on a later visit is a different room
+-- (`contradicts`, off_the_map), and the bot looks for itself instead of writing over it.
+-- 'cs trail' keeps the last moves and what answered them, for the day it is lost anyway.
+-- ============================================================
 
 local P = "plugin." .. scrye.id .. "."
 
@@ -52,6 +67,11 @@ local enabled = false
 local auto = false
 local fighting = false
 local pending_mob = nil        -- mob seen this room; attack decided at the prompt
+-- (2.6.0, see `companion` under "mobs / combat")
+local MOBS = { here = {},        -- monsters the room's listing holds that we would attack
+               fought = false,   -- something was fought in this room
+               doubt = {},       -- name -> rooms in which it stood by while there was "no <keyword> here"
+               spared = {} }     -- names left alone for the rest of the session
 local idle_fight_prompts = 0   -- self-heal counter when combat fizzles out
 local armed = false            -- a room was parsed; ok to auto-step on next prompt
 local plan = nil               -- walking plan: one confirmed move at a time
@@ -158,10 +178,29 @@ local last_layer = nil        -- the layer the last Room.Info named (a suppresse
 -- direction, at = when it began, told = the phone has heard }. The bot is paused meanwhile.
 local lost = nil
 
+-- LETTING THE LINE GO QUIET (2.6.0). A refusal for an exit the map has, a room that is not
+-- the one the map has, a step nothing confirmed: each says the count of steps and answers
+-- may have slipped - and if an answer is still on its way, the next step we send is
+-- confirmed by IT, and every step after by the one before, for good ("one behind": the
+-- position a room ahead of the truth, each plan refused, nothing ever catching up). So
+-- after any of them nothing is sent for a moment, and whatever was still coming lands
+-- with no step out for it to be mistaken for. `hold_until` is the clock second walking
+-- may resume at.
+-- WALKED, AND STILL UNWALKED (2.6.0). Every exploring walk ends by taking an exit the map
+-- has as never walked. If the same exit of the same room comes up as never walked again
+-- after we have "taken" it - twice - then we never did: the steps are being counted against
+-- some other room. (Seen on a simulated sea as a bot pacing two rooms of a corridor for
+-- ever, each step confirmed by the answer to the one before.) `taken[z|x|y|dir]` counts them
+-- for this map; a relearn, a reset or finding ourselves again starts it over.
+local taken = {}
+local HOLD_SECS = 2
+local hold_until = 0
+local function hold() hold_until = math.max(hold_until, now + HOLD_SECS) end
+
 -- forward declarations (mutually recursive)
 local cs_draw, cs_step, cs_advance, mark_dirty, build_panel
 local soft_relearn
-local lost_check, begin_lost
+local lost_check, begin_lost, off_the_map
 
 -- Leaving the room: what we saw of it no longer describes where we stand - unless the move
 -- is refused, and then it does again.
@@ -195,6 +234,16 @@ end
 
 -- the original drew ":: CSS ::" in red/grey/red before every message
 local function note(s) scrye.print("@{#FD2083,bold}::@{} @{#4BE4FF}CSS@{} @{#FD2083,bold}::@{} " .. s) end
+
+-- THE TRAIL (2.6.0): the last moves and what answered them, kept so that a bot found lost
+-- can say how it got there - 'cs trail' prints it. Each line is the plugin clock's second
+-- and one event: a step sent, what confirmed it and where that put us, a refusal, a wait.
+local TRAIL_MAX = 80
+local trail_log = {}
+local function trail(s)
+  trail_log[#trail_log + 1] = string.format("%5d  %s", now, s)
+  if #trail_log > TRAIL_MAX then table.remove(trail_log, 1) end
+end
 
 -- ---------- phone notifications (plugin.<id>.notify convention) ----------
 -- Default ON: this is an AFK bot, and every notify below is a moment it has STOPPED
@@ -534,10 +583,39 @@ end
 -- header's '(n,s,e)' list, both of which state every exit the room has. The LOS picture is a
 -- reading of a drawing that is cropped to what is in sight, so it merges: it may add an exit
 -- it can see and may never remove one it cannot.
+-- A set of exit names as one comparable word: "e,n,s" (short forms, sorted; 'out' and
+-- anything else that is not a direction left out).
+local function exits_word(names)
+  local seen, t = {}, {}
+  for _, k in ipairs(names) do
+    local d = SHORT_DIR[k]
+    if d and not seen[d] then seen[d] = true ; t[#t + 1] = d end
+  end
+  table.sort(t)
+  return table.concat(t, ",")
+end
+
+-- IS THIS THE ROOM THE MAP HAS HERE? (2.6.0) The sea is static, so a room that has stated
+-- its exits in full states the same ones on every visit. When the room we have just walked
+-- into says something else, the map is not wrong - WE are, about where we stand - and
+-- writing this room over that one is how one missed step used to turn into a map nothing
+-- could be routed through. Returns nil when they agree or the map has nothing firm to
+-- compare (`told`: the room stated its exits itself this session, and no refusal has
+-- taken one away since), else the two exit lists, the map's and the room's.
+local function contradicts(keys)
+  local room = get_room(pos)
+  if not (room and room.told) then return nil end
+  local have = {}
+  for k in pairs(room.exits) do have[#have + 1] = k end
+  local a, b = exits_word(have), exits_word(keys)
+  if a ~= b then return a, b end
+  return nil
+end
+
 local function set_exits(keys, dests, replace)
   local room = get_room(pos) or add_room(pos)
   local prev = room.exits or {}
-  if replace ~= false then room.exits = {} end
+  if replace ~= false then room.exits = {} ; room.told = true end
   for _, exit in ipairs(keys) do
     -- What the server says about this exit, or what we already knew if it said nothing.
     -- Never downgrade: the header path carries no destinations and must not erase the bit.
@@ -680,10 +758,15 @@ cs_advance = function()
   if not enabled or not plan or plan.awaiting or paused or resting then return end
   if fighting or in_combat() then fighting = true return end
   if plan.idx > #plan.dirs then
-    local kind = plan.kind
+    local kind, plan_entry = plan.kind, plan.entry
     plan = nil
     if kind == "explore" then
       steps_done = steps_done + 1
+      local e = plan_entry
+      if e then
+        local k = e.z .. "|" .. e.x .. "|" .. e.y .. "|" .. e.dir
+        taken[k] = (taken[k] or 0) + 1
+      end
       -- Deliberately NOT cs_step() here. This runs on the PROMPT, and the prompt can arrive
       -- before Room.Map does -- Room.Map being what ends an arrival burst. Stepping straight
       -- on would put the next move on the wire while the burst for the room we are standing
@@ -722,9 +805,12 @@ cs_advance = function()
   -- goes out from here on the prompt, which can beat Room.Map -- so single-step plans were
   -- fine and long routes drifted, which is why it only happened sometimes.
   if not armed then return end
+  if now < hold_until then return end      -- the line is being let go quiet: the ticker resumes
   armed = false
   plan.awaiting = true
   plan.sent_at = now            -- anything older than this is not what is printing
+  plan.answered = nil           -- no prompt since THIS step went out (see cs_step_timeout)
+  plan.lag_said = nil
   -- The room we are leaving stops being interesting the moment we commit to leaving it, and
   -- clearing HERE rather than on arrival is what makes a Room.Info-less move safe: the new
   -- room's Room.Contents can land before anything confirms we arrived.
@@ -732,9 +818,34 @@ cs_advance = function()
   room_goal_idx = nil; room_goal_word = nil
   pending_mob = nil
   contents_seen = false
+  MOBS.here = {} ; MOBS.fought = false
   last_dir = plan.dirs[plan.idx]
   leave_room()                  -- what we saw belongs to the room behind us now
+  trail(string.format("> %s  from [%d %d %d]", plan.dirs[plan.idx], pos.x, pos.y, pos.z))
   scrye.send(plan.dirs[plan.idx])
+end
+
+-- The room that has just described itself is not the one the map has where we believe we
+-- are. Nothing is written; the position is treated as unknown and looked for on the saved
+-- map, exactly as after a teleport - `soft`: if it cannot be found, the bot relearns from
+-- where it stands instead of waiting for you (it was never thrown anywhere; it miscounted).
+-- Only for a step the bot took itself, or any arrival while it is exploring on Auto: with
+-- Auto off you are walking, and a room the bot cannot account for is yours to explain -
+-- it is written where the bot believes it stands, as it always was.
+-- Returns true when it has taken the arrival over.
+off_the_map = function(keys, ours)
+  if paused or lost or sea_entering or not (ours or auto) then return false end
+  local have, see = contradicts(keys)
+  if not have then return false end
+  note(string.format("this is not the room the map has at [%d %d %d] (map: %s - here: %s)",
+    pos.x, pos.y, pos.z, have ~= "" and have or "no exits", see ~= "" and see or "no exits"))
+  trail(string.format("  MISMATCH at [%d %d %d]: map %s, room %s", pos.x, pos.y, pos.z, have, see))
+  if plan and plan.entry then table.insert(frontier, 1, plan.entry) end
+  begin_lost("a step went astray somewhere")
+  lost.soft = true
+  hold()
+  cs_draw()
+  return true
 end
 
 -- ---------- arrival (Room.Info) ----------
@@ -842,15 +953,18 @@ local function on_room_info(json)
     return
   end
 
+  local ours = false
   if plan and plan.awaiting then
     -- the bot's own move arriving: always confirm it, even mid-pause
     mark_walked(pos, plan.dirs[plan.idx])
     local p2 = moved(pos, plan.dirs[plan.idx])
     if p2 then pos = p2 end
     add_room(pos)
+    trail(string.format("  = Room.Info (%s)  now [%d %d %d]", exits_word(keys), pos.x, pos.y, pos.z))
     plan.idx = plan.idx + 1
     plan.awaiting = false
     last_typed = nil          -- our step, not yours: do not let it explain a later move
+    ours = true
     anchor_layer(layer)
     if paused then
       set_exits(keys, dests)         -- it's the bot's own maze room: map it
@@ -880,15 +994,32 @@ local function on_room_info(json)
     -- re-sent the room because its exits changed. We have not moved. Re-read the exits and
     -- carry on fighting -- calling this a wimpy is what was pausing the bot mid-kill and
     -- leaving the monster it had just walked up to unattacked.
+    trail(string.format("  Room.Info mid-fight, nothing sent (%s)", exits_word(keys)))
     set_exits(keys, dests)
     cs_draw()
     return
+  else
+    -- A room nobody ordered, outside a fight. If you typed a direction a moment ago, that
+    -- is the move: follow it, so walking a step by hand between the bot's own does not
+    -- leave it believing it is still where it was (2.6.0).
+    local typed = typed_recently()
+    local p2 = typed and moved(pos, typed)
+    if p2 then
+      mark_walked(pos, SHORT_DIR[typed] or typed)
+      pos = p2
+      add_room(pos)
+      last_typed = nil
+      trail(string.format("  you walked %s  now [%d %d %d]", typed, pos.x, pos.y, pos.z))
+    else
+      trail(string.format("  Room.Info, nothing sent (%s)  at [%d %d %d]", exits_word(keys), pos.x, pos.y, pos.z))
+    end
   end
   anchor_layer(layer)
   cs_flags.item = false; cs_flags.gold = false; cs_flags.player = false
   room_goal_idx = nil; room_goal_word = nil
   pending_mob = nil
   contents_seen = false          -- a new room: nothing has spoken for it yet
+  if layer and off_the_map(keys, ours) then return end
   set_exits(keys, dests)
   -- NOT armed here. Room.Info is the FIRST thing in an arrival burst, not the last; arming
   -- on it let the bot send its next step while Room.Contents and Room.Map for the room it
@@ -956,7 +1087,10 @@ local function cs_blocked()
   local d = plan.dirs[plan.idx]
   plan.awaiting = false
   local room = get_room(pos)
-  if room and d then room.exits[d] = nil end
+  -- (the room's record is no longer what the room itself stated: not to be compared against)
+  if room and d then room.exits[d] = nil ; room.told = nil end
+  trail(string.format("  REFUSED %s  at [%d %d %d]", tostring(d), pos.x, pos.y, pos.z))
+  hold()
   -- The refused step consumed the arming, and no Room.Map follows a move that did not
   -- happen -- so nothing would re-arm us and the bot would sit here. We are still standing
   -- in a room whose burst ended long ago; say so.
@@ -969,10 +1103,34 @@ local function cs_blocked()
 end
 
 -- ---------- mobs / combat ----------
+-- WHAT WALKS IN WITH YOU IS NOT THE SEA'S (2.6.0). Room.Contents files a companion as a
+-- monster like any other - type, count, name, nothing about whose it is - so a Shaman's
+-- manifestation or a pet that follows you made every room look occupied: 'kill mutant',
+-- "There is no mutant here.", a second's wait, in every room of the sea, and a fight flag
+-- raised for nothing each time (Joakim, 13 Dec 2026: the bot "stops going forward
+-- sometimes" with a manifestation along). Two ways it is told apart:
+--   * by its name, for the kinds seen: "A clear manifestation of Sapientia Mundi, Noctua
+--     Maiorum" (the Shaman's - "growing", "clear", whatever the first word), and a pet,
+--     named, titled and with its stance in braces: "Erm, the Genetic Experiment
+--     {Offensive}", "Stabby, the Entropy Herald {Offensive}";
+--   * by what the MUD says, for the kinds not seen: a monster still listed in the room
+--     when our 'kill' is answered "There is no <keyword> here." - and nothing was fought
+--     there - does not answer to the keyword. Twice, in two rooms, and it is left alone
+--     for the session (once could be a mob that walked out as we swung).
+local function companion(name)
+  if name:lower():find("manifestation of ", 1, true) then return true end
+  -- (the sea's own wear braces too - "A enormous misfigured abomination {chaotic}" - so it is
+  --  the whole shape that says pet: "<its name>, the <what it is> {Stance}")
+  if name:find("^[^,]+, the .+ {%u%a*}%s*$") then return true end
+  if name:match("Tibbers the bright calico cat") or name:match("otter") then return true end
+  return false
+end
+
 local function cs_on_mob(name)
-  if not enabled or fighting or paused then return end
-  if excluded[name] then return end
-  if name:match("Tibbers the bright calico cat") or name:match("otter") then return end
+  if not enabled then return end
+  if excluded[name] or companion(name) or MOBS.spared[name] then return end
+  MOBS.here[name] = true
+  if fighting or paused then return end
   -- don't attack yet: wait for the prompt so we know if a player is here
   pending_mob = killname
 end
@@ -987,6 +1145,19 @@ local function cs_no_mob(name)
   if not (enabled and fighting) then return end
   if name ~= killname then return end      -- only OUR target counts as room-clear
   if in_combat() then return end           -- something is still hitting us
+  -- Nothing here answers to the keyword, nothing was fought here, and the room still lists
+  -- a monster: that one is not what we hunt (see `companion`).
+  if not MOBS.fought then
+    for n in pairs(MOBS.here) do
+      MOBS.doubt[n] = (MOBS.doubt[n] or 0) + 1
+      if MOBS.doubt[n] >= 2 and not MOBS.spared[n] then
+        MOBS.spared[n] = true
+        note(string.format("'%s' has been in two rooms with no %s to kill - it is not one: leaving it be for this"
+          .. " session ('cs exclude %s' makes that permanent)", n, killname, n))
+      end
+    end
+  end
+  MOBS.here = {}
   fighting = false
   idle_fight_prompts = 0
   if paused then cs_draw() return end      -- e.g. the cask room cleared for Loop: stay put
@@ -1008,6 +1179,7 @@ end
 
 local function cs_killblow()
   if not (enabled and fighting) then return end
+  MOBS.fought = true
   kills = kills + 1
   cs_draw()          -- the count is on the panel; show it now, not at the next redraw
   -- wait kill_delay so your own killing-blow triggers act first
@@ -1194,6 +1366,16 @@ local function read_patch(m)
   return { cells = cells, links = links, self = selfx, gaps = gaps }
 end
 
+-- The maze a picture draws, as one comparable word: its rooms and links by offset from us,
+-- whatever stands in the rooms left out.
+local function pic_word(pic)
+  local t = {}
+  for _, c in ipairs(pic.cells) do t[#t + 1] = "c" .. c[1] .. "," .. c[2] end
+  for _, l in ipairs(pic.links) do t[#t + 1] = "l" .. l[1] .. "," .. l[2] .. l[3] end
+  table.sort(t)
+  return table.concat(t, " ")
+end
+
 -- Both halves of the room in hand, and from the SAME room: every link the picture draws
 -- from us must be one of the exits. A picture of the next room with the exits of this one
 -- (a step in flight) disagrees with itself and is not matched at all.
@@ -1378,6 +1560,7 @@ local function fmt_pos(p) return string.format("[%d %d %d]", p.x, p.y, p.z) end
 local function relocate(c, how)
   if plan and plan.entry then table.insert(frontier, 1, plan.entry) end   -- not lost with the plan
   pos = { x = c.x, y = c.y, z = c.z }
+  taken = {}
   if last_layer and not layer_base then layer_base = pos.z + last_layer end
   local was = lost
   lost = nil
@@ -1388,6 +1571,7 @@ local function relocate(c, how)
   local walked = (was and was.moved > 0) and string.format(", after walking %d room(s)", was.moved) or ""
   note(string.format("%s: this room is at %s on the saved map (%.1f bits of evidence%s)",
     how, fmt_pos(pos), evidence(c), walked))
+  trail("  found on the map: now " .. fmt_pos(pos))
   if was and was.resume then
     paused = false
     note(auto and "carrying on exploring" or "unpaused - 'cs step' or 'cs auto on' to go on")
@@ -1481,12 +1665,33 @@ local function lost_final(cands)
   if obs.reported then return end
   if lost.resume and auto then
     if in_combat() then return end          -- not while something is hitting us: next prompt
+    if now < hold_until then return end     -- nor until the line has gone quiet: the ticker asks again
     if lost.steps < LOST_WALK then
       obs.reported = true
       if lost.steps == 0 then note(fits_text(cands) .. " - walking until it is sure") end
       if lost_walk() then return end
     end
     obs.reported = true
+    if lost.soft and relearns < 3 and obs.exits then
+      -- Nobody threw us anywhere: we miscounted a step, went looking, and did not find the
+      -- way back. The honest remedy is the stuck router's own - keep this room, forget the
+      -- rest, and map on from here - rather than standing still until somebody looks.
+      relearns = relearns + 1
+      note(string.format("walked %d room(s) and could not place them on the saved map - forgetting"
+        .. " the map and relearning from this room (%d/3)", lost.steps, relearns))
+      trail("  not found: relearning from here")
+      local here = get_room(pos) or add_room(pos)
+      here.exits = {}
+      for d in pairs(obs.exits) do here.exits[d] = true end
+      soft_relearn()
+      lost = nil
+      paused = false
+      blind_steps = 0
+      armed = true
+      hold()
+      cs_draw()
+      return
+    end
     note(string.format("walked %d room(s) and could not place them on the saved map - bot paused"
       .. " ('cs reset' here starts the map over, 'cs locate' tries again)", lost.steps))
   else
@@ -1547,6 +1752,7 @@ local function on_room_map(json)
   if not enabled then return end
   local ok, m = pcall(scrye.json.decode, json)
   if not ok or type(m) ~= "table" then return end
+  local before = last_pic
   obs.pic = read_patch(m)
   last_pic = obs.pic
   if lost then lost_check(false) end
@@ -1566,17 +1772,32 @@ local function on_room_map(json)
     return
   end
 
+  -- The same maze around us as in the last picture - only what stands in it has changed -
+  -- is a monster moving in sight of the room we are leaving, not the room we are walking
+  -- into: no arrival. Taking it for one confirmed the step before it had landed, and a step
+  -- then refused left us a room ahead of ourselves. A real arrival with an unchanged picture
+  -- (a uniform corridor) is confirmed by its header, a line later, as every arrival is.
+  if before and obs.pic and pic_word(before) == pic_word(obs.pic) then
+    trail("  Room.Map, same maze as before: not an arrival")
+    return
+  end
+
   mark_walked(pos, plan.dirs[plan.idx])
   local p2 = moved(pos, plan.dirs[plan.idx])
   if p2 then pos = p2 end
   add_room(pos)
+  trail(string.format("  = Room.Map  now [%d %d %d]", pos.x, pos.y, pos.z))
   plan.idx = plan.idx + 1
   plan.awaiting = false
   last_typed = nil
   local ex = exits_from_map(m)
   -- MERGE, never replace: see set_exits. The header is a line behind this and states the
   -- room's exits in full, so the picture is only ever a head start on it.
-  if ex then set_exits(ex, nil, false) end
+  -- ...and not at all for a room that has already stated its own exits: the picture can
+  -- add nothing to those, and if it seems to, we are not in that room (the header, next,
+  -- says so - and must find the map's record of it untouched).
+  local known = get_room(pos)
+  if ex and not (known and known.told) then set_exits(ex, nil, false) end
   -- The burst is over: the room is as described as it is going to get, and only now may the
   -- next step go out. Everything after this belongs to the room we walk into next.
   armed = true
@@ -1629,11 +1850,25 @@ local function on_sea_header(exitstr)
     local p2 = moved(pos, plan.dirs[plan.idx])
     if p2 then pos = p2 end
     add_room(pos)
+    trail(string.format("  = header (%s)  now [%d %d %d]", exits_word(keys), pos.x, pos.y, pos.z))
     plan.idx = plan.idx + 1
     plan.awaiting = false
     last_typed = nil
     confirmed = true
+  elseif not fighting then
+    -- The header of a room nobody ordered, a moment after you typed a direction, and no
+    -- Room.Info came for it (the next room looked the same): that is your step landing.
+    local typed = typed_recently()
+    local p2 = typed and moved(pos, typed)
+    if p2 then
+      mark_walked(pos, SHORT_DIR[typed] or typed)
+      pos = p2
+      add_room(pos)
+      last_typed = nil
+      trail(string.format("  you walked %s (header)  now [%d %d %d]", typed, pos.x, pos.y, pos.z))
+    end
   end
+  if not fighting and #keys > 0 and off_the_map(keys, confirmed) then return end
   -- Applied whether or not it confirmed anything, and this is the point of the header.
   --
   -- Room.Map arrives a moment BEFORE this line and confirms the step too, so gating the
@@ -1676,6 +1911,7 @@ local function on_room_contents(json)
   -- the marker triggers must stand down for it just as firmly as for a room full of mobs.
   contents_seen = true
   if type(info.items) ~= "table" then return end
+  if info.full then MOBS.here = {} end      -- a full listing is the room as it now stands
   for _, it in ipairs(info.items) do
     if type(it) == "table" then
       local name = tostring(it.name or "")
@@ -1695,6 +1931,9 @@ end
 
 -- ---------- prompt: goals + keep the plan moving ----------
 local function cs_on_prompt()
+  -- A prompt while a step is out: the MUD has answered something since it left. (The prompt
+  -- that ends the step's own arrival comes after the header has confirmed it, so not here.)
+  if plan and plan.awaiting then plan.answered = true end
   if enabled and lost then lost_check(true) end
   if not enabled or paused or resting then return end
   -- whole room is printed now: if a goal item was here, act on the
@@ -1710,6 +1949,12 @@ local function cs_on_prompt()
       note("player in the room - leaving the mob alone, moving on")
     else
       fighting = true
+      do
+        local names = {}
+        for n in pairs(MOBS.here) do names[#names + 1] = n end
+        table.sort(names)
+        trail("  kill " .. mob .. "  (listed: " .. (#names > 0 and table.concat(names, "; ") or "?") .. ")")
+      end
       scrye.send("kill " .. mob)
       cs_draw()
       return
@@ -1717,6 +1962,7 @@ local function cs_on_prompt()
   end
   if fighting or in_combat() then
     if in_combat() then
+      MOBS.fought = true
       fighting = true
       idle_fight_prompts = 0
     elseif fighting then
@@ -1830,7 +2076,7 @@ cs_step = function(asked)
   if not enabled then note("not enabled - 'cs enable' first") return end
   if paused then note("paused - unpause first") return end
   if resting then note("resting (Seid low) - back in " .. math.max(0, rest_until - now) .. "s") return end
-  if asked then armed = true end
+  if asked then armed = true ; hold_until = 0 end   -- your say-so outranks the bot's own waiting
   if rest_below > 0 then
     local seid = get_seid()
     if seid and seid < rest_below then
@@ -1965,6 +2211,7 @@ cs_step = function(asked)
         "map went bad at [%d %d %d]: %d queued exits, none reachable (%s). Forgetting the map"
         .. " and relearning from this room (%d/3).",
         pos.x, pos.y, pos.z, #frontier, table.concat(parts, " "), relearns))
+      trail("  map went bad: relearning from here")
       soft_relearn()
       blind_steps = 0
       cs_draw()
@@ -2000,6 +2247,22 @@ cs_step = function(asked)
     cs_draw()
     return
   end
+  do
+    local k = entry.z .. "|" .. entry.x .. "|" .. entry.y .. "|" .. entry.dir
+    if auto and (taken[k] or 0) >= 2 then
+      -- see `taken`: not where the map says. Look for ourselves instead of pacing.
+      table.insert(frontier, 1, entry)
+      taken = {}
+      note(string.format("took '%s' out of [%d %d %d] twice and it still reads as never walked - the steps are"
+        .. " not landing where the map says", entry.dir, entry.x, entry.y, entry.z))
+      trail(string.format("  PACING: %s from [%d %d %d] taken twice, still unwalked", entry.dir, entry.x, entry.y, entry.z))
+      begin_lost("a step went astray somewhere")
+      lost.soft = true
+      hold()
+      cs_draw()
+      return
+    end
+  end
   blind_steps = 0   -- found a reachable exit: real progress, reset the re-orient counter
   if #stash > 0 then
     note(string.format("(%d unreachable exits kept for later)", #stash))
@@ -2031,6 +2294,7 @@ end
 -- told us, so the relearn starts with a frontier it can reach, and it does NOT touch the
 -- relearn counter -- reset() clears it, because a hand reset or a new sea is a fresh start.
 soft_relearn = function()
+  taken = {}
   local cur = get_room(pos)
   local keep = {}
   if cur then for d, st in pairs(cur.exits) do keep[d] = st end end
@@ -2056,6 +2320,7 @@ end
 
 local function reset()
   rooms = {}; frontier = {}
+  taken = {}
   lost = nil                   -- a fresh map: nothing to look for on the old one
   wimpy_dir = nil              -- ...and a retreat nobody acted on
   contents_seen = false        -- ...and what we thought had described the room
@@ -2072,6 +2337,7 @@ local function reset()
 end
 
 -- ---------- watchdog (every 5 s) ----------
+local LOST_IDLE = 15           -- seconds lost with nothing to judge before the bot stirs itself
 local stuck_since = nil
 local idle_ticks = 0
 local cs_last_sea_min = nil
@@ -2097,6 +2363,30 @@ local function cs_watchdog()
     end
     -- The prompt can beat Room.Map, and then nothing judges the finished room: do it here.
     if obs_ready(obs) and not obs.reported then lost_check(true) end
+    -- Lost, on Auto, and nothing to judge: the room's two halves never both came, or came
+    -- from different rooms (a refused step puts back what we saw of the room before - which,
+    -- when the count had slipped, is not this one), and nothing more will arrive by itself.
+    -- Fifteen seconds of that and the bot asks the room for its exits - 'look' prints the
+    -- header - and, with exits in hand and still no picture that agrees with them, walks
+    -- on without one: the next room brings both. (2.6.0; before, it stood there for good.)
+    if lost and lost.resume and auto and not obs_ready(obs) and not in_combat() and now >= hold_until then
+      lost.idle = lost.idle or now
+      if now - lost.idle >= LOST_IDLE then
+        lost.idle = nil
+        if obs.exits and next(obs.exits) then
+          obs.pic = nil
+          if lost.steps < LOST_WALK and lost_walk() then
+            trail("  lost, nothing to judge: walking on")
+          end
+        else
+          obs = {}
+          trail("  lost, nothing to judge: look")
+          scrye.send("look")
+        end
+      end
+    elseif lost then
+      lost.idle = nil
+    end
   end
   -- tick the sea-age timer even while idle/paused: redraw once per minute change
   if sea_time then
@@ -2147,13 +2437,34 @@ end
 -- On its own second, not the 5 s watchdog's: three seconds of silence is the whole of the
 -- pause a player sees, and waiting three watchdog ticks made it fifteen.
 local STEP_TIMEOUT = 3
+-- ...unless the MUD has not answered ANYTHING since the step went out. Every command is
+-- answered, and every answer ends in a prompt: a room, a refusal, "What?". No prompt at all
+-- is not a step that failed, it is a link or a server that has stalled, and the answer is
+-- still coming - with our step in it. Giving up on it then is the one sure way to be wrong:
+-- the room arrives a moment later, confirms nothing (or, worse, the NEXT step, sent
+-- meanwhile), and the position is off from there on. So silence is waited out, this long.
+local STEP_LAG_MAX = 30
 local awaiting_secs = 0
 
 local function cs_step_timeout()
   if not enabled or paused or resting then awaiting_secs = 0 return end
   if not (plan and plan.awaiting) then awaiting_secs = 0 return end
-  awaiting_secs = awaiting_secs + 1
+  -- THIS step's age, not "seconds in which some step was in flight". The count used to run
+  -- on across steps: a bot walking a long route is waiting on one step or another at nearly
+  -- every tick, so three ticks into any unbroken walk the step that had left a moment ago
+  -- was declared lost, its arrival then confirmed nothing, and the position was a room off
+  -- from there on (2.6.0; found on a simulated sea, where it was most of the desyncs).
+  awaiting_secs = now - (plan.sent_at or now)
   if awaiting_secs < STEP_TIMEOUT then return end
+  if not plan.answered and awaiting_secs < STEP_LAG_MAX then
+    if not plan.lag_said then
+      plan.lag_said = true
+      trail("  no answer at all yet: waiting (lag)")
+      note(string.format("nothing back from the MUD since '%s' went out - lag; waiting for its answer",
+        tostring(plan.dirs[plan.idx] or "?")))
+    end
+    return
+  end
   awaiting_secs = 0
   local d = plan.dirs[plan.idx]
   -- The exit is NOT dropped any more. A wall announces itself -- "You cannot go north."
@@ -2166,6 +2477,8 @@ local function cs_step_timeout()
   -- blind-step from". It had walked into a perfectly ordinary corridor and dismantled it.
   note(string.format("no room from '%s' in %ds - the step is unconfirmed, replanning (the exit is kept)",
     tostring(d or "?"), STEP_TIMEOUT))
+  trail(string.format("  UNCONFIRMED %s after %ds", tostring(d or "?"), now - (plan.sent_at or now)))
+  hold()
   plan.awaiting = false
   armed = true       -- as with a refusal: we never left, so nothing else would re-arm us
   if plan.entry then table.insert(frontier, 1, plan.entry) end
@@ -2575,6 +2888,7 @@ function cs_interface(args)
     note("  cs reset              wipe map        (map lives in the HUD panel)")
     note("  cs set/find <x> <y> <z>")
     note("  cs locate             find this room on the saved map (also automatic after a teleport)")
+    note("  cs trail              the last moves and what answered them - paste it if the bot got lost")
     note("  cs kill <name>        cs exclude <mob long name>")
     note("  cs goal <word>        stop + open it when seen (default: cask)")
     note("  cs delay <secs>       pause after killing blows (default 2.5s)")
@@ -2612,6 +2926,12 @@ function cs_interface(args)
     -- Nothing can re-describe the room you are STANDING in any more: Room.Info is sent on
     -- a room change, and 'look' produces none. The map seeds itself on your first step.
     note("enabled - walk one step to seed the map, then 'cs step' or 'cs auto on'")
+  elseif args == "trail" then
+    if #trail_log == 0 then note("no moves on the trail yet")
+    else
+      note(string.format("the last %d events (second on the bot's clock, then what happened):", #trail_log))
+      for _, l in ipairs(trail_log) do note("  " .. l) end
+    end
   elseif args == "locate" then
     if not obs_ready(obs) then
       note("nothing to match yet - this room's map picture and exits have not both arrived (walk a step)")
@@ -2772,6 +3092,7 @@ scrye.addTrigger{ pattern = [[^Your legs run away with you (\w+)]], regex = true
 scrye.addTrigger{ pattern = [[^Suddenly you find yourself elsewhere]], regex = true,
   run = function()
     if not enabled then return end
+    trail("  TELEPORT line")
     teleported = true
     obs, obs_prev = {}, nil                    -- what we saw was of the room we left
     if lost then lost.base, lost.dir = nil, nil end   -- thrown again: start the search over
@@ -2839,7 +3160,21 @@ scrye.addAlias{ pattern = [[^cs(?:\s+(.*))?$]], regex = true,
   run = function(w1) cs_interface(w1) end }
 
 -- ---------- timers ----------
-scrye.every(1, function() now = now + 1; cs_step_timeout(); cs_loop_tick() end)   -- the clock (no os.time in Scrye)
+-- When a hold ends, nothing else would start the walk again: no prompt is owed to us.
+local function hold_tick()
+  if hold_until == 0 or now < hold_until then return end
+  hold_until = 0
+  if not enabled then return end
+  if lost then
+    if obs_ready(obs) and not obs.reported then lost_check(true) end
+    return
+  end
+  if paused or resting or fighting or in_combat() then return end
+  if plan then cs_advance()
+  elseif auto then cs_step() end
+end
+
+scrye.every(1, function() now = now + 1; cs_step_timeout(); cs_loop_tick(); hold_tick() end)   -- the clock (no os.time in Scrye)
 scrye.every(5, cs_watchdog)
 
 -- MUSHclient called OnPluginSaveState on world save/close; Scrye has no such hook, so
