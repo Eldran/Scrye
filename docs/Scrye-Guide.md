@@ -56,6 +56,14 @@ the next text arrives. Only something that looks like a prompt — ending in `>`
 after the prompt does not add an empty line. On a MUD that does mark its prompts with GA/EOR
 this steps aside.
 
+**Text that runs into the prompt.** On the same MUDs, something that happens right behind a
+command's output arrives before that third of a second is up and without a line break of its own:
+`> Erm arrives, following Akida.` — one line, and no prompt for anything waiting on one. Text
+that arrives behind a waiting bare `> ` now ends the prompt as its own line first, which is
+exactly what you see when the quiet spell wins the race: `> ` as a prompt, then the text on its
+own line, where triggers anchored at the start of a line find it. Only the bare `> ` is treated
+this way (not `HP: 100 >`, not `>text`), and not on a MUD that marks its prompts with GA/EOR.
+
 ## The main window
 
 - **Output pane** — the MUD's text, with ANSI colors, MXP links, and clickable command links. It has its own scrollback; scroll up to read history, and it snaps back to the bottom on new output.
@@ -1415,6 +1423,13 @@ of …`) and pets (`Erm, the Genetic Experiment {Offensive}`) are now passed ove
 follower of a kind the plugin does not know is told apart by the MUD's own answer: listed in two
 rooms while there was "no mutant here", and it is left alone for the rest of the session — the
 bot says so. `cs exclude <full name>` is still the permanent way.
+
+**A prompt the next line ran into (2.6.1).** 3Scapes sends its prompt as `> ` with no newline, so
+a line that arrives right behind it joins it — `> Erm arrives, following Akida.`, a pet a step
+behind — and the client never sees a prompt. The bot acts on the prompt, so it used to stand in
+that room until something else made the MUD print one (a `look` by hand); with a companion that
+was the second room after every kill. Such a line is now read as the prompt it begins with, and
+if no prompt comes at all after a route's last room the watchdog walks on after twenty seconds.
 
 **New Sea is a button, not a command.** The panel's **New Sea** button loots the cask, retreats,
 sets the sea number and dives again — and it only works while paused, and refuses if the sea is
