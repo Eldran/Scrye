@@ -195,15 +195,42 @@ local function note(s) scrye.print("[farm] " .. s) end
 
 -- ---------- persistence ----------
 local dirty = false
+-- The two big ones are written only when THEY changed (1.16.0). save() used to encode the
+-- whole graph (560 KB for 4,600 rooms) and the whole kill log (220 KB) every time anything
+-- at all was dirty - and walking into a room made it dirty, because the room's visit
+-- stamp had moved. That stamp is this session's clock; load() has always thrown the saved
+-- one away. So thirty seconds of walking cost a megabyte file rewritten to store a number
+-- nobody reads (measured on Joakim's data, 13 Dec 2026). The stamp is no longer saved, the
+-- graph goes out when a room or a link in it changed (graph_dirty), and the log when a
+-- kill was written to it (KLGEN moved on from kl_saved).
+local graph_dirty = false
+local kl_saved = 0
+-- ONE MAP (1.16.0). The Farmer used to keep its own saved copy of every room - 4,644 of the
+-- map plugin's 4,645 on Joakim's MUD, a second megabyte on disk, and behind the map by every
+-- link the mapper had walked since (424 rooms). It only ever needs the area it is working
+-- in, and it has asked the map plugin for exactly that at every start since 1.3.0. So when
+-- the map plugin is there - the moment it is first heard this session - the saved copy is
+-- dropped and never written again: G becomes this session's working copy, filled by the
+-- mapper (an area the first time you stand in it, and again at every start) and by the
+-- rooms as you walk them. With no map plugin loaded nothing changes: the Farmer learns by
+-- walking and keeps its own graph, as before.
+local MAP = { heard = false,   -- the map plugin has spoken this session
+              seeded = false,  -- G was read from the saved copy at load
+              asked = {},      -- areas already asked for this session
+              quiet = false }  -- the answer now arriving was not asked for by a command
+local HANDED_OVER = '{"rooms":[],"by":"3s-map-gmcp"}'   -- what the saved copy is replaced with
 local function save()
   if not dirty then return end
   dirty = false
-  local rooms = {}
-  for num, r in pairs(G) do
-    rooms[#rooms + 1] = { num = num, area = r.area, name = r.name, exits = r.exits, last = r.last,
-                          shift = r.shift }
+  if graph_dirty and MAP.heard then graph_dirty = false end   -- the map plugin keeps the map
+  if graph_dirty then
+    graph_dirty = false
+    local rooms = {}
+    for num, r in pairs(G) do
+      rooms[#rooms + 1] = { num = num, area = r.area, name = r.name, exits = r.exits, shift = r.shift }
+    end
+    WORLD.set("graph", scrye.json.encode({ rooms = rooms }))
   end
-  WORLD.set("graph", scrye.json.encode({ rooms = rooms }))
   WORLD.set("excludes", scrye.json.encode(X))
   WORLD.set("party", scrye.json.encode(PT))
   WORLD.set("never", scrye.json.encode(NV))
@@ -224,7 +251,8 @@ local function save()
   WORLD.set("prefer", scrye.json.encode(PF))
   WORLD.set("always", scrye.json.encode(AL))
   scrye.store.set("rota", scrye.json.encode(RT))
-  do
+  if KLGEN ~= kl_saved then
+    kl_saved = KLGEN
     local log = {}
     for place, t in pairs(KL) do
       for name, e in pairs(t) do
@@ -259,6 +287,7 @@ local function load()
         -- walking stamped rooms near zero, and "smallest stamp first" then orbited only
         -- the rooms touched this session, forever. A loaded room has not been visited
         -- THIS run, and zero says exactly that.
+        MAP.seeded = true
         G[num] = { area = tostring(r.area or ""), name = tostring(r.name or ""),
                    exits = type(r.exits) == "table" and r.exits or {},
                    last = 0,
@@ -995,6 +1024,36 @@ end
 -- ---------- the feed ----------
 -- A place the farmer will lock to: named, and not 'Unknown' - which labels every stretch
 -- of connective realm on the MUD rather than one place.
+-- The map plugin has just spoken (a room of its own, or an area handed over). The first
+-- time, the Farmer's saved copy of the map goes: out of the store, and - unless a patrol is
+-- running on it right now - out of memory, so that what G holds from here on is what the
+-- mapper says and what we walk. See MAP.
+local function mapper_heard()
+  if MAP.heard then return end
+  MAP.heard = true
+  graph_dirty = false
+  if MAP.seeded and not S.on then
+    local n = 0 ; for _ in pairs(G) do n = n + 1 end
+    G = {}
+    note(string.format("the map plugin is here: the Farmer reads its rooms from it now, and its own saved copy"
+      .. " (%d rooms) is dropped", n))
+  end
+  if (WORLD.get("graph") or "") ~= HANDED_OVER then WORLD.set("graph", HANDED_OVER) end
+end
+
+-- An area the map plugin has not been asked about this session: ask, once, a moment later
+-- (not from inside the room's own arrival - the answer rewrites G), and say nothing about
+-- the answer. A start or 'farm area' asks again, aloud.
+local function ask_mapper(area)
+  if not MAP.heard or MAP.asked[area] then return end
+  MAP.asked[area] = true
+  scrye.after(0.2, function()
+    MAP.quiet = true
+    scrye.emit("map.query.area", scrye.json.encode({ area = area }))
+    MAP.quiet = false
+  end)
+end
+
 local function named_area(a)
   return a ~= nil and a ~= "" and a:lower() ~= "unknown"
 end
@@ -1052,8 +1111,24 @@ local function on_room_info(json)
       if v == 0 and (tonumber(old[d]) or 0) ~= 0 then exits[d] = old[d] end
     end
   end
+  -- Did the room tell the graph anything it did not have? (Only then is there something
+  -- to write: the visit stamp below is this session's own and is never saved.)
+  do
+    local was = G[num]
+    local same = was ~= nil and was.area == area and was.name == tostring(r.name or "")
+                 and (was.shift ~= nil) == (shift ~= nil)
+    if same and shift and was.shift ~= shift then
+      for d, v in pairs(shift) do if was.shift[d] ~= v then same = false end end
+      for d, v in pairs(was.shift) do if shift[d] ~= v then same = false end end
+    end
+    if same then
+      for d, v in pairs(exits) do if was.exits[d] ~= v then same = false ; break end end
+      if same then for d in pairs(was.exits) do if exits[d] == nil then same = false ; break end end end
+    end
+    if not same then graph_dirty = true ; dirty = true end
+  end
   G[num] = { area = area, name = tostring(r.name or ""), exits = exits, last = now, shift = shift }
-  dirty = true
+  if named_area(area) then ask_mapper(area) end
 
   if S.on and moved and not explained and S.adrift > 0 then
     -- one of a refused burst's later steps, landing from wherever we actually were
@@ -1697,7 +1772,11 @@ local function status()
   end
   if xp_line() then note("  XP: " .. xp_line()) end
   local rooms = 0 ; for _ in pairs(G) do rooms = rooms + 1 end
-  note(string.format("  graph: %d room(s) stood in, across all areas", rooms))
+  if MAP.heard then
+    note(string.format("  graph: %d room(s) in hand this session - the map plugin keeps the map, and hands an area over when you stand in it", rooms))
+  else
+    note(string.format("  graph: %d room(s) stood in, across all areas", rooms))
+  end
   local ex = excludes_here()
   if ex then note("  excluded here: " .. table.concat(ex, ", ")) end
   local hp = get_hp()
@@ -2085,8 +2164,10 @@ farm_cmd = function(args)
         note(string.format("  visited %d of %d this run", visited, total))
       end
     elseif verb == "wipe" and rest:lower() == "yes" then
-      G = {} ; here = nil ; dirty = true ; save()
-      note("graph wiped - walk the area again to re-learn it")
+      G = {} ; here = nil ; graph_dirty = true ; dirty = true ; save()
+      MAP.asked = {}
+      note(MAP.heard and "graph wiped - the map plugin hands an area over again when you next stand in it or start"
+                      or "graph wiped - walk the area again to re-learn it")
       draw()
     elseif verb == "help" then
       note("farm area       read this area in without starting - set excludes, then start")
@@ -2394,7 +2475,7 @@ scrye.addTrigger{ pattern = [[^You cannot go ]], regex = true, run = function()
   end
   local bad = S.step
   S.step = nil
-  if here and G[here] then G[here].exits[bad.dir] = nil ; dirty = true end
+  if here and G[here] then G[here].exits[bad.dir] = nil ; graph_dirty = true ; dirty = true end
   if S.on then
     if S.queue and #S.queue > 0 then
       -- the burst's later steps were already sent: they land (or are refused) from HERE,
@@ -3020,6 +3101,9 @@ build_panel("off") ; panel_mood = "off"
 scrye.on("map.area.rooms", function(data)
   local ok, t = pcall(scrye.json.decode, data)
   if not ok or type(t) ~= "table" or type(t.rooms) ~= "table" then return end
+  mapper_heard()
+  local quiet = MAP.quiet
+  MAP.asked[tostring(t.area or "")] = true
   local asked = tostring(t.area or "")
   local added, fixed, linked, marked = 0, 0, 0, 0
   local elsewhere = {}         -- offered rooms whose area is a different NAME: they matched
@@ -3065,7 +3149,8 @@ scrye.on("map.area.rooms", function(data)
       if a ~= asked then elsewhere[a] = (elsewhere[a] or 0) + 1 end
     end
   end
-  if added > 0 or fixed > 0 or linked > 0 or marked > 0 then dirty = true ; save() end
+  if added > 0 or fixed > 0 or linked > 0 or marked > 0 then graph_dirty = true ; dirty = true ; save() end
+  if quiet then draw() return end
   note(string.format("the mapper offered %d room(s) for this area - %d adopted, %d corrected, %d already right",
                      #t.rooms, added, fixed, #t.rooms - added - fixed))
   if linked > 0 then
@@ -3107,7 +3192,7 @@ end)
 -- time map.walk.arrived follows it `here` already names the room we landed in whichever
 -- order the client fans the burst out - the one-beat timer this used to need is gone.
 -- Idempotent with our own Room.Info hook: the second copy of an arrival is not a move.
-scrye.on("map.room", function(data) on_room_info(data) end)
+scrye.on("map.room", function(data) mapper_heard() ; on_room_info(data) end)
 
 -- The compendium's 'avoid' list (1.14.0): its answer to the question asked at start, and
 -- its own broadcast whenever a monster gains or loses the tag. Each message is the WHOLE
@@ -3148,4 +3233,5 @@ scrye.onGmcp("Char.Combat", on_combat)
 scrye.onPrompt(on_prompt)
 
 load()
+kl_saved = KLGEN          -- what load() read is what the store holds
 draw()

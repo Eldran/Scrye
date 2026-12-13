@@ -1145,7 +1145,8 @@ for _, r in ipairs(g30.rooms or {}) do
   if tonumber(r.num) == 1 and r.area == "Farmland" and r.name == "Barn"
      and type(r.exits) == "table" and tonumber(r.exits.e) == 2 then persisted = true end
 end
-check(persisted, "...and the whole correction - area, name, exits - is saved: the stored graph is healed for good")
+check(not persisted and shared["graph"] == '{"rooms":[],"by":"3s-map-gmcp"}',
+      "...and the Farmer's own saved copy is handed over: the map plugin keeps the map now (1.16.0)")
 
 -- 30b. An answer that lost its per-room areas in transit still files rooms under the
 --      area the farmer ASKED about - it is the only area the mapper was asked for, and
@@ -1193,7 +1194,8 @@ local merged = false
 for _, r in ipairs(g31.rooms or {}) do
   if tonumber(r.num) == 2 and type(r.exits) == "table" and tonumber(r.exits.w) == 1 then merged = true end
 end
-check(merged, "...and the filled-in edge is saved with the graph")
+check(not merged and shared["graph"] == '{"rooms":[],"by":"3s-map-gmcp"}',
+      "...and nothing of it is written to a copy of the Farmer's own (1.16.0)")
 clear()
 emit("map.area.rooms",
   '{ "area": "Farmland", "rooms": [ '
@@ -3751,6 +3753,245 @@ sent = {}
 contents(CUR) ; prompt()
 check(no_kill(), "avoid: a message about another tag leaves the avoid list as it was (" .. table.concat(sent, "; ") .. ")")
 farm("stop")
+
+-- ============================================================
+-- 1.16.0: THE BIG WRITES GO OUT WHEN THEY CHANGED. save() used to encode the whole graph
+-- and the whole kill log whenever anything was dirty - and walking into a room made it
+-- dirty, for a visit stamp that load() throws away. On Joakim's data (4,644 rooms): a
+-- megabyte file rewritten every thirty seconds of walking, to store nothing.
+-- ============================================================
+do
+  local writes
+  local function watch()
+    writes = {}
+    local s1, s2 = scrye.shared.set, scrye.store.set
+    scrye.shared.set = function(k, v) writes[k] = (writes[k] or 0) + 1 ; return s1(k, v) end
+    scrye.store.set = function(k, v) writes[k] = (writes[k] or 0) + 1 ; return s2(k, v) end
+  end
+  local function n(k) return writes[k] or 0 end
+  local function half_minute() for _ = 1, 30 do tick() end end
+
+  fresh_client() ; watch() ; load_plugin()
+  room(F1) ; room(F2) ; room(F3)
+  half_minute()
+  check(n("graph") == 1, "three rooms the graph did not have: written once, at the half-minute (" .. n("graph") .. ")")
+  check(not shared["graph"]:find('"last"', 1, true), "the visit stamp is not saved: it is this session's clock, and load() never read it")
+  local g = decode(shared["graph"])
+  check(#g.rooms == 3 and shared["graph"]:find('"Fence"', 1, true) ~= nil, "(the rooms themselves are: " .. #g.rooms .. ")")
+  local log0 = n("killlog")
+
+  -- two minutes of walking rooms it has: nothing new, nothing written
+  for _ = 1, 4 do
+    room(F2) ; room(F1) ; room(F2) ; room(F3)
+    half_minute()
+  end
+  check(n("graph") == 1, "two minutes of walking rooms the graph has: it is not written again (" .. n("graph") .. ")")
+  check(n("killlog") == log0, "...nor is the kill log, with nothing killed (" .. n("killlog") - log0 .. ")")
+  -- a setting changed saves the settings - and still neither of the big ones
+  local pace0 = n("pace")
+  farm("pace 3")
+  check(n("pace") == pace0 + 1 and n("graph") == 1 and n("killlog") == log0, "a setting saved does not carry the graph or the log along ("
+        .. n("graph") .. ", " .. n("killlog") - log0 .. ")")
+  farm("pace 0")
+
+  -- a room that says something new is written
+  room('{ "num": 2, "name": "Yard",    "area": "Farmland", "exits": { "w": 1, "e": 3, "s": 5 } }')
+  half_minute()
+  check(n("graph") == 2 and shared["graph"]:find('"s":5', 1, true) ~= nil, "a room with a new exit: written at the next half-minute (" .. n("graph") .. ")")
+  room('{ "num": 2, "name": "The yard", "area": "Farmland", "exits": { "w": 1, "e": 3, "s": 5 } }')
+  half_minute()
+  check(n("graph") == 3 and shared["graph"]:find("The yard", 1, true) ~= nil, "...a new name too")
+  room('{ "num": 2, "name": "The yard", "area": "Farmland", "exits": { "w": 1, "e": 3 } }')
+  half_minute()
+  check(n("graph") == 4 and not shared["graph"]:find('"s":5', 1, true), "...and an exit the room no longer lists")
+  room('{ "num": 2, "name": "The yard", "area": "Farm", "exits": { "w": 1, "e": 3 } }')
+  half_minute()
+  check(n("graph") == 5, "...and a changed area")
+  -- the mapper's shifting mark, on and off, is the graph's business
+  emit("map.room", '{ "num": 3, "name": "Fence", "area": "Farmland", "exits": { "w": 2, "e": 4, "n": 9 }, "shift": { "n": true } }', "3s-map-gmcp")
+  half_minute()
+  -- (1.16.0) ...which is also the map plugin speaking for the first time: from here the
+  -- map is its to keep, and the Farmer's saved copy is replaced by a note saying so
+  local HANDED = '{"rooms":[],"by":"3s-map-gmcp"}'
+  check(n("graph") == 6 and shared["graph"] == HANDED, "the map plugin heard: the saved copy is handed over, in one write (" .. n("graph") .. ")")
+  emit("map.room", '{ "num": 3, "name": "Fence", "area": "Farm", "exits": { "w": 2, "e": 4, "n": 9, "u": 12 } }', "3s-map-gmcp")
+  half_minute()
+  check(n("graph") == 6 and shared["graph"] == HANDED, "...and a room that changes after that is the mapper's to write, not ours")
+  clear()
+  emit("map.area.rooms", encode({ area = "Farm", rooms = { { num = 6, name = "Shed", area = "Farm", exits = { n = 2 } } } }), "3s-map-gmcp")
+  half_minute()
+  check(n("graph") == 6 and said("1 adopted"), "a room adopted from the mapper is in hand, and not written either")
+
+  -- a kill is written to the log, and only then
+  xp(1000, 0, 0)
+  room(F1)
+  combat('{ "target": "you", "rounds": 1, "attacker": "A small cur", "attacker_hp": 90 }')
+  fire_trigger("dealt the killing blow", "You", "the small cur")
+  fire_timers()
+  half_minute()
+  check(n("killlog") == log0 + 1 and (store["killlog"] or ""):find("mall cur", 1, true) ~= nil, "a kill is written to the log at the next half-minute (" .. n("killlog") - log0 .. ")")
+  room(F2) ; half_minute() ; room(F1) ; half_minute()
+  check(n("killlog") == log0 + 1, "...and not again until the next one")
+
+  -- what was saved is what a new session loads
+  fresh_client(true) ; watch() ; load_plugin()
+  emit("map.room", F1, "3s-map-gmcp")
+  half_minute()
+  check(n("graph") == 0 and n("killlog") == 0, "a fresh session with the map plugin there writes neither: the copy is already handed over (" .. n("graph") .. ", " .. n("killlog") .. ")")
+  farm("pace 3")
+  check(n("graph") == 0 and n("killlog") == 0, "...nor when a setting is saved: what it loaded is what the store holds")
+  farm("pace 0")
+
+  -- an exit a refusal took away, and a wiped graph, are written
+  fresh_client() ; watch() ; load_plugin()
+  explore()
+  half_minute()                          -- (the explored rooms are written: nothing is owed)
+  farm("start") ; fire_timers()
+  room(F2) ; fire_timers()               -- the step west toward the Barn goes out...
+  local before = n("graph")
+  clear()
+  fire_trigger("You cannot go")          -- ...and is refused: the edge is dropped
+  check(said("edge dropped"), "(a refused step)")
+  farm("stop")
+  half_minute()
+  check(n("graph") == before + 1, "an exit dropped after a refusal is written (" .. n("graph") - before .. ")")
+  do
+    local yard
+    for _, r in ipairs(decode(shared["graph"]).rooms) do if r.num == 2 then yard = r end end
+    check(yard and yard.exits.w == nil and yard.exits.e == 3, "...the room saved without it")
+  end
+  before = n("graph")
+  farm("wipe yes")
+  check(n("graph") == before + 1 and #decode(shared["graph"]).rooms == 0, "'farm wipe yes' writes the empty graph at once")
+end
+
+-- ============================================================
+-- 1.16.0: ONE MAP. With the map plugin there, the Farmer keeps no saved map of its own: G
+-- is the session's working copy, filled by the mapper and by walking. Without it, nothing
+-- changes.
+-- ============================================================
+do
+  local HANDED = '{"rooms":[],"by":"3s-map-gmcp"}'
+  local function asked_for()
+    local out = {}
+    for _, e in ipairs(emitted) do
+      if e.ev == "map.query.area" then out[#out + 1] = (decode(e.data) or {}).area end
+    end
+    return table.concat(out, ", ")
+  end
+  local function in_hand()
+    clear() ; farm("status")
+    for _, l in ipairs(printed) do
+      local n = l:match("graph: (%d+) room")
+      if n then return tonumber(n), l end
+    end
+    return -1, ""
+  end
+
+  -- a session with no map plugin learns by walking and saves what it learned, as ever
+  fresh_client() ; load_plugin()
+  room(F1) ; room(F2) ; room(F3)
+  for _ = 1, 30 do tick() end
+  check(#decode(shared["graph"]).rooms == 3, "(no map plugin: three rooms walked, three saved)")
+  local n0, line0 = in_hand()
+  check(n0 == 3 and line0:find("stood in, across all areas", 1, true) ~= nil, "(...and the status line counts them as its own)")
+
+  -- the next session has the map plugin: the first thing it says ends the saved copy
+  fresh_client(true) ; load_plugin()
+  check(in_hand() == 3, "(the saved copy is read in at load, as it always was)")
+  clear() ; emitted = {}
+  emit("map.room", F2, "3s-map-gmcp")
+  check(said("the map plugin is here: the Farmer reads its rooms from it now, and its own saved copy (3 rooms) is dropped"),
+        "the map plugin's first word: the Farmer's saved copy is dropped, and it says so once")
+  check(shared["graph"] == HANDED, "...out of the store")
+  local n1, line1 = in_hand()
+  check(n1 == 1 and line1:find("the map plugin keeps the map", 1, true) ~= nil, "...and out of memory: one room in hand, the one we stand in (" .. line1 .. ")")
+  clear()
+  emit("map.room", F3, "3s-map-gmcp")
+  check(not said("the map plugin is here"), "...said once, not on every room")
+
+  -- an area is asked for the first time we stand in it - a moment later, quietly, once
+  check(asked_for() == "", "(nothing is asked from inside the room's own arrival)")
+  fire_timers()
+  check(asked_for() == "Farmland", "the area under foot is asked of the mapper, once (" .. asked_for() .. ")")
+  clear()
+  emit("map.area.rooms", encode({ area = "Farmland", rooms = {
+    { num = 1, name = "Barn", area = "Farmland", exits = { e = 2 } },
+    { num = 2, name = "Yard", area = "Farmland", exits = { w = 1, e = 3 } },
+    { num = 3, name = "Fence", area = "Farmland", exits = { w = 2, e = 4, n = 9 } },
+    { num = 9, name = "Loft", area = "Farmland", exits = { s = 3 } } } }), "3s-map-gmcp")
+  check(in_hand() == 4, "its answer is the area in hand: every room the mapper has there")
+  emitted = {}
+  emit("map.room", F2, "3s-map-gmcp") ; emit("map.room", F1, "3s-map-gmcp") ; fire_timers()
+  check(asked_for() == "", "the same area is not asked for again as you walk it")
+  emit("map.room", W4, "3s-map-gmcp") ; fire_timers()
+  check(asked_for() == "Woods", "another area is (" .. asked_for() .. ")")
+  emitted = {}
+  emit("map.room", U0, "3s-map-gmcp") ; fire_timers()
+  check(asked_for() == "", "the connective realm, which is no one place, is not")
+  -- an answer nobody typed for says nothing; one a command asked for still does
+  fresh_client() ; load_plugin()
+  emit("map.room", F1, "3s-map-gmcp")
+  clear()
+  local answer = encode({ area = "Farmland", rooms = { { num = 2, name = "Yard", area = "Farmland", exits = { w = 1 } } } })
+  -- (the harness has no mapper to answer the timer's question in the same breath, so the
+  --  quiet answer is delivered the way the mapper would: while the question is being asked)
+  local real_emit = scrye.emit
+  scrye.emit = function(ev, data)
+    real_emit(ev, data)
+    if ev == "map.query.area" then emit("map.area.rooms", answer, "3s-map-gmcp") end
+  end
+  fire_timers()
+  check(not said("the mapper offered") and in_hand() == 2, "the answer to its own quiet question adopts the rooms and says nothing")
+  clear() ; farm("area")
+  check(said("the mapper offered 1 room(s) for this area"), "...the answer to 'farm area' still reports")
+  scrye.emit = real_emit
+
+  -- nothing saved to drop: nothing is dropped, and nothing is said
+  fresh_client() ; load_plugin()
+  room(F1)                                 -- (the room's own GMCP reaches the Farmer first)
+  clear()
+  emit("map.room", F1, "3s-map-gmcp")
+  check(not said("is dropped") and in_hand() == 1, "with no saved copy the map plugin's first word drops nothing")
+  -- no map plugin, no questions
+  fresh_client() ; load_plugin()
+  emitted = {}
+  room(F1) ; room(F2) ; fire_timers()
+  check(asked_for() == "", "with no map plugin heard, nobody is asked anything")
+  -- an area already handed over (a start, 'farm area') is not asked for again on foot
+  fresh_client() ; load_plugin()
+  emit("map.area.rooms", encode({ area = "Farmland", rooms = { { num = 2, name = "Yard", area = "Farmland", exits = { w = 1 } } } }), "3s-map-gmcp")
+  emitted = {}
+  emit("map.room", F1, "3s-map-gmcp") ; fire_timers()
+  check(asked_for() == "", "an area the mapper has already handed over is not asked for again")
+
+  -- a patrol already running on the saved copy keeps it for the session: nothing is pulled
+  -- out from under a walk
+  fresh_client() ; load_plugin()
+  explore()
+  for _ = 1, 30 do tick() end
+  fresh_client(true) ; load_plugin()
+  room(F3)
+  farm("start") ; fire_timers()
+  local before = in_hand()
+  clear()
+  emit("map.room", F2, "3s-map-gmcp")
+  check(not said("is dropped") and in_hand() == before and before >= 3, "a patrol running when the map plugin first speaks keeps the rooms it is walking (" .. before .. ")")
+  check(shared["graph"] == HANDED, "...the saved copy goes all the same")
+  farm("stop")
+
+  -- an old private copy (from before the shared store) is not brought back to life
+  fresh_client() ; load_plugin()
+  emit("map.room", F1, "3s-map-gmcp")
+  store["graph"] = '{ "rooms": [ { "num": 50, "name": "Old", "area": "Attic", "exits": {} } ] }'
+  fresh_client(true) ; load_plugin()
+  check(in_hand() == 0 and shared["graph"] == HANDED, "a pre-shared private copy is not migrated back over the handed-over one")
+
+  -- and without the map plugin a later session learns and saves again, as before
+  room(F1) ; room(F2)
+  for _ = 1, 30 do tick() end
+  check(#decode(shared["graph"]).rooms == 2, "with the map plugin gone, the Farmer keeps its own graph again")
+end
 
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
