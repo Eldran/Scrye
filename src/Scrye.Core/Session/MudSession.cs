@@ -1068,6 +1068,9 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         if (text.Length > 0)
         {
             _lastTextAtMs = Environment.TickCount64;
+            // the same servers the idle flush is for: text that runs into a waiting "> " must
+            // not swallow the prompt (see AnsiParser.SplitBarePrompt)
+            _ansi.SplitBarePrompt = IdleFlushEnabled && !_sawGoAhead;
             _ansi.Feed(text);
         }
     }

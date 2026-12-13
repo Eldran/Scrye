@@ -192,7 +192,11 @@ public sealed class AnsiParser
                 else if (c == '\r') { /* ignore bare CR */ }
                 else if (MxpEnabled && _mxpMode != 2 && c == '<') { _tag.Clear(); _tagQuote = '\0'; _state = State.MxpTag; }
                 else if (MxpEnabled && _mxpMode != 2 && c == '&') { _entity.Clear(); _state = State.MxpEntity; }
-                else AppendText(c);
+                else
+                {
+                    if (SplitBarePrompt && c != ' ' && c != '\t' && PendingIsBarePrompt()) EmitLine(isPrompt: true);
+                    AppendText(c);
+                }
                 break;
 
             case State.Esc:
@@ -298,6 +302,44 @@ public sealed class AnsiParser
                 else _entity.Append(c);
                 break;
         }
+    }
+
+    /// <summary>
+    /// A bare <c>"&gt; "</c> prompt that the next text ran into is still a prompt. A server that
+    /// sends its prompt with neither a newline nor GA/EOR (3Scapes) follows it, now and then,
+    /// with text that does not begin with a newline - anything that happens in the room right
+    /// behind a command's output: <c>"&gt; Erm arrives, following Akida."</c>. Read as one line
+    /// that is not a prompt: onPrompt and prompt-gated sequences never fire for it, and every
+    /// trigger anchored at the start of the text misses it. Whether the prompt was seen came
+    /// down to whether the idle flush (a third of a second of quiet) won the race, so a
+    /// plugin that walks on the prompt stood still whenever a follower was a step behind
+    /// (3S Chaos Sea, 13 Dec 2026). With this set, text arriving behind a waiting "&gt; " ends
+    /// the prompt as its own line first - exactly what the idle flush shows when it wins.
+    /// The session sets it for servers that do not mark their own prompts. Only the bare
+    /// "&gt;" followed by a space: the one shape already taken for a prompt on a line of its own.
+    /// </summary>
+    public bool SplitBarePrompt { get; set; }
+
+    private bool PendingIsBarePrompt()
+    {
+        // an open link or a line mode set for this line belongs to the text that is coming
+        if (_mxpLink is not null || _mxpTempSecure || _mxpMode != _mxpDefaultMode) return false;
+        if (_text.Length > 8 || _runs.Count > 4) return false;
+        int seen = 0;                                  // 0 nothing yet, 1 the '>', 2 a space after it
+        foreach (StyledRun r in _runs)
+            foreach (char ch in r.Text)
+                if (!BarePromptStep(ch, ref seen)) return false;
+        for (int i = 0; i < _text.Length; i++)
+            if (!BarePromptStep(_text[i], ref seen)) return false;
+        return seen == 2;
+    }
+
+    private static bool BarePromptStep(char ch, ref int seen)
+    {
+        if (ch == '>') { if (seen != 0) return false; seen = 1; return true; }
+        if (ch != ' ') return false;
+        if (seen >= 1) seen = 2;
+        return true;
     }
 
     private static bool IsEntityChar(char c) =>
