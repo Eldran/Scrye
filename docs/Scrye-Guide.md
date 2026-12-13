@@ -1030,6 +1030,14 @@ out of it or onto another map; **Center** always brings it back (and undoes a Fi
 kept per character. Dragging and the wheel need Scrye with plugin API 1.25; on an older Scrye, Fit
 and `mapg zoom` still work.
 
+**When the map is written** (1.23.0). What the map *learns* — a new room, a link, a name, a
+mark — is on disk within fifteen seconds, as before. Walking through rooms it already has
+changes only their visit counts; those are written every five minutes, at a disconnect, with the
+next real write, or on `mapg save`. (Before, any walking rewrote the whole map file every
+fifteen seconds, and every other character open on the same MUD re-read it each time.) A step's
+cost no longer grows with the size of the map either: on a 4,600-room map it went from about
+35 ms a room to about 1.
+
 **The 3D view** (1.19.0, needs Scrye with plugin API 1.24). `mapg view 3d`, or the **3D**
 button on the Map tab, shows every level of the map you're on at once: rooms as points at their
 places on the map, stairs as vertical lines, an unexplored exit as a small `?` and a door to
@@ -1099,7 +1107,7 @@ still stops the walk, and an explore (`mapg explore`) still stops the moment a f
 | `mapg forget <number>` | Drop one room from the store. |
 | `mapg forget map [seed]` → `… yes` | Drop a whole map — the one you're standing on, or the one whose seed room you name (the Maps tab's right‑click *Forget this map* arms this for you). It asks first and prints the exact `yes` command; the confirmation only counts for that same map, and any other `mapg` command cancels it. Links into the dropped rooms from elsewhere show as unexplored until re‑walked, and a name you gave the map is kept, so mapping it again brings the name back. |
 | `mapg forget area <name>` → `… yes` | The same for every piece of an area at once, by area name. |
-| `mapg save` | Write the store to disk now. |
+| `mapg save` | Write the store to disk now, visit counts included. |
 | `mapg wipe` → `mapg wipe yes` | Erase every room, map name and favourite. The confirmation only counts if it's the very next `mapg` command. |
 
 **Shifting exits mark themselves too.** If a walk through the same exit lands you somewhere new
@@ -1176,10 +1184,15 @@ standing on.
 ### 3S Farmer — `farm`
 
 An area farming bot (3Scapes, GMCP). It locks to the area you're standing in and patrols the rooms
-it has **stood in** — its own graph, built from `Room.Info`, is the fence — fighting whatever the
-server lists in each room. Explore first, by walking or with `mapg explore area`: on `farm start`
-it also takes the mapper's rooms for the area (over `map.query.area`), so a mapped area is a
-farmable one.
+the map knows there — the explored map is the fence — fighting whatever the server lists in each
+room. Explore first, by walking or with `mapg explore area`: a mapped area is a farmable one.
+
+**One map** (1.16.0). With 3S Map loaded the farmer keeps no saved map of its own. The map plugin
+hands it an area the first time you stand in it and again at every `farm start` (over
+`map.query.area`), and the farmer adds the rooms as you walk them; what it holds is this
+session's working copy. The first time the new version hears the map plugin it says so and drops
+its old saved copy. Without 3S Map it works as it always did: it learns rooms from `Room.Info`
+as you walk them and saves its own graph.
 
 **Set it up, then start.** While it isn't patrolling, the farmer follows the named area you stand
 in, so excludes, preferences and no‑loot — from the roster, the Mobs tab or the typed commands —
@@ -1360,6 +1373,7 @@ works under either alias.**
 | `cs party` / `cs party <names>` / `cs party clear` | The whitelist of names that don't count as "a player is here". Comma‑separated. |
 | `cs notify on` / `cs notify off` | Phone notifications. Default **on**. |
 | `cs view 2d` / `cs view 3d` | The sea map one layer at a time, or every layer at once in 3D: rooms, links, a way down as a vertical line, the frontier targets, the start and you. Drag to turn, Shift+drag to pan, scroll to zoom; **Reset view** on the panel puts the camera back. Needs Scrye with plugin API 1.24 (the panel's **3D** button too); the phone always shows 2D. |
+| `cs trail` | The last 80 moves and what answered each: the step sent, what confirmed it and where that put the bot, refusals, waits. Paste it if the bot got lost (2.6.0). |
 | `cs debug_all` | Dump the position and every known room. |
 
 **When it loses its place (GMCP version, 2.4.0).** A sea is static once made, so the map stays
@@ -1373,6 +1387,34 @@ be on the map at all and still look like one that is. On Auto it walks to gather
 with Auto off it waits, and walking a step yourself narrows it down. `cs locate` asks on demand and
 says how close it is (*"not yet surely (19.3 of 25.8 bits)"*). `cs reset` still starts the map over,
 and unpausing by hand carries on from wherever the position says.
+
+**Keeping count of its steps (2.6.0).** The bot's position is counted, one confirmed step at a
+time, so it is only as good as the pairing of each step with the answer to it. That pairing is
+now guarded where it used to slip:
+
+- Each step has its own three-second clock. (It used to run on across steps, so a few seconds
+  into any unbroken walk a step that had only just left was called lost — the commonest way the
+  bot ended up a room off.)
+- **Lag is waited out.** If the MUD has said nothing at all since a step went out, the bot says
+  so and waits for the answer (up to 30 s) instead of giving the step up and sending another.
+- A redrawn map of the same maze — a monster moving in sight — is not an arrival.
+- After a refusal, or a step it did give up, it sends nothing for two seconds, so an answer still
+  on its way cannot be mistaken for the next step's.
+- **The map notices.** A room that has stated its exits and states different ones on a later
+  visit is a different room: the bot does not write it over the map, it looks for itself (as
+  after a teleport) and, if it cannot find the place, relearns from where it stands. The same
+  when an exit it has taken twice still reads as never walked. With Auto off this stays quiet —
+  you are walking, and the room is yours to explain.
+- A direction you type yourself is followed, so a step by hand between the bot's own does not
+  leave it believing it is still where it was.
+
+**Companions are not the sea's (2.6.0).** A Shaman's manifestation or a pet that follows you is
+listed by the MUD as a monster like any other, so it used to make every room look occupied: a
+`kill mutant` into each one. Manifestations (`A manifestation of Corvus`, `A clear manifestation
+of …`) and pets (`Erm, the Genetic Experiment {Offensive}`) are now passed over by name. A
+follower of a kind the plugin does not know is told apart by the MUD's own answer: listed in two
+rooms while there was "no mutant here", and it is left alone for the rest of the session — the
+bot says so. `cs exclude <full name>` is still the permanent way.
 
 **New Sea is a button, not a command.** The panel's **New Sea** button loots the cask, retreats,
 sets the sea number and dives again — and it only works while paused, and refuses if the sea is
