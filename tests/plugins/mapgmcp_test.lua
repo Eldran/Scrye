@@ -4531,6 +4531,190 @@ do
   room(THREE)
   check(draws >= 1, "one draw: after a reconnect the first arrival draws without waiting")
 end
+-- ============================================================
+-- 1.23.0: AN ARRIVAL'S COST DOES NOT GROW WITH THE MAP. Measured on Joakim's map (4,645
+-- rooms, a hundred maps): every arrival re-derived every map's borders and every room of
+-- the level, 35 ms a step. What a step costs is counted here in sorts - the plugin sorts
+-- a room's exits wherever it reads them in order, so the count is how many rooms it
+-- touched - and held to a bound the old code exceeded several times over.
+-- ============================================================
+do
+  local real_sort, sorts = table.sort, 0
+  local function counting(on)
+    if on then sorts = 0 ; table.sort = function(...) sorts = sorts + 1 ; return real_sort(...) end
+    else table.sort = real_sort end
+  end
+  local function saved_map(rooms)
+    return encode({ ver = 1, rooms = rooms, names = {}, favs = {}, favnames = {}, places = {} })
+  end
+  local function R(num, name, area, exits) return { num = num, name = name, area = area, exits = exits, walked = {}, visits = 1 } end
+
+  -- forty areas of twenty rooms each, corridors running east, each joined to the next
+  local rooms = {}
+  for a = 1, 40 do
+    for i = 1, 20 do
+      local num = a * 100 + i
+      local ex = {}
+      if i > 1 then ex.w = num - 1 end
+      if i < 20 then ex.e = num + 1 end
+      if i == 20 and a < 40 then ex["in"] = (a + 1) * 100 + 1 end
+      if i == 1 and a > 1 then ex.out = (a - 1) * 100 + 20 end
+      rooms[#rooms + 1] = R(num, "Room " .. num, "Area " .. a, ex)
+    end
+  end
+  fresh_client() ; shared["rooms"] = saved_map(rooms) ; load_plugin()
+  room('{ "num": 505, "name": "Room 505", "area": "Area 5", "exits": { "w": 504, "e": 506 } }')
+  local ml = state["plugin.3s-map-gmcp.maplist"] or ""
+  check(ml:find("> Area 5\t20\tArea 4, Area 6", 1, true) ~= nil, "(eight hundred rooms in forty maps, each bordering its neighbours)")
+  -- (walk the link both ways once: the first walk of a link is news, and news is costed below)
+  local R505 = '{ "num": 505, "name": "Room 505", "area": "Area 5", "exits": { "w": 504, "e": 506 } }'
+  local R506 = '{ "num": 506, "name": "Room 506", "area": "Area 5", "exits": { "w": 505, "e": 507 } }'
+  cmd("e") ; room(R506) ; cmd("w") ; room(R505)
+  ml = state["plugin.3s-map-gmcp.maplist"] or ""
+  cmd("e")
+  counting(true)
+  room(R506)
+  counting(false)
+  check(sorts < 150, "a step between two known rooms does not walk the whole store: " .. sorts .. " sorts for 800 rooms (it was over 1,600)")
+  check((state["plugin.3s-map-gmcp.maplist"] or "") == ml, "...and the Maps tab says what it said")
+  check((state["plugin.3s-map-gmcp.doorlist"] or ""):find("Room 520 in", 1, true) ~= nil
+        and (state["plugin.3s-map-gmcp.doorlist"] or ""):find("Room 501 out", 1, true) ~= nil, "...the Doors tab too")
+
+  -- the remembered borders are dropped with the links they came from: a new link is seen
+  cmd("e")
+  room('{ "num": 507, "name": "Room 507", "area": "Area 5", "exits": { "w": 506, "e": 508, "enter": 3001 } }')
+  cmd("enter")
+  room('{ "num": 3001, "name": "A cellar", "area": "Area 30", "exits": { "out": 507, "e": 3002 } }')
+  ml = state["plugin.3s-map-gmcp.maplist"] or ""
+  check(ml:find("> Area 30\t20\tArea 31, Area 5", 1, true) ~= nil, "(walked into Area 30 by a door nobody knew: " .. (ml:match("> Area 30[^\n]*") or "?") .. ")")
+  cmd("out")
+  room('{ "num": 507, "name": "Room 507", "area": "Area 5", "exits": { "w": 506, "e": 508, "enter": 3001 } }')
+  ml = state["plugin.3s-map-gmcp.maplist"] or ""
+  check(ml:find("> Area 5\t20\tArea 30, Area 4", 1, true) ~= nil, "a link learned to another map is in the borders at once")
+  check((state["plugin.3s-map-gmcp.doorlist"] or ""):find("Room 507 enter", 1, true) ~= nil, "...and in the Doors table")
+  -- ...and with a map's name: the borders of its neighbours name it anew
+  mapg("name Cellars")
+  cmd("w")
+  room('{ "num": 506, "name": "Room 506", "area": "Area 5", "exits": { "w": 505, "e": 507 } }')
+  ml = state["plugin.3s-map-gmcp.maplist"] or ""
+  check(ml:find("Area 4\t20\tArea 3, Cellars", 1, true) ~= nil or ml:find("Area 6\t20\tArea 7, Cellars", 1, true) ~= nil
+        or ml:find("Cellars, ", 1, true) ~= nil, "a map renamed is renamed in its neighbours' borders")
+
+  -- the Doors table shows room names: a room the server renames is renamed there
+  local doors = state["plugin.3s-map-gmcp.doorlist"] or ""
+  check(doors:find("Room 507 enter", 1, true) ~= nil, "(the door out of Room 507 is listed by the room's name)")
+  cmd("e")
+  room('{ "num": 507, "name": "The trapdoor", "area": "Area 5", "exits": { "w": 506, "e": 508, "enter": 3001 } }')
+  doors = state["plugin.3s-map-gmcp.doorlist"] or ""
+  check(doors:find("The trapdoor enter", 1, true) ~= nil and doors:find("Room 507 enter", 1, true) == nil,
+        "a room the server renames is renamed in the Doors table, links unchanged or not")
+
+  -- one level of a thousand rooms: only the window is worked out
+  rooms = {}
+  for y = 1, 25 do for x = 1, 40 do
+    local num = y * 100 + x
+    local ex = {}
+    if x > 1 then ex.w = num - 1 end
+    if x < 40 then ex.e = num + 1 end
+    if y > 1 then ex.s = num - 100 end
+    if y < 25 then ex.n = num + 100 end
+    rooms[#rooms + 1] = R(num, "Field " .. num, "Plain", ex)
+  end end
+  fresh_client() ; shared["rooms"] = saved_map(rooms) ; load_plugin()
+  local F1220 = '{ "num": 1220, "name": "Field 1220", "area": "Plain", "exits": { "w": 1219, "e": 1221, "s": 1120, "n": 1320 } }'
+  local F1221 = '{ "num": 1221, "name": "Field 1221", "area": "Plain", "exits": { "w": 1220, "e": 1222, "s": 1121, "n": 1321 } }'
+  room(F1220) ; cmd("e") ; room(F1221) ; cmd("w") ; room(F1220)
+  cmd("e")
+  counting(true)
+  room(F1221)
+  counting(false)
+  check(sorts < 600, "a step on a level of a thousand rooms works out the window, not the level: " .. sorts .. " sorts (it was over 3,000)")
+  do
+    local rows = grid_rows()
+    check(#rows == 29 and rows[15]:sub(21, 21) == "@" and rows[1]:sub(1, 1) == "#" and rows[29]:sub(41, 41) == "#"
+          and rows[1]:sub(41, 41) == "#" and rows[29]:sub(1, 1) == "#", "...and the window is drawn to its corners")
+    check(rows[1]:sub(2, 2) == "-" and rows[2]:sub(1, 1) == "|" and rows[28]:sub(41, 41) == "|" and rows[29]:sub(40, 40) == "-",
+          "...links and all")
+  end
+
+  -- what stands one room OUTSIDE the window still reaches into it: its '?' lands inside.
+  -- On each side: a path to the last cell but one, a step diagonally to the edge, a step
+  -- diagonally out - and that room's unexplored exit points back at the edge cell.
+  for _, side in ipairs({
+    { name = "east",  along = "e", back = "w", steps = 9, d1 = "ne", d1b = "sw", d2 = "se", d2b = "nw", row = 15, col = 41 },
+    { name = "west",  along = "w", back = "e", steps = 9, d1 = "nw", d1b = "se", d2 = "sw", d2b = "ne", row = 15, col = 1 },
+    { name = "north", along = "n", back = "s", steps = 6, d1 = "ne", d1b = "sw", d2 = "nw", d2b = "se", row = 1,  col = 21 },
+    { name = "south", along = "s", back = "n", steps = 6, d1 = "se", d1b = "nw", d2 = "sw", d2b = "ne", row = 29, col = 21 } }) do
+    rooms = {}
+    local n = side.steps
+    for i = 0, n do
+      local ex = {}
+      if i > 0 then ex[side.back] = 2000 + i - 1 end
+      if i < n then ex[side.along] = 2000 + i + 1 else ex[side.d1] = 2100 end
+      rooms[#rooms + 1] = R(2000 + i, "Walk " .. i, "Edge", ex)
+    end
+    rooms[#rooms + 1] = R(2100, "On the edge", "Edge", { [side.d1b] = 2000 + n, [side.d2] = 2101 })
+    rooms[#rooms + 1] = R(2101, "Outside", "Edge", { [side.d2b] = 2100, [side.back] = 0 })   -- one room off the window
+    fresh_client() ; shared["rooms"] = saved_map(rooms) ; load_plugin()
+    room('{ "num": 2000, "name": "Walk 0", "area": "Edge", "exits": { "' .. side.along .. '": 2001 } }')
+    local rows = grid_rows()
+    check(rows[15]:sub(21, 21) == "@" and rows[side.row]:sub(side.col, side.col) == "?",
+          "a room one step outside the window, " .. side.name .. ", still marks its unexplored exit inside it ("
+          .. rows[side.row]:sub(side.col, side.col) .. ")")
+  end
+end
+
+-- ============================================================
+-- 1.23.0: THE MAP IS WRITTEN WHEN IT LEARNED SOMETHING. Walking through rooms it has
+-- changes only their visit counts; those wait five minutes (or a disconnect, or the next
+-- real write) instead of rewriting the whole file every fifteen seconds.
+-- ============================================================
+do
+  local function rev() return shared["rooms.rev"] end
+  local function visits(num)
+    for _, r in ipairs(decode(shared["rooms"]).rooms) do if r.num == num then return r.visits end end
+  end
+  local ONE = '{ "num": 1, "name": "One", "area": "Test", "exits": { "n": 2 } }'
+  local TWO = '{ "num": 2, "name": "Two", "area": "Test", "exits": { "s": 1, "e": 0 } }'
+  fresh_client() ; load_plugin()
+  room(ONE) ; cmd("n") ; room(TWO)
+  for _ = 1, 15 do tick() end
+  local r1 = rev()
+  check(r1 ~= nil and visits(1) == 1 and visits(2) == 1, "(two new rooms are written at the fifteen-second flush)")
+  for _ = 1, 4 do cmd("s") ; room(ONE) ; cmd("n") ; room(TWO) end      -- back and forth: nothing new
+  for _ = 1, 60 do tick() end
+  check(rev() == r1, "a minute of walking rooms the map has: the file is not written again")
+  for _ = 1, 240 do tick() end
+  check(rev() ~= r1 and visits(1) == 5 and visits(2) == 5, "...the visit counts go out after five minutes (" .. tostring(visits(1)) .. ")")
+  local r2 = rev()
+  cmd("s") ; room(ONE) ; cmd("n") ; room(TWO)
+  for _ = 1, 60 do tick() end
+  check(rev() == r2, "...and the five minutes then start over from that write")
+  cmd("s") ; room(ONE)
+  disconnect()
+  check(rev() ~= r2 and visits(1) == 7, "a disconnect writes them at once (" .. tostring(visits(1)) .. ")")
+  local r3 = rev()
+  cmd("n") ; room(TWO)
+  mapg("save")
+  check(rev() ~= r3 and visits(2) == 7, "...and so does 'mapg save' (" .. tostring(visits(2)) .. ")")
+  -- a destination the server withheld and now names is knowledge, not a visit
+  local r4 = rev()
+  cmd("s") ; room(ONE) ; cmd("n")
+  room('{ "num": 2, "name": "Two", "area": "Test", "exits": { "s": 1, "e": 77 } }')
+  for _ = 1, 15 do tick() end
+  check(rev() ~= r4, "an exit's destination told for the first time is written at the next flush")
+  -- and so is a room's new name
+  local r5 = rev()
+  cmd("s") ; room('{ "num": 1, "name": "Uno", "area": "Test", "exits": { "n": 2 } }')
+  for _ = 1, 15 do tick() end
+  check(rev() ~= r5 and decode(shared["rooms"]).rooms ~= nil and shared["rooms"]:find("Uno", 1, true) ~= nil, "...and a room renamed")
+  -- the Sea of Chaos is not mapped: walking it writes nothing
+  local r6 = rev()
+  room(SEA) ; room(SEA)
+  for _ = 1, 30 do tick() end
+  check(rev() == r6, "rooms the map does not keep (the sea) cause no write")
+end
+
 fresh_client() ; load_plugin()
 
 print(string.format("%d passed, %d failed", pass, fail))

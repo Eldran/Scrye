@@ -534,6 +534,16 @@ end
 --                                   the larger count, a note fills an empty one
 --   names, favourites, places    -> taken from the file unless this session changed them
 --                                   since it last synced (then this session's go out)
+-- FLUSH_SECS is the cadence for what the map KNOWS. A visit to a room it already has
+-- changes only that room's visit count, and writing the whole map for that - 720 KB
+-- encoded and a 1.4 MB file replaced every fifteen seconds of walking, with every other
+-- character on the MUD reading it back and merging it each time - bought nothing anyone
+-- would miss. Counts alone go out this often instead, and whenever the map is written
+-- anyway, at a disconnect, or on 'mapg save' (1.23.0).
+HL.VISITS_SECS = 300
+HL.visits_dirty = false   -- only visit counts have changed since the last write
+HL.saved_at = 0           -- the clock second of the last write
+HL.names_gen = 0          -- bumped when a known room is renamed by the server (see the Doors table)
 HL.REV_KEY = "rooms.rev"
 HL.sync = { rev = nil, nums = {}, meta = "", n = 0, id = tostring({}):match("(%x+)$") or "s" }
 
@@ -685,7 +695,7 @@ end
 
 local function save(force)
   HL.sync_in()      -- another character's rooms first, so this write carries them too
-  if not (dirty or force) then return end
+  if not (dirty or force or (HL.visits_dirty and now - HL.saved_at >= HL.VISITS_SECS)) then return end
   local list, nums = {}, {}
   for num, r in pairs(rooms) do
     nums[num] = true
@@ -712,6 +722,8 @@ local function save(force)
   else WORLD.set(STORE_KEY, doc) ; WORLD.set(HL.REV_KEY, rev) end
   HL.sync.rev, HL.sync.nums, HL.sync.meta = rev, nums, HL.meta_sig(HL.meta_now())
   dirty = false
+  HL.visits_dirty = false
+  HL.saved_at = now
   return #list
 end
 
@@ -909,8 +921,7 @@ local function on_room_info(json)
     -- nobody mapped -- the sea stitched onto Midgard by a door that does not exist.
     here = nil
     moves = {}
-    dirty = true
-    return
+    return             -- (nothing the map stores changed: nothing to write)
   end
 
   local from = here
@@ -933,11 +944,21 @@ local function on_room_info(json)
   end
 
   local shape_changed = (not prev) or changed or (prev and prev.area ~= area)
+  -- Did this visit teach the store anything? A new room, a changed listing, area or name,
+  -- or a destination the server names now and withheld before (which is not a "change"
+  -- above - the listing is the same - but is new knowledge all the same).
+  local learned = shape_changed or (prev and prev.name ~= name) or false
+  if prev and not learned then
+    for d, v in pairs(exits) do
+      if prev.exits[d] ~= v then learned = true ; break end
+    end
+  end
   if not prev then
     known = known + 1
     stats.new = stats.new + 1
     rooms[num] = { name = name, area = area, exits = exits, walked = {}, visits = 1 }
   else
+    if prev.name ~= name then HL.names_gen = HL.names_gen + 1 end   -- the Doors table shows names
     prev.name, prev.area, prev.exits = name, area, exits
     prev.visits = prev.visits + 1
   end
@@ -948,7 +969,7 @@ local function on_room_info(json)
   if moved then HL.last_hop = { from = here, to = num, cmds = HL.typed } end
   HL.typed = {}
   here = num
-  dirty = true
+  if learned then dirty = true else HL.visits_dirty = true end
   if shape_changed then forget_adjacency() end
 
   -- Pair this arrival with the move that caused it.
@@ -1301,7 +1322,13 @@ end
 -- point of the borders line is to tell one piece of "Unknown" from another,
 -- and "Unknown #1 borders Unknown" answers nothing. "borders Unknown #2"
 -- names which one, so the pieces can be followed as a chain.
-local function borders_of(set)
+-- `keep` (1.23.0): the map (or layout) object the answer is remembered on. Both live exactly
+-- as long as the links they were built from - forget_adjacency() drops them - so a list
+-- kept there cannot go stale. Without it the Maps tab asked this of EVERY map on EVERY
+-- arrival: with 4,600 rooms in a hundred maps that was every room's exits sorted and
+-- resolved once per step, 35 ms of each one (measured on Joakim's map, 13 Dec 2026).
+local function borders_of(set, keep)
+  if keep and keep.borders then return keep.borders end
   -- A map cannot list itself: 'not set[e.to]' already excludes every room it
   -- contains, and labels are one-per-map, so there is no second name for the
   -- map we are standing on. No separate self-check is needed and adding one
@@ -1318,6 +1345,7 @@ local function borders_of(set)
     end
   end
   table.sort(list)
+  if keep then keep.borders = list end
   return list
 end
 
@@ -1484,12 +1512,30 @@ end
 function HL.room_char(L, num, p, ctx)
   local r = rooms[num]
   local up, down, door = false, false, false
-  for _, dir in ipairs(sorted_dirs(r.exits)) do
+  -- Asked of every room in the window on every draw, and the answer does not depend on
+  -- the order the exits come in: so the exits are read as they lie, not sorted, and no
+  -- list of neighbours is built just to be looked through (1.23.0 - this was a third of
+  -- a draw). The second loop is neighbours() without the list: the same links, by the
+  -- same rules - a listed exit resolved by link(), a walked way the listing does not
+  -- contradict, a door added by hand.
+  for dir in pairs(r.exits or {}) do
     if dir == "u" then up = true elseif dir == "d" then down = true
     elseif not DELTA[dir] then door = true end
+    if not door then
+      local to = link(r, dir)
+      if to and rooms[to] and not L.set[to] then door = true end   -- leads off this map
+    end
   end
-  for _, e in ipairs(neighbours(r)) do
-    if rooms[e.to] and not L.set[e.to] then door = true end   -- leads off this map
+  if not door then
+    for dir, to in pairs(r.walked or {}) do
+      if not (r.exits and r.exits[dir]) and not (r.shift and r.shift[dir]) and not unlisted(r, dir)
+         and rooms[to] and not L.set[to] then door = true ; break end
+    end
+  end
+  if not door then
+    for _, to in pairs(r.custom or {}) do
+      if rooms[to] and not L.set[to] then door = true ; break end
+    end
   end
   local ch = "#"
   if up and down then ch = "%" elseif up then ch = "^" elseif down then ch = "v" end
@@ -1648,6 +1694,15 @@ draw = function()
   for num, p in pairs(L.at) do
     if p.z == z and (not show or show[L.sec[num]]) then
       L.shown[num] = true
+    end
+    -- Only what can reach the window is drawn (1.23.0). A room puts its own cell, the
+    -- link cells beside it and a '?' or '>' one room over - so a room more than one room
+    -- outside the window touches nothing in it. This loop used to work out the character
+    -- and every exit of EVERY room on the level, then throw away what fell outside: on a
+    -- level of a thousand rooms, a thousand rooms' worth for the forty on screen.
+    local wc, wr = cell_of(p.x, p.y)
+    if p.z == z and (not show or show[L.sec[num]])
+       and wc >= -1 and wc <= TCOLS + 2 and wr >= -1 and wr <= TROWS + 2 then
       local r = rooms[num]
       put(p.x, p.y, HL.room_char(L, num, p, ctx), false)
 
@@ -2584,7 +2639,7 @@ local function maps_list(filter)
   local shown, total = 0, #maps
   local head_said = false
   for _, m in ipairs(maps) do
-    local b = borders_of(m.set)
+    local b = borders_of(m.set, m)
     if map_matches(m, b, filter) then
       shown = shown + 1
       if not head_said then
@@ -4256,7 +4311,7 @@ refresh_maplist = function()
   local total = 0
   for _, m in ipairs(maps) do
     if here and m.set[here] then standing = m.label end
-    local b = borders_of(m.set)
+    local b = borders_of(m.set, m)
     if map_matches(m, b, maplist_filter) then
       total = total + 1
       if total <= 60 then
@@ -4282,7 +4337,14 @@ refresh_maplist = function()
     local rows = {}
     doorlist = {}
     local L = layout
-    if L and here and L.set[here] then
+    -- The ways off a map change when its links or a room's name do, not when you take a
+    -- step on it: kept on the layout (dropped with it by forget_adjacency) and rebuilt
+    -- when a name has changed since (HL.names_gen). On an 1,100-room map this was every
+    -- room's exits resolved again on every arrival (1.23.0).
+    if L and here and L.set[here] and L.doors and L.doors.gen == HL.names_gen then
+      doorlist = L.doors.list
+      rows = L.doors.rows
+    elseif L and here and L.set[here] then
       local idx = label_of()
       local entries = {}
       for num in pairs(L.set) do
@@ -4302,6 +4364,7 @@ refresh_maplist = function()
         doorlist[#doorlist + 1] = e
         rows[#rows + 1] = string.format("%s\t%s %s\t%s", e.label:sub(1, 16), name_of(e.from):sub(1, 14), e.dir, name_of(e.to):sub(1, 16))
       end
+      L.doors = { gen = HL.names_gen, list = doorlist, rows = rows }
     end
     scrye.setState(P .. "doorlist", #rows > 0 and table.concat(rows, "\n") or "(no way off this map is known)\t\t")
   end
