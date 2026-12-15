@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "v1.11.3",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/v1.11.3/src/Scrye.App/plugins/",
-  "generated": "2026-12-13T15:11:14Z",
+  "ref": "c64a0c506aa47cbef7bfcf4f8d7f4fe3f27ffb7c",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/c64a0c506aa47cbef7bfcf4f8d7f4fe3f27ffb7c/src/Scrye.App/plugins/",
+  "generated": "2026-12-15T15:04:53Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -260,9 +260,9 @@
     {
       "id": "3s-craft",
       "name": "3S Crafting",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "author": "Joakim",
-      "description": "A HUD for the crafting system, fed by the Craft.* GMCP packages (3Scapes only, any guild). Status: storage, souls, what each production building is making with a live countdown, what is ready to collect and when it expires, which skills have the xp to train, every building under construction with a live countdown, builds that are pending and what they need, every building there is with its tier (T0 for the ones not built: click one for 'cbuild info <name>', right-click for a menu that builds or upgrades it with 'cbuild build <name> confirm'), realm levels and drop standing, and your bonuses. Skills: all 36 grouped by realm (Chaos red, Fantasy purple, Science blue, any-realm yellow - the buildings wear the same colours, and each tier T0-T5 has a colour of its own) with trained rank, banked xp, the training price and whether they are locked. Materials: everything in store by category, with quantity and quality. Tokens: every tier in every realm. Market: the open token exchanges, material orders and scroll orders. Recipes: what you know (materials and time), then the catalogue by building ('crafthud recipes <building>' prints one). Raw: anything that has arrived non-empty and is not understood yet, under the server's own names - the system is days old and most of its lists have only ever been seen empty. 'crafthud' prints the Status page. A finished job is announced in the output. Reads the feed; the only commands it can cause are the ones you click: a building's name (cbuild info, and build or upgrade from its right-click menu) a skill's name (chelp, and ctrain from its right-click menu) and a known recipe's name (crecipes, and 'cmake <building> <name> <qty>' for 1-5 from its right-click menu; 'crafthud qty <n>' adds a larger quantity) and a refinery or one of its open materials (crefine, and 'crefine allocate <realm> <material> <n>' from a material's right-click menu; 'crafthud pct <n>' adds a share of your own). Built from ten captures (Keyser, 16 Nov - 1 Dec 2026). 0.17.0 (5 Dec 2026): a Gathering and refining section on Status from the new Craft.Refining package - every gatherer, transmuter and refinery with the time until its next unit and what it yields, or the server's own reason when it is stopped; a pending build says how much of its need is still missing; the building help texts and chunk counts the feed now carries are kept off the Raw tab. 0.18.0 (8 Dec 2026): the Status tab shows the Dismantler (pieces queued of its slots, and when it is done) and whether automation is on, from Craft.Jobs.",
+      "description": "A HUD for the crafting system, fed by the Craft.* GMCP packages (3Scapes only, any guild). Status: storage, souls, what each production building is making with a live countdown, what is ready to collect and when it expires, which skills have the xp to train, every building under construction with a live countdown, builds that are pending and what they need, every building there is with its tier (T0 for the ones not built: click one for 'cbuild info <name>', right-click for a menu that builds or upgrades it with 'cbuild build <name> confirm'), realm levels and drop standing, and your bonuses. Skills: all 36 grouped by realm (Chaos red, Fantasy purple, Science blue, any-realm yellow - the buildings wear the same colours, and each tier T0-T5 has a colour of its own) with trained rank, banked xp, the training price and whether they are locked. Materials: everything in store by category, with quantity and quality. Tokens: every tier in every realm. Market: the open token exchanges, material orders and scroll orders. Recipes: what you know (materials and time), then the catalogue by building ('crafthud recipes <building>' prints one). Raw: anything that has arrived non-empty and is not understood yet, under the server's own names - the system is days old and most of its lists have only ever been seen empty. 'crafthud' prints the Status page. A finished job is announced in the output. Reads the feed; the only commands it can cause are the ones you click: a building's name (cbuild info, and build or upgrade from its right-click menu) a skill's name (chelp, and ctrain from its right-click menu) and a known recipe's name (crecipes, and 'cmake <building> <name> <qty>' for 1-5 from its right-click menu; 'crafthud qty <n>' adds a larger quantity) and a refinery or one of its open materials (crefine, and 'crefine allocate <realm> <material> <n>' from a material's right-click menu; 'crafthud pct <n>' adds a share of your own). Built from ten captures (Keyser, 16 Nov - 1 Dec 2026). 0.17.0 (5 Dec 2026): a Gathering and refining section on Status from the new Craft.Refining package - every gatherer, transmuter and refinery with the time until its next unit and what it yields, or the server's own reason when it is stopped; a pending build says how much of its need is still missing; the building help texts and chunk counts the feed now carries are kept off the Raw tab. 0.18.0 (8 Dec 2026): the Status tab shows the Dismantler (pieces queued of its slots, and when it is done) and whether automation is on, from Craft.Jobs. 0.19.0: the Dismantler and the automation switches are read from the job chunks they now arrive in - the Status tab shows the Dismantler's slots again, lists a finished lot with what it gave, and has its Automation line back; before, both sat on the Raw tab.",
       "mudIds": [
         "*"
       ],
@@ -280,16 +280,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "470c25c0ad56b63a15e85bf8decbb39d899e12375e56fa90088ba87d10a17b6e",
-          "size": 84669
+          "sha256": "30495cffea7da0bdb4c812ecbe0df6a44c7fd67edc2cd0b80bdec84a4fe8596a",
+          "size": 86489
         },
         {
           "path": "plugin.json",
-          "sha256": "a0a09bec9dd758eae0e1c3e11525204d9c86e1a8d55b3746ecb6585c2911846c",
-          "size": 2939
+          "sha256": "77a7050664a6f0e9eafaab6204c2c000ad4db84c03e2d87f02daba2ba94addf6",
+          "size": 3198
         }
       ],
-      "totalSize": 87608
+      "totalSize": 89687
     },
     {
       "id": "3s-cyborg",
@@ -567,6 +567,39 @@
         }
       ],
       "totalSize": 19388
+    },
+    {
+      "id": "3s-necromancer",
+      "name": "3S Necromancer",
+      "version": "0.2.1",
+      "author": "Joakim",
+      "description": "The Necromancer guild HUD, fed by the guild's own GMCP feed - Guild.State, Guild.Combat, Guild.Blood, Guild.Undead, Guild.Cooldowns, Guild.Powers, Guild.Info, Guild.Kills and Guild.Triggers (3Scapes only). Tabs: Status (title, form and class, circle and how far to the next, necro points and open memory globes as bars, the repower clock with the time until it turns, the hp / sp fuses, regen, worth / protection / veil, the teleport, glamor and deathsave charges, death favor, the enemy and your rage while there is a fight, and the eight reagents), Powers (every repower-restricted power - ready, used or not in this form, with its charges and Corpsecion's reset time - and what is memorized this cycle, each power with its tier and how many), Undead (follower, familiar, preserved corpses, the bloodkin, and the last fifteen kills, newest first, with the time and class of each and the average class) and Setup (wimpy, comtrance, the shadowsave and deathguard with their command and hp line, the display toggles, sponsor / join date / recruits / avenged, and any field the plugin has no row for). 'nchud' prints the Status page into the output window. Hit points, spell points and the coffin are Char.Vitals - 3S Vitals draws them. Another guild's same-named packages are ignored, and after a gswap the panel says which guild the character is in now. 0.2.1 (14 Dec 2026): the circle bar is the percent to the next guild level - past 200% it says how many levels' worth of gxp that is. 0.2.0: a second capture with fights in it - memorized powers, the kill list, the shadowsave and the enemy's condition get rows of their own. 0.1.0: built from one capture of a circle 9 reaper and the guild's 'info gmcp' page. A follower, a bloodkin, a rage and a used power have not been seen yet.",
+      "mudIds": [
+        "*"
+      ],
+      "lang": "lua",
+      "requires": ">=1.3 <2.0",
+      "permissions": [
+        "state.read",
+        "state.write",
+        "timers.manage",
+        "aliases.manage",
+        "ui.panels"
+      ],
+      "folder": "3s-necromancer",
+      "files": [
+        {
+          "path": "main.lua",
+          "sha256": "7cf462e93d0c45065ab1ed9b00a398395c1074ab15a4166fc126effe031b0bf5",
+          "size": 32565
+        },
+        {
+          "path": "plugin.json",
+          "sha256": "17c3a8fda2c5bc5e4309c0d1b423a668be53863f7c964a15ec0d0e0011aae048",
+          "size": 2163
+        }
+      ],
+      "totalSize": 34728
     },
     {
       "id": "3s-pathfinder",
@@ -860,9 +893,9 @@
     {
       "id": "3s-vitals",
       "name": "3S Vitals",
-      "version": "2.5.0",
+      "version": "2.6.0",
       "author": "Joakim",
-      "description": "Compact vitals HUD: stat gauges plus the current enemy and its health, now with a Settings tab. Works on both feeds: GMCP (3Scapes - Char.Vitals + Guild.State, enemy from Char.Combat, plus a Coffin gauge) and MIP (3K, or 3S with MIP on - the classic character./vik./enemy. paths). A Viking gets HP / Seid / Vig / Rad by their drift-proof named keys; every other guild gets HP / SP plus its two guild pools labelled with the server's own names for them (guild.info gp1_name/gp2_name), so any guild's bars come out right without the plugin knowing the guild. A Cyborg gets HP / Power / Heat, a Gentech HP / PU / CPC, a Mage HP / SP / Umbra / Conc (2.1.0), a Juggernaut HP / SP / Heat / Stim (2.2.0), an Elemental HP / SP / Energy (2.3.0), a Bladesinger HP / SP / Nekra / Sokra (2.4.0), and a Shaman HP / SP / Vis / Vis Major, the two pools under the server's own names (2.5.0). Settings pins Auto / Viking / Cyborg / Gentech / Mage / Juggernaut / Elemental / Bladesinger / Shaman / Generic ('vitals guild ...' works too).",
+      "description": "Compact vitals HUD: stat gauges plus the current enemy and its health, now with a Settings tab. Works on both feeds: GMCP (3Scapes - Char.Vitals + Guild.State, enemy from Char.Combat, plus a Coffin gauge) and MIP (3K, or 3S with MIP on - the classic character./vik./enemy. paths). A Viking gets HP / Seid / Vig / Rad by their drift-proof named keys; every other guild gets HP / SP plus its two guild pools labelled with the server's own names for them (guild.info gp1_name/gp2_name), so any guild's bars come out right without the plugin knowing the guild. A Cyborg gets HP / Power / Heat, a Gentech HP / PU / CPC, a Mage HP / SP / Umbra / Conc (2.1.0), a Juggernaut HP / SP / Heat / Stim (2.2.0), an Elemental HP / SP / Energy (2.3.0), a Bladesinger HP / SP / Nekra / Sokra (2.4.0), a Shaman HP / SP / Vis / Vis Major, the two pools under the server's own names (2.5.0), and a Necromancer HP / SP / NP, its necro points (2.6.0). Settings pins Auto / Viking / Cyborg / Gentech / Mage / Juggernaut / Elemental / Bladesinger / Shaman / Necromancer / Generic ('vitals guild ...' works too).",
       "mudIds": [
         "*"
       ],
@@ -879,16 +912,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "a3ea6a2d75f9e5bd1c5526046028b5d5de387c95bfb80fdda100a38af07818eb",
-          "size": 18526
+          "sha256": "5fd029df044902a4f0817a4427ce7c61dc9d9921a9194f2b8f80fc8f01245ecf",
+          "size": 19793
         },
         {
           "path": "plugin.json",
-          "sha256": "c86f409a2d534d61974c414b4e4cb67049cd0000a022bf726e67430c89f6f15d",
-          "size": 1389
+          "sha256": "8a2ccb8c9601d3250796cc4888660f375243dac1fb4ca54d8074edabdb6a0abf",
+          "size": 1457
         }
       ],
-      "totalSize": 19915
+      "totalSize": 21250
     }
   ]
 }
