@@ -32,6 +32,7 @@
 --                      masterwork[] (only ever seen empty -> Raw tab). Paged since
 --                      20 Nov. SINCE 25 NOV none of those names: generations of
 --                      numbered chunks, jobs_<gen>_<i>_<n>_<kind> (see commit_jobs).
+--                      Since 11 Dec the Dismantler (kind d) and automation (kind a) too.
 --                      Since 29 Nov a queue also carries shortfall ("1 Smart Alloy")
 --                      and current_duration, and there is a settings chunk, kind a.
 --     Craft.Structures also buildplans / buildplans_<N>, paged: every building as
@@ -659,6 +660,16 @@ local function build_status()
     add("Dismantler   " .. (q > 0 and col("info", comma(q)) or col("dim", "0"))
         .. (has(JOBS, "dismantler_slots") and ("/" .. comma(JOBS.dismantler_slots)) or "") .. col("dim", " queued")
         .. ((q > 0 and eta > 0) and (col("dim", "   done in ") .. span(eta)) or ""))
+  end
+  -- its pieces (chunk kind d): a finished lot says what it gave; one being worked, how long
+  if type(JOBS.dismantler) == "table" then
+    for _, d in ipairs(JOBS.dismantler) do
+      if type(d) == "table" and (S(d.name) ~= "" or S(d.out) ~= "") then
+        local left = N(d.left)
+        local state = N(d.ready) ~= 0 and col("success", "ready") or (left > 0 and span(left) or col("dim", "waiting"))
+        add("  " .. esc(string.format("%-16s ", S(d.name))) .. state .. (S(d.out) ~= "" and (col("dim", "   gave ") .. esc(S(d.out))) or ""))
+      end
+    end
   end
   if type(JOBS.automation) == "table" and #JOBS.automation > 0 then
     local on, bits = 0, {}
@@ -1506,7 +1517,17 @@ end
 -- the rows that say something: kind "a" (29 Nov 2026) is one row of settings,
 -- {enabled, collect, scrap, reserve, idle, recipient}, every one 0 or "" so far, and a
 -- row like that is not worth a line.
-local JOB_KIND = { r = "ready", q = "queues", p = "pending_builds", b = "builds" }
+-- Since 11 Dec 2026 (Goran's captures; this from 13 Dec) the Dismantler and the automation
+-- switches ride the chunks too, where 0.18.0 knew them only by name:
+--     kind d   the Dismantler's pieces: { name = "2 finished", ready = 1, total = 0, left = 0,
+--              out = "2 Venom Sacs, 3 Nightmare Mold" } - the one shape seen, a finished lot
+--              waiting; a piece still being worked has not been seen (left is taken as seconds)
+--     kind a   automation, one entry, the same six switches as before
+--     kind l   six numbers now, [17, 40, 51, 0, 0, 0]: the queue total and cap as ever, then
+--              the Dismantler's slots (50 on 8 Dec, 51 here). The last three have only been
+--              seen as 0 and are READ AS queued, eta, quality - the order the named fields
+--              would give, not something a capture has shown.
+local JOB_KIND = { r = "ready", q = "queues", p = "pending_builds", b = "builds", d = "dismantler", a = "automation" }
 local function commit_jobs(gen)
   local g = JOBGEN[gen]
   if not g then return false end
@@ -1517,8 +1538,12 @@ local function commit_jobs(gen)
     local c = g.chunks[i]
     if c.kind == "l" then
       new.queue_total, new.queue_cap = c.list[1], c.list[2]
+      new.dismantler_slots, new.dismantler_queued = c.list[3], c.list[4]      -- nil before 11 Dec: no line
+      new.dismantler_eta, new.dismantler_quality = c.list[5], c.list[6]
     else
-      local into = new[JOB_KIND[c.kind] or ""]
+      local name = JOB_KIND[c.kind]
+      if name and not new[name] then new[name] = {} end
+      local into = name and new[name]
       local unnamed = not into
       if unnamed then odd[c.kind] = odd[c.kind] or {}; into = odd[c.kind] end
       for _, x in ipairs(c.list) do

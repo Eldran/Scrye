@@ -882,7 +882,8 @@ gmcp("Craft.Event", '{ "finished": [ { "quality": 1, "building": "Cybernetics La
 check(said("Cybernetics Lab finished Smart Alloy Ring of Might (crude) - scrapped"), "synthetic: a scrapped item says so")
 gmcp("Craft.Jobs", '{ "full": 1, "jobs_d5_1_2_a": [ { "scrap": 0, "reserve": 0, "idle": 0, "recipient": "", "collect": 1, "enabled": 1 } ] }')
 gmcp("Craft.Jobs", '{ "full": 1, "jobs_d5_2_2_b": [ { "tier": 3, "due": 1796002200, "building": "Strip Mines" } ] }'); fire_timers()
-check(has("raw", "kind a [{collect=1, enabled=1, idle=0, recipient=, reserve=0, scrap=0}]"), "synthetic: the settings chunk is shown whole once a setting is on")
+check(has("status", "Automation   @{success}on@{}") and has("status", "collect") and not has("raw", "kind a"),
+  "synthetic: the settings chunk is the Automation line once a setting is on (0.19.0; the Raw tab before)")
 check(has("status", "Strip Mines@{}          @{#6CCB5F}T2@{}@{warning}   building T3, 12h 00m@{}") and not has("status", "building T3, 12h 00m@{}@{dim}   T3:"), "synthetic: a building under way shows its countdown, not the cost of the step it is on")
 gmcp("Craft.Skills", '{ "full": 1, "skills_7": { "augmetics": { "rank": 3, "train_abbr": "dnt", "train_cost": 16, "trained": 3, "xp_rank": 3, "unlocked": 1, "train_realm": "Science", "train_have": 20479, "can_train": 0, "to_next": 144, "train_tier": 1, "autotrain": 1, "into": 6 } } }'); fire_timers()
 check(has("skills", "16 dnt T1@{}@{success} auto@{}"), "synthetic: a skill on autotrain is marked")
@@ -1062,6 +1063,45 @@ do
   gmcp("Craft.Jobs", JOBS_FULL); fire_timers()
   check(not st("status"):find("Dismantler", 1, true) and not st("status"):find("Automation", 1, true), "a Craft.Jobs without them shows neither line")
 end
+
+-- 0.19.0. The Dismantler and automation in the chunks (Goran, 13 Dec 2026): generation 985
+-- of gmcp-fields-Goran-20261213-205609, all nine chunks VERBATIM - r r r r d a q b l.
+do
+  local G985 = {
+  '{ "full": 1, "jobs_985_1_9_r": [ { "expires": 1797238693, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_weapon", "name": "Plasma Cell Vibro-Knife" }, { "expires": 1797238697, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_armour", "name": "Smart Alloy Helm" }, { "expires": 1797242641, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_weapon", "name": "Plasma Cell Vibro-Knife" } ] }',
+  '{ "full": 1, "jobs_985_2_9_r": [ { "expires": 1797242645, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_armour", "name": "Smart Alloy Helm" }, { "expires": 1797246589, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_weapon", "name": "Plasma Cell Vibro-Knife" }, { "expires": 1797246593, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_armour", "name": "Smart Alloy Helm" } ] }',
+  '{ "full": 1, "jobs_985_3_9_r": [ { "expires": 1797248382, "quality": 1, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/brew", "name": "Brace Stim" }, { "expires": 1797250537, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_weapon", "name": "Plasma Cell Vibro-Knife" }, { "expires": 1797250541, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_armour", "name": "Smart Alloy Helm" } ] }',
+  '{ "full": 1, "jobs_985_4_9_r": [ { "expires": 1797254485, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_weapon", "name": "Plasma Cell Vibro-Knife" }, { "expires": 1797254489, "quality": 1, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_armour", "name": "Smart Alloy Helm" }, { "expires": 1797262200, "quality": 1, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/brew", "name": "Brace Stim" } ] }',
+  '{ "full": 1, "jobs_985_5_9_d": [ { "ready": 1, "total": 0, "out": "2 Venom Sacs, 3 Nightmare Mold", "left": 0, "name": "2 finished" } ] }',
+  '{ "full": 1, "jobs_985_6_9_a": [ { "scrap": 0, "reserve": 0, "idle": 0, "recipient": "", "collect": 0, "enabled": 0 } ] }',
+  '{ "full": 1, "jobs_985_7_9_q": [ { "current_name": "Brace Stim", "current_due": 1797189508, "items": "Brace Stim, Brace Stim", "building": "Chem Synthlab", "current_duration": 13643, "cap": 5, "stalled": 0, "current_id": "stim_block_1", "depth": 2, "shortfall": "" } ] }',
+  '{ "full": 1, "jobs_985_8_9_b": [ { "building": "Logistics Depot", "duration": 43200, "due": 1797191879, "tier": 3 } ] }',
+  '{ "full": 1, "jobs_985_9_9_l": [ 2, 40, 51, 0, 0, 0 ] }' }
+  for _, fn in ipairs(connect_hooks) do fn() end
+  fire_timers()
+  for i = 1, 8 do gmcp("Craft.Jobs", G985[i]) end; fire_timers()
+  check(not has("status", "Dismantler"), "0.19.0: nothing of a generation shows before its last chunk")
+  gmcp("Craft.Jobs", G985[9]); fire_timers()
+  check(has("status", "Queue        2/40"), "0.19.0: the l chunk's first two numbers are still the queue")
+  check(has("status", "Dismantler   @{dim}0@{}/51@{dim} queued@{}"), "0.19.0: its third is the Dismantler's slots (" .. (st("status"):match("Dismantler[^\n]*") or "?") .. ")")
+  check(has("status", "  2 finished       @{success}ready@{}@{dim}   gave @{}2 Venom Sacs, 3 Nightmare Mold"),
+    "0.19.0: a finished lot (chunk d) is listed under it with what it gave")
+  check(has("status", "Automation   @{dim}off@{}"), "0.19.0: the a chunk is the Automation line, off as it was sent")
+  check(not has("raw", "kind d") and not has("raw", "kind a") and st("raw"):find("nothing unexplained", 1, true) ~= nil, "0.19.0: neither is left on the Raw tab")
+  check(has("status", "12 to collect") and has("status", "Chem Synthlab      Brace Stim") and has("status", "Logistics Depot"),
+    "0.19.0: the rest of the generation - twelve ready, the queue, the build - is as before")
+  -- SYNTHETIC from here: a piece still being worked and a filled queue have not been captured
+  gmcp("Craft.Jobs", '{ "full": 1, "jobs_990_1_2_d": [ { "ready": 0, "total": 600, "out": "", "left": 125, "name": "Rusty Sword" }, { "ready": 0, "total": 600, "out": "", "left": 0, "name": "Bent Helm" }, { "ready": 0, "total": 0, "out": "", "left": 0, "name": "" } ] }')
+  gmcp("Craft.Jobs", '{ "full": 1, "jobs_990_2_2_l": [ 0, 40, 51, 2, 725, 1 ] }'); fire_timers()
+  check(has("status", "Dismantler   @{info}2@{}/51@{dim} queued@{}") and st("status"):find("done in @{}12m 05s", 1, true) ~= nil, "synthetic: queued pieces and the time left, read from the fourth and fifth numbers (" .. (st("status"):match("Dismantler[^\n]*") or "?") .. ")")
+  check(select(2, st("status"):gsub("@{dim}waiting@{}", "")) == 1, "synthetic: an entry with no name and nothing given is not a line")
+  check(st("status"):find("  Rusty Sword      2m 05s", 1, true) ~= nil and has("status", "  Bent Helm        @{dim}waiting@{}"),
+    "synthetic: a piece being worked shows its time, one behind it waits (" .. (st("status"):match("  Rusty Sword[^\n]*") or "?") .. ")")
+  check(not has("status", "2 finished") and not has("status", "Automation"), "synthetic: a new generation replaces the lot and the switches of the last")
+  gmcp("Craft.Jobs", '{ "full": 1, "jobs_991_1_1_l": [ 3, 40 ] }'); fire_timers()
+  check(has("status", "Queue        3/40") and not has("status", "Dismantler"), "synthetic: a two-number l chunk, as before 11 Dec, says nothing of the Dismantler")
+end
+
 
 print(string.format("craft_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
