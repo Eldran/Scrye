@@ -995,6 +995,7 @@ doesn't exist on 3K, so nothing was left for them to read.)
 | `gt` · `gtsys` | 3S Gentech |
 | `elhud` | 3S Elemental |
 | `bshud` | 3S Bladesinger |
+| `nchud` | 3S Necromancer |
 | `shhud` · `shaman skill` | 3S Shaman |
 | `balhud` | 3S Balatro |
 | `mhud` | 3S Mercenary |
@@ -1489,7 +1490,7 @@ A Viking gets HP / Seid / Vig / Rad by their own named keys. A **Cyborg** gets H
 power is the resource and heat is what stops you spending it. A **Gentech** gets HP / PU / CPC, its
 two guild pools. A **Mage** gets HP / SP / Umbra / Conc — SP is real for a mage, spells cost it, so it
 keeps its bar and the two guild pools follow. A **Juggernaut** gets HP / SP / Heat / Stim, heat and stims
-as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. A **Shaman** gets HP / SP / Vis / Vis Major, its two pools under the server's own names. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
+as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. A **Shaman** gets HP / SP / Vis / Vis Major, its two pools under the server's own names. A **Necromancer** gets HP / SP / NP, its necro points. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
 pools, labelled with the server's own names for them — so any guild's bars come out right without
 the plugin having to know that guild exists. On GMCP the Viking and generic sets carry a fifth
 gauge, **Coffin**; the Cyborg set carries it as its fourth.
@@ -1505,6 +1506,7 @@ gauge, **Coffin**; the Cyborg set carries it as its fourth.
 | `vitals guild elemental` | Pin the Elemental set regardless. |
 | `vitals guild bladesinger` | Pin the Bladesinger set regardless. |
 | `vitals guild shaman` | Pin the Shaman set regardless. |
+| `vitals guild necromancer` | Pin the Necromancer set regardless. |
 | `vitals guild generic` | Pin the generic set regardless. |
 
 The **Settings** tab has the same choices as buttons, and says which set is active, which feed it's
@@ -1975,6 +1977,42 @@ The Bladesinger guild HUD, from the guild's GMCP feed. Four tabs:
 The two clocks are timed from what the server sends, so the time left appears after about
 twenty seconds of watching. A character that `gswap`s keeps its last bladesinger figures on the
 panel, with a line saying which guild it is in now.
+
+---
+
+### 3S Necromancer — `nchud`
+
+The Necromancer guild HUD, from the guild's own GMCP feed (`info gmcp` in game describes it).
+Four tabs:
+
+- **Status** — your title, form and class; your **circle** (the guild level) and the percent of the
+  way to the next: at 100% you have the gxp to advance, and past 200% the row says how many
+  levels the size of this one that gxp would pay for; **necro points** and **open memory globes** as bars;
+  the **Repower** clock with the time until it turns; the hp and sp fuses, regen, and worth /
+  protection / veil; the **charges** — teleports, glamors and deathsaves, amber when none are
+  left — and your death favor; while there is a fight, the enemy under the guild's short name
+  for it with its condition (perfect, bruises, bleeding, emergency, Death — greener the worse it
+  is doing) and your rage; and the eight **reagents**.
+- **Powers** — every repower-restricted power: ready, used, or not usable in this form, with
+  the charges it holds and, for Corpsecion, the time until its reset. Under it, what you have
+  memorized this cycle — each power with its tier and how many — and the globe count.
+- **Undead** — your follower, your familiar, the preserved corpses you carry, your bloodkin,
+  and your last fifteen kills, newest first, each with its time and class. Above them: how many
+  kills are logged, and the class of the fifteen added up with the average beside it.
+- **Setup** — wimpy, comtrance, the shadowsave and deathguard with their command and the hp
+  they fire below, the display toggles (hscan, gscan,
+  highlight, gbrief, gore), your sponsor, join date, recruits and avenged deaths, and any field
+  the guild sends that the plugin has no row for yet, under the server's own name.
+
+`nchud` prints the Status page into the output window.
+
+Hit points, spell points and the coffin are not part of the guild's feed — **3S Vitals** draws
+them, with necro points beside them. The repower clock moves a percent at a time, so the time
+left appears once it has been seen to step twice. A character that `gswap`s keeps its last
+necromancer figures on the panel, with a line saying which guild it is in now.
+
+A follower, a bloodkin, a rage and a used power have not been seen on the wire yet: those rows
+are drawn from the guild's description of them and show whatever the server sends.
 
 ---
 
