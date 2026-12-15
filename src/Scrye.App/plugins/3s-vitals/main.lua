@@ -191,6 +191,23 @@ local function shaman_set(gmcp, gp1, gp2)
   return nil   -- no MIP shape seen for this guild
 end
 
+-- Necromancer (capture: Biffen, Joakim's own, 14 Dec 2026). Necro points are the guild pool,
+-- np against np_max on Guild.State - the max only in the whole message at login, which the
+-- state store keeps, because Guild.State speaks in snapshots and deltas for this guild. The
+-- guild's feed says in so many words that hp, sp and the coffin are Char.Vitals' to carry,
+-- so those bind there. SP is real and can sit above its max (780 of 672 in the capture).
+local function necromancer_set(gmcp)
+  if gmcp then
+    return {
+      { "HP",     "char.vitals.hp",     "char.vitals.maxhp"      },
+      { "SP",     "char.vitals.sp",     "char.vitals.maxsp"      },
+      { "NP",     "guild.state.np",     "guild.state.np_max"     },
+      { "Coffin", "char.vitals.coffin", "char.vitals.coffin_max" },
+    }
+  end
+  return nil   -- no MIP shape seen for this guild
+end
+
 local function generic_set(gmcp, gp1, gp2)
   if gmcp then
     return {
@@ -255,10 +272,11 @@ local function build(set, gmcp, why)
               { text = "Elemental", action = function() set_pref("elemental") end },
               { text = "Bladesinger", action = function() set_pref("bladesinger") end },
               { text = "Shaman", action = function() set_pref("shaman") end },
+              { text = "Necromancer", action = function() set_pref("necromancer") end },
               { text = "Generic", action = function() set_pref("generic") end },
           } },
           { type = "label", color = "dim",
-            text = "Auto reads the feed (guild.state.guild / the vik.* keys). Viking gets HP/Seid/Vig/Rad, Cyborg gets HP/Power/Heat, Gentech gets HP/PU/CPC, Mage gets HP/SP/Umbra/Conc, Juggernaut gets HP/SP/Heat/Stim, Elemental gets HP/SP/Energy, Bladesinger gets HP/SP/Nekra/Sokra, Shaman gets HP/SP/Vis/Vis Major, and Generic labels the GP bars with the server's own names for your guild. ('vitals guild auto|viking|cyborg|gentech|mage|juggernaut|elemental|bladesinger|shaman|generic' works too.)" },
+            text = "Auto reads the feed (guild.state.guild / the vik.* keys). Viking gets HP/Seid/Vig/Rad, Cyborg gets HP/Power/Heat, Gentech gets HP/PU/CPC, Mage gets HP/SP/Umbra/Conc, Juggernaut gets HP/SP/Heat/Stim, Elemental gets HP/SP/Energy, Bladesinger gets HP/SP/Nekra/Sokra, Shaman gets HP/SP/Vis/Vis Major, Necromancer gets HP/SP/NP, and Generic labels the GP bars with the server's own names for your guild. ('vitals guild auto|viking|cyborg|gentech|mage|juggernaut|elemental|bladesinger|shaman|necromancer|generic' works too.)" },
       } },
     },
   }
@@ -275,7 +293,7 @@ local function apply()
   -- also carries `guild` for a cyborg but NOT for a viking, so it is not a
   -- dependable source - noted rather than used.)
   local gname = gmcp and (scrye.getState("guild.state.guild") or ""):lower() or ""
-  local is_viking, is_cyborg, is_gentech, is_mage, is_jugg, is_elem, is_blade, is_shaman
+  local is_viking, is_cyborg, is_gentech, is_mage, is_jugg, is_elem, is_blade, is_shaman, is_necro
   if gmcp then
     is_viking = gname == "viking"
     is_cyborg = gname == "cyborg"
@@ -285,6 +303,7 @@ local function apply()
     is_elem = gname == "elemental"
     is_blade = gname == "bladesinger"
     is_shaman = gname == "shaman"
+    is_necro = gname == "necromancer"
   else
     is_viking = (scrye.getState("vik.mseid") or "") ~= ""
   end
@@ -293,7 +312,7 @@ local function apply()
     choice = (is_viking and "viking") or (is_cyborg and "cyborg")
           or (is_gentech and "gentech") or (is_mage and "mage") or (is_jugg and "juggernaut")
           or (is_elem and "elemental") or (is_blade and "bladesinger")
-          or (is_shaman and "shaman") or "generic"
+          or (is_shaman and "shaman") or (is_necro and "necromancer") or "generic"
   end
 
   -- A guild with no GMCP has no known shape, so it falls through to generic
@@ -306,9 +325,13 @@ local function apply()
   if choice == "elemental" and not elemental_set(gmcp) then choice = "generic" end
   if choice == "bladesinger" and not bladesinger_set(gmcp) then choice = "generic" end
   if choice == "shaman" and not shaman_set(gmcp, "", "") then choice = "generic" end
+  if choice == "necromancer" and not necromancer_set(gmcp) then choice = "generic" end
 
   local set, why
-  if choice == "shaman" then
+  if choice == "necromancer" then
+    set = necromancer_set(gmcp)
+    why = "Necromancer"
+  elseif choice == "shaman" then
     local gp1 = scrye.getState("guild.state.gp1_name") or ""
     local gp2 = scrye.getState("guild.state.gp2_name") or ""
     if gp1 == "" then gp1 = "Vis" end
@@ -366,7 +389,7 @@ set_pref = function(v)
 end
 
 scrye.addAlias{
-  pattern = "^vitals guild (auto|viking|cyborg|gentech|mage|juggernaut|elemental|bladesinger|shaman|generic)$", regex = true,
+  pattern = "^vitals guild (auto|viking|cyborg|gentech|mage|juggernaut|elemental|bladesinger|shaman|necromancer|generic)$", regex = true,
   run = function(v) set_pref(v) end,
 }
 

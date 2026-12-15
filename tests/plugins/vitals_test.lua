@@ -169,7 +169,7 @@ do
   local labels = {}
   for _, b in ipairs(btns or {}) do labels[#labels + 1] = b.text end
   local joined = table.concat(labels, ",")
-  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Shaman,Generic",
+  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Shaman,Necromancer,Generic",
     "settings: a button per guild set, Auto first (got " .. joined .. ")")
 end
 btns[2].action()   -- "Viking"
@@ -472,6 +472,71 @@ do
   fresh_client(); dofile(PLUGIN)
   set_alias("shaman")
   check(gauge("HP") ~= nil and gauge("Vis") == nil and mode():find("Generic", 1, true) ~= nil, "shaman: pinned on MIP falls back to the generic set")
+end
+
+-- =====================================================================
+-- Necromancer (Biffen's capture, 14 Dec 2026): np / np_max on Guild.State; hp, sp and the
+-- coffin from Char.Vitals, as the guild's feed says they are. Values verbatim: hp 1198/1198,
+-- sp 780/672 (over its max), coffin 0/5, np 10/10.
+do
+  fresh_client(); dofile(PLUGIN)
+  state["char.vitals.hp"] = 1198
+  state["char.vitals.maxhp"] = 1198
+  state["char.vitals.sp"] = 780
+  state["char.vitals.maxsp"] = 672
+  state["char.vitals.coffin"] = 0
+  state["char.vitals.coffin_max"] = 5
+  state["guild.state.guild"] = "necromancer"
+  state["guild.state.np"] = 10
+  state["guild.state.np_max"] = 10
+  prompt()
+  check(gauge("NP") ~= nil and gauge("NP").value == "guild.state.np" and gauge("NP").max == "guild.state.np_max",
+    "necromancer: NP is bound to guild.state.np against np_max")
+  check(gauge("HP").value == "char.vitals.hp" and gauge("SP").value == "char.vitals.sp" and gauge("SP").max == "char.vitals.maxsp"
+    and gauge("Coffin").value == "char.vitals.coffin", "necromancer: hp, sp and the coffin from Char.Vitals")
+  do
+    local order = {}
+    for _, g in ipairs(gauges()) do order[#order + 1] = g.text end
+    check(table.concat(order, ",") == "HP,SP,NP,Coffin,Enemy", "necromancer: HP, SP, NP, Coffin, then the enemy (" .. table.concat(order, ",") .. ")")
+  end
+  check(gauge("GP1") == nil and gauge("Vis") == nil and gauge("Nekra") == nil and gauge("Seid") == nil, "necromancer: not the generic set, nor another guild's")
+  check(mode():find("Necromancer", 1, true) ~= nil and mode():find("auto", 1, true) ~= nil, "necromancer: the Settings line names the set (" .. mode() .. ")")
+  local builds = panel_builds
+  prompt(); prompt()
+  check(panel_builds == builds, "necromancer: no rebuild while nothing changed")
+  -- the capture opens as a druid, which has no set of its own, and joins the necromancers
+  state["guild.state.guild"] = "druid"
+  prompt()
+  check(gauge("NP") == nil and gauge("GP1") ~= nil, "necromancer: a druid gets the generic set")
+  state["guild.state.guild"] = "necromancer"
+  prompt()
+  check(gauge("NP") ~= nil and gauge("GP1") == nil, "necromancer: and the swap is followed")
+  set_alias("generic")
+  check(gauge("NP") == nil and gauge("GP1") ~= nil, "necromancer: 'vitals guild generic' still overrides")
+  set_alias("necromancer")
+  check(gauge("NP") ~= nil and store["guild"] == "necromancer" and mode():find("pinned", 1, true) ~= nil, "necromancer: 'vitals guild necromancer' pins it")
+  do
+    local pat = ""
+    for _, a in ipairs(aliases) do if tostring(a.pattern):find("^%^vitals guild ") then pat = a.pattern end end
+    check(pat:find("|necromancer|", 1, true) ~= nil, "necromancer: the alias takes 'vitals guild necromancer' (" .. pat .. ")")
+  end
+  -- the Settings button drives the same path
+  fresh_client(); dofile(PLUGIN)
+  state["char.vitals.hp"] = 1198
+  for _, tab in ipairs(panel.tabs) do
+    if tab.title == "Settings" then
+      for _, w in ipairs(tab.widgets) do
+        if w.type == "buttonrow" then
+          for _, b in ipairs(w.buttons) do if b.text == "Necromancer" then b.action() end end
+        end
+      end
+    end
+  end
+  check(gauge("NP") ~= nil and store["guild"] == "necromancer", "necromancer: the button pins the set")
+  -- on MIP there is no known shape: the pin falls back to generic, not to nothing
+  fresh_client(); dofile(PLUGIN)
+  set_alias("necromancer")
+  check(gauge("HP") ~= nil and gauge("NP") == nil and mode():find("Generic", 1, true) ~= nil, "necromancer: pinned on MIP falls back to the generic set")
 end
 
 print(string.format("vitals_test: %d passed, %d failed", pass, fail))
