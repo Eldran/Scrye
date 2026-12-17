@@ -3044,7 +3044,7 @@ end
 --     Their 'cs trail' had the arrival, then nothing for seven seconds, then the step that
 --     went out when they typed 'look'.
 do
-  local function ran_into(rest) return fire_trigger("(?:>", rest) end
+  local function ran_into(rest) return fire_trigger("+(\\S", rest) end
   local ERM = "Erm arrives, following Akida."
 
   fresh_client(); dofile(PLUGIN)
@@ -3130,6 +3130,72 @@ end
 -- 11. THE PROPERTY. Across the whole suite, the bot never asks the MUD to re-describe
 --     a room: '!glance' produces no Room.Info, so sending it would be asking for silence.
 local glanced = false
+-- 80. The header of the room we are already leaving (2.6.2). From a player's 'cs trail',
+--     16 Dec 2026:    = Room.Info (s,w)  now [6 4 0]  /  > s  from [6 4 0]  /
+--     = header (s,w)  now [6 3 0]  /  MISMATCH at [6 3 0]: map n,s, room s,w
+--     GMCP confirmed the arrival and armed the next step, a prompt sent it, and THEN the
+--     room's own header printed - and confirmed the step that had only just left.
+do
+  local function hdr(ex) return fire_trigger("Layer", ex) end
+  local function trail_text() clear(); csg("trail"); return table.concat(printed, "\n") end
+  local function count(text, needle) return select(2, text:gsub(needle, "")) end
+
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); hdr("n,s"); prompt()          -- the step out of the first room
+  check(#sent == 1, "(a step is out)")
+  room(L3_NSE); arm()                               -- it lands: Room.Info, Room.Map - armed
+  sent = {}
+  prompt()                                          -- a prompt in the gap before the header
+  check(#sent == 1 and DIRS[sent[1]] ~= nil, "(the next step leaves on it)")
+  hdr("e,n,s")                                      -- ...and now the header of the room just left
+  local tr = trail_text()
+  check(tr:find("header (e,n,s) of the room we are leaving: not an arrival", 1, true) ~= nil
+        and count(tr, "= header") == 0 and count(tr, "= Room%.Info") == 1,
+        "the header of the room GMCP already described does not confirm the step that left before it printed")
+  check(not tr:find("MISMATCH", 1, true), "...so there is no mismatch")
+  room(L3_NS)                                       -- the step's real arrival
+  tr = trail_text()
+  check(count(tr, "= Room%.Info") == 2 and count(tr, "= header") == 0 and not tr:find("MISMATCH", 1, true),
+        "the step is confirmed once, by its own room")
+
+  -- a header that reads differently from the room GMCP described is the next room's: an arrival
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); hdr("n,s"); prompt()
+  room(L3_NSE); arm(); prompt()                     -- stepped on before the header again
+  hdr("n,s")                                        -- not e,n,s: this is where the step landed
+  tr = trail_text()
+  check(count(tr, "= header %(n,s%)") == 1 and not tr:find("not an arrival", 1, true),
+        "a header with other exits than the room just described is taken for the arrival it is")
+
+  -- the usual order is untouched: header before the prompt, then a corridor step told by its header alone
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); hdr("n,s"); prompt()
+  room(L3_NSE); arm(); hdr("e,n,s"); prompt()       -- described, header, THEN the step
+  hdr("e,n,s")                                      -- the next room looks the same: no GMCP, only this
+  tr = trail_text()
+  check(count(tr, "= header %(e,n,s%)") == 1 and not tr:find("not an arrival", 1, true),
+        "with the header printed before the step, the next identical header is an arrival")
+
+  -- a header owed for more than a few seconds is no longer waited for
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("auto on")
+  room(L3_NS); arm(); hdr("n,s"); prompt()
+  room(L3_NSE); arm(); prompt()
+  for _ = 1, 6 do tick() end
+  hdr("e,n,s")
+  tr = trail_text()
+  check(count(tr, "= header %(e,n,s%)") == 1, "six seconds on, a header is an arrival again")
+
+  -- an arrival told by Room.Map alone (Room.Info withheld) owes its header too
+  local header_pat
+  for _, tg in ipairs(triggers) do if tg.pattern:find("Layer", 1, true) then header_pat = tg.pattern end end
+  check(header_pat ~= nil and header_pat:find("^(?:>\\s*)*(?:=S=)?Layer", 1, true) ~= nil,
+        "the header trigger takes a line the prompt ran into: " .. tostring(header_pat))
+end
+
 for _, c in ipairs(every_sent) do if c:find("glance", 1, true) then glanced = true end end
 check(not glanced, "!glance is never sent, all suite long")
 

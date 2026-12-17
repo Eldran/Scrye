@@ -961,6 +961,7 @@ local function on_room_info(json)
     if p2 then pos = p2 end
     add_room(pos)
     trail(string.format("  = Room.Info (%s)  now [%d %d %d]", exits_word(keys), pos.x, pos.y, pos.z))
+    cs_flags.owed = { at = now, word = exits_word(keys) }    -- this room's header is still to print
     plan.idx = plan.idx + 1
     plan.awaiting = false
     last_typed = nil          -- our step, not yours: do not let it explain a later move
@@ -1787,6 +1788,7 @@ local function on_room_map(json)
   if p2 then pos = p2 end
   add_room(pos)
   trail(string.format("  = Room.Map  now [%d %d %d]", pos.x, pos.y, pos.z))
+  cs_flags.owed = { at = now }       -- this room's header is still to print (its exits not told yet)
   plan.idx = plan.idx + 1
   plan.awaiting = false
   last_typed = nil
@@ -1837,6 +1839,28 @@ local function on_sea_header(exitstr)
   obs.exits_at = now
   if lost then lost_check(false) end
   if paused then return end
+
+  -- THE HEADER OF THE ROOM WE ARE ALREADY LEAVING (2.6.2). GMCP describes a room before the
+  -- MUD prints it, so Room.Info / Room.Map confirm an arrival a line or more AHEAD of that
+  -- room's header - and Room.Map arms the next step. A prompt that lands in that gap (the
+  -- one still owed from the room before, shown only when the next text arrives; a second
+  -- prompt after a companion's line) sends the step, and then this header - the room we
+  -- stand in, not the one we are walking to - found a step awaiting and confirmed it. pos
+  -- ran a room ahead with the old room's exits, the next arrival was a MISMATCH, and a
+  -- few of those were "map went bad: relearning from here" (a player's cs trail, 16 Dec
+  -- 2026: "= Room.Info (s,w) now [6 4 0]", "> s", "= header (s,w) now [6 3 0]").
+  -- So a GMCP-confirmed arrival OWES a header, and the next one to print within a few
+  -- seconds is that room's: with a step already out it confirms nothing. Where Room.Info
+  -- told the room's exits the header must also read the same - a different list is the
+  -- next room's, and is the arrival after all.
+  local owed = cs_flags.owed
+  cs_flags.owed = nil
+  if owed and now - owed.at <= 5 and plan and plan.awaiting
+     and (owed.word == nil or owed.word == exits_word(keys)) then
+    trail(string.format("  header (%s) of the room we are leaving: not an arrival", exits_word(keys)))
+    if #keys > 0 then set_exits(keys) end
+    return                           -- and not armed: a step is in flight
+  end
 
   local confirmed = false
   if plan and plan.awaiting then
@@ -3081,7 +3105,10 @@ end
 --     =S=Layer three of the Sea of Chaos (s,n)                   =S=
 -- and a pattern anchored on "Layer" misses every one of them. That would have handed the
 -- corridor stall straight back to anyone who had not turned the markers off.
-scrye.addTrigger{ pattern = [[^(?:=S=)?Layer \w+ of the Sea of Chaos \(([^)]*)\)]], regex = true,
+-- ...and an optional prompt in front (2.6.2): "> Layer two of the Sea of Chaos (e,w)" is the
+-- prompt of the room before with this room's header run into it. Missing it there left
+-- the header owed above to be paid by the NEXT room's.
+scrye.addTrigger{ pattern = [[^(?:>\s*)*(?:=S=)?Layer \w+ of the Sea of Chaos \(([^)]*)\)]], regex = true,
   run = function(ex) on_sea_header(ex or "") end }
 
 -- A wimpy retreat, which names the direction it dragged you. GMCP reports the room that
