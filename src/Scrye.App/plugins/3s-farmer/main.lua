@@ -569,9 +569,33 @@ end
 -- here - and, with a stranger in the room, not on the always-list either (the stranger
 -- rule: hands off, unless the mob is one you fight regardless). `despite_stranger` asks
 -- the same question with the stranger rule off - what WOULD be fought - for the notes.
+--
+-- A STRANGER NOBODY LISTS (1.17.0). A player who is invisible is left out of Room.Contents
+-- altogether - and of the room as the MUD prints it - so the stranger rule never saw them
+-- and the patrol swung at a mob they were fighting (a player's report and capture, 16 Dec
+-- 2026: one room's Room.Contents with and without its "player" entry, the unseen one's
+-- "A grimare under the control of Tmx" and spell clutter there both times). Two things
+-- still give them away:
+--   * the map. Room.Map draws 'p' for a room with a player in it, seen or not - but not
+--     for the room you stand in, which is '@'. So a 'p' the grid showed on a room within
+--     the last UNSEEN.keep seconds, when you then stand in that room and the roster lists
+--     no party member to explain it, is a stranger out of sight;
+--   * what they brought. A monster "under the control of <Name>" is somebody's creature:
+--     its master is here unless that is you or party. (Until the farmer has learned your
+--     own name - see ME - this half is off, or your own creature would park you.)
+-- Either one is the stranger rule exactly as for a player in plain view. It errs toward
+-- hands off: a player who walked out a moment before you came in costs one room's mobs.
+local UNSEEN = { sight = {}, keep = 90 }     -- room num -> clock stamp the grid last showed a player there
+local function stranger()
+  if B.player then return true, "a player is here" end
+  if B.owner then return true, B.owner .. " is here unseen (their creature is)" end
+  if not B.ghost then return false end
+  for _, name in ipairs(B.players or {}) do if in_party(name) then return false end end   -- the 'p' was company
+  return true, "the map showed a player here that the room does not list"
+end
 local function fightable(name, despite_stranger)
   return not is_excluded(name) and not in_party(name) and not B.skip[name]
-     and (despite_stranger or not B.player or is_always(name))
+     and (despite_stranger or not stranger() or is_always(name))
 end
 local function pick_from_roster(despite_stranger)
   if S.seek then return nil end                  -- a search fights nothing it is not made to
@@ -703,8 +727,8 @@ local function los_scan(rows)
     if not line or c < 1 or c > #line then return " " end
     return line:sub(c, c)
   end
-  local out = { mobs = {}, players = {} }
   local seen = { [here] = true }
+  local out = { mobs = {}, players = {}, seen = seen }   -- seen: every room the grid named
   local queue, qi = { { num = here, r = at_r, c = at_c } }, 1
   while queue[qi] do
     local cur = queue[qi] ; qi = qi + 1
@@ -770,6 +794,10 @@ local function on_room_map(json)
   local ok, t = pcall(scrye.json.decode, json)
   if not ok or type(t) ~= "table" then return end
   B.los = los_scan(t.rows)
+  -- a room the grid names WITHOUT its 'p' has been left: only the newest look counts
+  if B.los then
+    for num in pairs(B.los.seen) do UNSEEN.sight[num] = B.los.players[num] and now or nil end
+  end
 end
 
 -- The next room worth standing in. First choice: the NEAREST reachable in-area room the
@@ -905,8 +933,9 @@ local function blocker()
   end
   local name = next_target()
   if name then return "about to attack " .. name end
-  local held = B.player and pick_from_roster(true)
-  if held then return "a player is here - leaving " .. held .. " alone" end
+  local strange, why_strange = stranger()
+  local held = strange and pick_from_roster(true)
+  if held then return why_strange .. " - leaving " .. held .. " alone" end
   if S.step then return "stepping " .. S.step.dir end
   return nil
 end
@@ -1081,6 +1110,9 @@ local function on_room_info(json)
     -- not "quiet" in this sense: an 'm' appearing there is something new, worth a look.
     B.left = { num = here, quiet = #B.mobs > 0 and pick_from_roster(true) == nil }   -- B.mobs is still that room's
     B.skip = {} ; B.kwidx = {} ; B.los = nil   -- give-ups, keyword tries and the LOS picture are per room
+    -- did the grid show a player in the room we are walking into? (see stranger())
+    B.ghost = UNSEEN.sight[num] ~= nil and now - UNSEEN.sight[num] <= UNSEEN.keep
+    B.owner = nil
     if S.recheck and num ~= S.recheck then S.recheck = nil end   -- moved on before its Contents came
   end
 
@@ -1206,6 +1238,7 @@ local function on_room_contents(json)
     B.count = {}
     B.player = false
     B.players = {}        -- every player listed, party or not, for the roster
+    B.owner = nil         -- the master of a creature listed here, when that is a stranger
   end
   if type(info.items) ~= "table" then return end
   for _, it in ipairs(info.items) do
@@ -1216,6 +1249,8 @@ local function on_room_contents(json)
         if kind == "monster" then
           if not B.count[name] then B.mobs[#B.mobs + 1] = name end
           B.count[name] = (B.count[name] or 0) + (tonumber(it.count) or 1)
+          local master = name:match("under the control of ([%a'%-]+)")
+          if master and ME ~= "" and master:lower() ~= ME:lower() and not in_party(master) then B.owner = master end
         elseif kind == "player" then
           B.players[#B.players + 1] = name
           if not in_party(name) then B.player = true end
@@ -1286,9 +1321,10 @@ consider = function()
   if B.hunting or in_combat() then return end
   if not next_target() then
     -- a stranger holding the fists off something we would otherwise fight: say so once
-    if B.player and pick_from_roster(true) and not B.parked then
+    local strange, why_strange = stranger()
+    if strange and pick_from_roster(true) and not B.parked then
       B.parked = true
-      note("a player is here - leaving the room's mobs alone, walking on")
+      note(why_strange .. " - leaving the room's mobs alone, walking on")
       schedule_step()
     end
     return

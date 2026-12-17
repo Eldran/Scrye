@@ -3993,5 +3993,117 @@ do
   check(#decode(shared["graph"]).rooms == 2, "with the map plugin gone, the Farmer keeps its own graph again")
 end
 
+-- ============================================================
+-- 90. A stranger nobody lists (1.17.0). An invisible player is in neither Room.Contents nor
+--     the room as printed; the map still draws 'p' on their room, and what they brought
+--     ("... under the control of <Name>") is still listed. Either parks the fists.
+-- ============================================================
+do
+  local MOB = '{ "entry": 1, "full": 1, "items": [ { "type": "monster", "count": 1, "name": "Small cur" } ] }'
+  local function fresh()
+    fresh_client() ; load_plugin()
+    explore()                                 -- ends on 3 (Fence); 2 is the Yard, west
+  end
+  -- walked there by hand, the patrol started in the room: what the arrival knew is what counts
+  local function go(json) room(json) ; farm("start") ; sent = {} ; clear() end
+
+  -- the grid shows a player in the Yard; we walk in; the room lists a mob and nobody
+  fresh()
+  losmap({ "O-p-@" })
+  go(F2) ; contents(MOB) ; prompt()
+  check(no_kill(), "a 'p' on the map, then standing there with no player listed: hands off")
+  check(said("the map showed a player here that the room does not list - leaving the room's mobs alone"),
+        "... and it says why")
+  check((state["plugin.3s-farmer.counters"] or ""):find("Waiting\tthe map showed a player here", 1, true) ~= nil
+        or not (state["plugin.3s-farmer.counters"] or ""):find("Waiting", 1, true),
+        "... the Waiting row, when drawn, names the unseen player")
+
+  -- no 'p' on the map: the same room is fought as ever
+  fresh()
+  losmap({ "O-m-@" })
+  go(F2) ; contents(MOB) ; prompt()
+  check(not no_kill(), "no 'p' on the map: the mob is fought")
+
+  -- the 'p' was on ANOTHER room (the Barn, two west): the Yard is fought
+  fresh()
+  losmap({ "p-O-@" })
+  go(F2) ; contents(MOB) ; prompt()
+  check(not no_kill(), "a 'p' two rooms off does not park the room between")
+
+  -- the 'p' was a party member, listed on arrival: company, not a stranger
+  fresh()
+  farm("party bob") ; sent = {}
+  losmap({ "O-p-@" })
+  go(F2)
+  contents('{ "entry": 1, "full": 1, "items": [ { "type": "player", "count": 1, "name": "Bob the brave" }, { "type": "monster", "count": 1, "name": "Small cur" } ] }')
+  prompt()
+  check(not no_kill(), "the 'p' was party, and is listed: the mob is fought")
+
+  -- a later look that shows the room WITHOUT its 'p' takes the sighting back
+  fresh()
+  losmap({ "O-p-@" })
+  losmap({ "O-O-@" })
+  go(F2) ; contents(MOB) ; prompt()
+  check(not no_kill(), "the newest map no longer shows the player: fought")
+
+  -- the sighting goes stale: 2 minutes on, it is not a reason any more
+  fresh()
+  losmap({ "O-p-@" })
+  for _ = 1, 120 do tick() end
+  go(F2) ; contents(MOB) ; prompt()
+  check(not no_kill(), "a sighting two minutes old does not park the room")
+
+  -- the next room is judged afresh
+  fresh()
+  losmap({ "O-p-@" })
+  go(F2) ; contents(MOB) ; prompt()
+  farm("stop") ; go(F1) ; contents(MOB .. " ") ; prompt()
+  check(not no_kill(), "walking on from the unseen player's room: the next room is fought")
+
+  -- an always-mob is fought regardless, exactly as with a stranger in plain view
+  fresh()
+  farm("always cur") ; sent = {}
+  losmap({ "O-p-@" })
+  go(F2) ; contents(MOB) ; prompt()
+  check(not no_kill(), "an always-mob is fought with an unseen player there too")
+
+  -- somebody's creature. Until your own name is known the rule is off...
+  local PET = '{ "entry": 1, "full": 1, "items": [ { "type": "monster", "count": 1, "name": "A grimare under the control of Tmx" }, { "type": "monster", "count": 1, "name": "Small cur" } ] }'
+  fresh()
+  farm("exclude grimare") ; sent = {}
+  go(F2) ; contents(PET) ; prompt()
+  check(not no_kill(), "a creature, your own name not yet known: no rule (it could be yours)")
+  -- ... with it known, a stranger's creature means its master is here
+  store["me"] = "Duffman"
+  fresh_client(true) ; load_plugin()
+  explore() ; farm("exclude grimare")
+  go(F2) ; contents(PET) ; prompt()
+  check(no_kill() and said("Tmx is here unseen (their creature is) - leaving the room's mobs alone"),
+        "a stranger's creature in the room: hands off, and it names them")
+  -- your own creature is not a stranger's
+  store["me"] = "Tmx"
+  fresh_client(true) ; load_plugin()
+  explore() ; farm("exclude grimare")
+  go(F2) ; contents(PET) ; prompt()
+  check(not no_kill(), "your own creature: fought as ever")
+  -- a party member's creature is company
+  store["me"] = "Duffman"
+  fresh_client(true) ; load_plugin()
+  explore() ; farm("party tmx")
+  go(F2) ; contents(PET) ; prompt()
+  check(not no_kill(), "a party member's creature: fought as ever")
+  -- and the creature's room is forgotten on the next page-one roster
+  store["me"] = "Duffman"
+  fresh_client(true) ; load_plugin()
+  explore() ; farm("party -tmx")
+  go(F2) ; contents(PET) ; prompt()
+  check(no_kill(), "(Tmx a stranger again: parked)")
+  fresh_client(true) ; load_plugin()
+  explore()
+  go(F2) ; contents(PET) ; contents(MOB) ; prompt()     -- (before the prompt: a parked patrol has stepped on)
+  check(not no_kill(), "the creature gone from the roster: the mob is fought")
+  store["me"] = nil
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
