@@ -40,6 +40,12 @@
              "someone forgot". ScryeBadgeBg follows the scheme accent (ThemeService.Apply
              recomputes it); the other two are intentionally constant in every scheme. -->
         <SolidColorBrush x:Key="ScryeBadgeBg" Color="#D035C4D6" />
+        <!-- Chrome states; ThemeService.Apply recomputes all three for the scheme. ScryeHover: a
+             control under the pointer. ScryeAccentSoft: a control that is ON. ScryeOnAccent:
+             text on a solid accent fill. -->
+        <SolidColorBrush x:Key="ScryeHover" Color="#343C48" />
+        <SolidColorBrush x:Key="ScryeAccentSoft" Color="#20424D" />
+        <SolidColorBrush x:Key="ScryeOnAccent" Color="#0B1014" />
         <!-- Modal scrim: dims whatever is behind an overlay. Black in every scheme, including
              Light, because its job is to darken the background, not to match the palette. -->
         <SolidColorBrush x:Key="ScryeScrim" Color="#B0000000" />

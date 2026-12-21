@@ -153,6 +153,13 @@ public static class ThemeService
         // than a solid block. ScryeScrim and ScryeOnBar are deliberately not set here — they
         // are constant across schemes and live only in App.axaml.
         r["ScryeBadgeBg"] = new SolidColorBrush(Color.FromArgb(0xD0, s.Accent.R, s.Accent.G, s.Accent.B));
+        // Chrome states (21 Dec 2026), mixed rather than translucent so they read the same over
+        // any surface: a control under the pointer, a control that is ON (a tint of the accent,
+        // not a solid block of it), and the text that sits on a solid accent fill - dark on a
+        // bright accent, white on a deep one.
+        r["ScryeHover"] = new SolidColorBrush(Mix(s.PanelAlt, s.Text, 0.10));
+        r["ScryeAccentSoft"] = new SolidColorBrush(Mix(s.Panel, s.Accent, 0.20));
+        r["ScryeOnAccent"] = new SolidColorBrush(OnAccent(s.Accent));
         r["ScryeSuccess"] = new SolidColorBrush(s.Success);
         r["ScryeWarning"] = new SolidColorBrush(s.Warning);
         r["ScryeError"] = new SolidColorBrush(s.Error);
@@ -168,6 +175,15 @@ public static class ThemeService
     public static event Action? Changed;
 
     private static Color C(string hex) => Color.Parse(hex);
+
+    /// <summary>The text colour for a solid fill of <paramref name="accent"/>: near-black on a
+    /// bright accent, white on a deep one (relative luminance, the WCAG way).</summary>
+    public static Color OnAccent(Color accent)
+    {
+        static double Lin(byte v) { double c = v / 255.0; return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
+        double l = 0.2126 * Lin(accent.R) + 0.7152 * Lin(accent.G) + 0.0722 * Lin(accent.B);
+        return l > 0.30 ? Color.FromRgb(0x0B, 0x10, 0x14) : Colors.White;
+    }
 
     /// <summary>Linear blend of <paramref name="a"/> toward <paramref name="b"/>.</summary>
     private static Color Mix(Color a, Color b, double t) => Color.FromRgb(

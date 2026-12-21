@@ -28,6 +28,7 @@ public sealed class RebootClock
     private double _observedAt;       // _now when the last reboot_left arrived
     private long _leftAtObserve;      // that reboot_left
     private int _nextWarn;            // index into WarnAt of the next warning still to fire
+    private double _uptimeObservedAt; // _now when the last uptime arrived
 
     /// <summary>True once any <c>Mud.Status</c> carrying <c>reboot_left</c> has arrived.</summary>
     public bool Known { get; private set; }
@@ -37,6 +38,14 @@ public sealed class RebootClock
 
     /// <summary>The server's <c>uptime</c> at the last message, in seconds.</summary>
     public long? Uptime { get; private set; }
+
+    /// <summary>How long the server has been up as of now: the last <c>uptime</c> plus the
+    /// seconds ticked since it arrived - counted between the two-minute deltas the same way the
+    /// countdown is. Null until a message has carried one.</summary>
+    public long? UptimeNow => Uptime is long u ? u + (long)Math.Floor(_now - _uptimeObservedAt) : null;
+
+    /// <summary>The status-bar text: <c>"up 11h 44m"</c>, or empty when the server has not said.</summary>
+    public string UptimeText => UptimeNow is long u ? "up " + Describe(u) : "";
 
     /// <summary>Seconds until the reboot as of now: the last <c>reboot_left</c> less the seconds
     /// ticked since it arrived, floored at zero. Zero when nothing is known.</summary>
@@ -52,7 +61,10 @@ public sealed class RebootClock
             using JsonDocument doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
             if (doc.RootElement.TryGetProperty("uptime", out JsonElement up) && up.ValueKind == JsonValueKind.Number)
+            {
                 Uptime = (long)up.GetDouble();
+                _uptimeObservedAt = _now;
+            }
             if (doc.RootElement.TryGetProperty("reboot_total", out JsonElement tot) && tot.ValueKind == JsonValueKind.Number)
                 Total = (long)tot.GetDouble();
             if (!doc.RootElement.TryGetProperty("reboot_left", out JsonElement left) || left.ValueKind != JsonValueKind.Number)

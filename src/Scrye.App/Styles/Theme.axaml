@@ -12,18 +12,160 @@
         <Setter Property="FontSize" Value="13" />
     </Style>
 
+    <!-- BUTTONS (21 Dec 2026). Flat: a quiet surface with a hairline border, a step lighter
+         under the pointer. The states are set on the template's presenter because that is
+         where Fluent puts its own, and a plain Button setter would lose to them. -->
     <Style Selector="Button">
         <Setter Property="CornerRadius" Value="5" />
         <Setter Property="Padding" Value="12,5" />
+        <Setter Property="Background" Value="{DynamicResource ScryePanelAlt}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeText}" />
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryeHover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeTextDim}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeText}" />
+    </Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryeInsetBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeText}" />
+    </Style>
+    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeTextDim}" />
+        <Setter Property="Opacity" Value="0.6" />
     </Style>
 
+    <!-- primary: THE action of a form or a list - Connect, Done. A solid accent fill. -->
+    <Style Selector="Button.primary">
+        <Setter Property="Background" Value="{DynamicResource ScryeAccent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeOnAccent}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SystemAccentColorLight1}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColorLight1}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeOnAccent}" />
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SystemAccentColorDark1}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColorDark1}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeOnAccent}" />
+    </Style>
+
+    <!-- ghost: no surface until the pointer is on it - toolbar and title-strip buttons -->
+    <Style Selector="Button.ghost">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeTextDim}" />
+        <Setter Property="Padding" Value="8,4" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+
+    <!-- TOGGLES. Off is the plain button; ON is a tint of the accent with accent text and an
+         accent border - readable as a state without being a solid block of colour. -->
     <Style Selector="ToggleButton">
         <Setter Property="CornerRadius" Value="5" />
         <Setter Property="Padding" Value="10,5" />
+        <Setter Property="Background" Value="{DynamicResource ScryePanelAlt}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeText}" />
+    </Style>
+    <Style Selector="ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryeHover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeTextDim}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeText}" />
+    </Style>
+    <Style Selector="ToggleButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryeInsetBg}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeText}" />
+    </Style>
+    <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryeAccentSoft}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeAccent}" />
+    </Style>
+    <Style Selector="ToggleButton:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryeAccentSoft}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColorLight1}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeAccent}" />
+    </Style>
+    <Style Selector="ToggleButton:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryeInsetBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeAccent}" />
     </Style>
 
+    <!-- THE STATUS BAR under the command line: a world's switches as small chips. "chip" is a
+         switch; "chipmenu" is the little menu button welded to the right of the switch it
+         belongs to ("split" squares that switch's right-hand corners so the two read as one). -->
+    <Style Selector="Border.statusbar">
+        <Setter Property="Background" Value="{DynamicResource ScryePanel}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="Padding" Value="6,3" />
+    </Style>
+    <Style Selector="ToggleButton.chip">
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Padding" Value="9,2" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeTextDim}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.chip.split">
+        <Setter Property="CornerRadius" Value="4,0,0,4" />
+    </Style>
+    <Style Selector="Button.chipmenu">
+        <Setter Property="FontSize" Value="9" />
+        <Setter Property="Padding" Value="5,2" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="CornerRadius" Value="0,4,4,0" />
+        <Setter Property="BorderThickness" Value="0,1,1,1" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeTextDim}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- a small heading in the accent colour, spaced like the plugin panels' section headings -->
+    <Style Selector="TextBlock.caps">
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="LetterSpacing" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeAccent}" />
+    </Style>
+
+    <!-- a floating card: the Plugins / Companion / State overlays and the dialogs -->
+    <Style Selector="Border.card">
+        <Setter Property="Background" Value="{DynamicResource ScryePanelGlass}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="BoxShadow" Value="0 8 24 0 #66000000" />
+    </Style>
+
+    <!-- Fields: an inset well with a hairline border; Fluent's own accent ring on focus stays. -->
     <Style Selector="TextBox">
         <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="Background" Value="{DynamicResource ScryeInsetBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+    </Style>
+    <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource ScryeInsetBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeTextDim}" />
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource ScryeInsetBg}" />
     </Style>
 
     <!-- Command input line: pinned to the fixed terminal colours so the interactive
@@ -48,6 +190,8 @@
 
     <Style Selector="ComboBox">
         <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="Background" Value="{DynamicResource ScryeInsetBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
     </Style>
 
     <Style Selector="TabItem">
@@ -56,9 +200,62 @@
         <Setter Property="MinHeight" Value="0" />
     </Style>
 
+    <!-- THE WORLD TABS: a strip in the panel colour; the open world's tab is cut out of it in
+         the output's own colour with the accent along its top, so tab and output read as one
+         sheet. Fluent's underline pipe is switched off for these. -->
+    <Style Selector="TabControl.worlds">
+        <Setter Property="Background" Value="{DynamicResource ScryePanel}" />
+    </Style>
+    <Style Selector="TabControl.worlds > TabItem">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Padding" Value="12,6,6,6" />
+        <Setter Property="Margin" Value="0,0,1,0" />
+        <Setter Property="Foreground" Value="{DynamicResource ScryeTextDim}" />
+        <Setter Property="BorderThickness" Value="0,2,0,0" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TabControl.worlds > TabItem /template/ Border#PART_SelectedPipe">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="TabControl.worlds > TabItem:pointerover /template/ Border#PART_LayoutRoot">
+        <Setter Property="Background" Value="{DynamicResource ScryePanelAlt}" />
+    </Style>
+    <!-- the open tab sits on the OUTPUT colour, which is dark in every scheme (Light too), so
+         its text is the output's text colour, not the chrome's -->
+    <Style Selector="TabControl.worlds > TabItem:selected">
+        <Setter Property="Foreground" Value="{DynamicResource ScryeOutputText}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+    </Style>
+    <Style Selector="TabControl.worlds > TabItem:selected /template/ Border#PART_LayoutRoot">
+        <Setter Property="Background" Value="{DynamicResource ScryeOutputBg}" />
+    </Style>
+
     <Style Selector="ListBoxItem">
         <Setter Property="Padding" Value="6,2" />
         <Setter Property="CornerRadius" Value="3" />
         <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <!-- The profile tree's rows: the selected one in the accent tint, like a toggle that is on. -->
+    <Style Selector="TreeViewItem /template/ Border#PART_LayoutRoot">
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="MinHeight" Value="26" />
+    </Style>
+    <Style Selector="TreeViewItem:pointerover /template/ Border#PART_LayoutRoot:pointerover">
+        <Setter Property="Background" Value="{DynamicResource ScryePanelAlt}" />
+    </Style>
+    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+        <Setter Property="Background" Value="{DynamicResource ScryeAccentSoft}" />
+    </Style>
+    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot:pointerover">
+        <Setter Property="Background" Value="{DynamicResource ScryeAccentSoft}" />
+    </Style>
+
+    <!-- menus that drop from a button -->
+    <Style Selector="FlyoutPresenter">
+        <Setter Property="Background" Value="{DynamicResource ScryePanel}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="12" />
     </Style>
 </Styles>

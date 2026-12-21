@@ -29,9 +29,17 @@
                     BorderBrush="{DynamicResource ScryeLine}" BorderThickness="0,0,1,0"
                     IsVisible="{Binding !SidebarCollapsed}">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="MUDS" FontWeight="SemiBold" FontSize="11"
-                               Foreground="{DynamicResource ScryeAccent}" Margin="2,0,0,8" />
+                    <TextBlock DockPanel.Dock="Top" Text="MUDS" Classes="caps" Margin="4,2,0,8" />
                     <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,6,0,0">
+                        <StackPanel.Styles>
+                            <!-- the housekeeping buttons: small, and centred in their even columns -->
+                            <Style Selector="Button.side">
+                                <Setter Property="FontSize" Value="11.5" />
+                                <Setter Property="Padding" Value="2,4" />
+                                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                            </Style>
+                        </StackPanel.Styles>
                         <!-- a newer Scrye has been released: say so, link to it, never install -->
                         <Border IsVisible="{Binding UpdateAvailable}" Padding="6" CornerRadius="4" Margin="0,0,0,4"
                                 Background="{DynamicResource ScryePanelAlt}" BorderBrush="{DynamicResource ScryeAccent}"
@@ -65,29 +73,45 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                        <!-- also in each world's bottom bar; this copy makes Settings reachable
-                             BEFORE any world is connected -->
-                        <Button Content="⚙ Settings" Command="{Binding OpenSettingsCommand}" HorizontalAlignment="Stretch" />
-                        <Button Content="Quick Connect" Command="{Binding OpenQuickConnectCommand}" HorizontalAlignment="Stretch"
+                        <!-- THE ACTIONS (21 Dec 2026). Connect is the one thing this panel is for, so it is
+                             the one solid button; the profile's housekeeping sits under a rule in two
+                             even rows; Settings and the version are the footer. Settings is also in each
+                             world's bottom bar - this copy makes it reachable BEFORE any world is
+                             connected. -->
+                        <Button Content="Connect" Classes="primary" Command="{Binding ConnectNodeCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                ToolTip.Tip="Connect the selected MUD, account or character (or double-click it)" />
+                        <Button Content="Quick Connect" Command="{Binding OpenQuickConnectCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                 ToolTip.Tip="Connect to a host/port without saving a profile (session-only)" />
-                        <Button Content="Connect" Command="{Binding ConnectNodeCommand}" HorizontalAlignment="Stretch" />
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                            <Button Content="New MUD" Command="{Binding NewMudCommand}" />
-                            <Button Content="Edit" Command="{Binding EditNodeCommand}" />
-                            <Button Content="{Binding DeleteLabel}" Command="{Binding DeleteNodeCommand}"
-                                    ToolTip.Tip="Delete the selected MUD, account or character and everything under it — asks for a second press" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                            <Button Content="+ Account" Command="{Binding AddAccountCommand}"
+                        <Border Height="1" Background="{DynamicResource ScryeLine}" Margin="0,6,0,2" />
+                        <UniformGrid Columns="2">
+                            <Button Content="+ Account" Command="{Binding AddAccountCommand}" Classes="side"
+                                    Margin="0,0,2,0"
                                     ToolTip.Tip="Add an account under the selected MUD — its settings are shared by every character in it" />
-                            <Button Content="+ Character" Command="{Binding AddCharacterCommand}"
+                            <Button Content="+ Character" Command="{Binding AddCharacterCommand}" Classes="side"
+                                    Margin="2,0,0,0"
                                     ToolTip.Tip="Add a character under the selected MUD or account" />
-                        </StackPanel>
-                        <!-- which Scrye this is; clicking it checks for a newer release now -->
-                        <Button Content="{Binding VersionText}" Command="{Binding CheckUpdatesCommand}"
-                                ToolTip.Tip="Check for a newer Scrye" HorizontalAlignment="Left"
-                                Background="Transparent" BorderThickness="0" Padding="2,0" Margin="0,2,0,0"
-                                FontSize="10" Foreground="{DynamicResource ScryeTextDim}" />
+                        </UniformGrid>
+                        <!-- Delete takes the width its label needs: it becomes "Confirm delete" -->
+                        <Grid ColumnDefinitions="*,*,Auto">
+                            <Button Grid.Column="0" Content="New MUD" Command="{Binding NewMudCommand}" Classes="side"
+                                    Margin="0,0,2,0" />
+                            <Button Grid.Column="1" Content="Edit" Command="{Binding EditNodeCommand}" Classes="side"
+                                    Margin="2,0,2,0" />
+                            <Button Grid.Column="2" Content="{Binding DeleteLabel}" Command="{Binding DeleteNodeCommand}" Classes="side"
+                                    Margin="2,0,0,0" Padding="10,4"
+                                    ToolTip.Tip="Delete the selected MUD, account or character and everything under it — asks for a second press" />
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource ScryeLine}" Margin="0,6,0,0" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="⚙ Settings" Classes="ghost"
+                                    Command="{Binding OpenSettingsCommand}" FontSize="11.5" Padding="6,3" />
+                            <!-- which Scrye this is; clicking it checks for a newer release now -->
+                            <Button Content="{Binding VersionText}" Command="{Binding CheckUpdatesCommand}" Classes="ghost"
+                                    ToolTip.Tip="Check for a newer Scrye" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Padding="4,3" FontSize="10.5" />
+                        </DockPanel>
                         <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" FontSize="10"
                                    Foreground="{DynamicResource ScryeTextDim}"
                                    IsVisible="{Binding UpdateStatus, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
@@ -114,18 +138,12 @@
             </Border>
 
             <!-- connected worlds -->
-            <TabControl ItemsSource="{Binding Worlds}" SelectedItem="{Binding Active}" Padding="0">
+            <TabControl Classes="worlds" ItemsSource="{Binding Worlds}" SelectedItem="{Binding Active}" Padding="0">
                 <TabControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:WorldViewModel">
                         <StackPanel Orientation="Horizontal" Spacing="6" ToolTip.Tip="{Binding StatusTip}">
                             <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
                             <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
-                            <!-- server reboot countdown (GMCP Mud.Status): "· 9d 3h", hidden until the server has said -->
-                            <TextBlock Text="{Binding RebootTabText}" IsVisible="{Binding HasRebootText}"
-                                       VerticalAlignment="Center" FontSize="11"
-                                       Foreground="{DynamicResource ScryeTextDim}"
-                                       AutomationProperties.Name="Reboot countdown"
-                                       ToolTip.Tip="{Binding RebootTip}" />
                             <Border Background="{DynamicResource ScryeBadgeBg}" CornerRadius="8" Padding="6,0"
                                     IsVisible="{Binding HasUnread}" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding UnreadText}" FontSize="11" Foreground="White" />
@@ -149,18 +167,18 @@
                             <!-- main column: output + input row, with the plugin HUD overlaid top-right -->
                             <Grid Grid.Column="0">
                                 <DockPanel>
-                                    <DockPanel DockPanel.Dock="Bottom" Margin="4">
-                                        <!-- only while the world is down: connect again in this tab -->
-                                        <Button DockPanel.Dock="Left" Content="⟳ Reconnect" Margin="0,0,4,0" Focusable="False"
-                                                Command="{Binding ReconnectCommand}" IsVisible="{Binding CanReconnect}"
-                                                Foreground="{DynamicResource ScryeAccent}"
-                                                ToolTip.Tip="Connect this world again, keeping its scrollback (.reconnect)" />
-                                        <ToggleButton DockPanel.Dock="Right" Content="Debugger"
+                                    <!-- THE STATUS BAR (21 Dec 2026): the world's switches, moved out of the command
+                                         line's row so the command line always has the full width - with the
+                                         debugger open they used to squeeze it to nothing. Declared FIRST among the
+                                         bottom-docked rows so it is the lowest. Left: is this world connected. -->
+                                    <Border DockPanel.Dock="Bottom" Classes="statusbar">
+                                    <DockPanel>
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="Debugger"
                                                       IsChecked="{Binding ShowDebugger}" Margin="4,0,0,0" />
                                         <!-- The Panes menu, built like the Idle one: docked right BEFORE the toggle so it sits
                                              just right of it. Its rows are the optional panes plugins offer
                                              (plugin.<id>.panes - a Tells pane, a Party pane), each with an on/off button. -->
-                                        <Button DockPanel.Dock="Right" Content="▾" Padding="4,0" Margin="0,0,0,0"
+                                        <Button Classes="chipmenu" DockPanel.Dock="Right" Content="▾" Margin="0"
                                                 AutomationProperties.Name="Pane options"
                                                 ToolTip.Tip="Pane options: give tells or party chat a pane of their own">
                                             <Button.Flyout>
@@ -206,27 +224,27 @@
                                                 </Flyout>
                                             </Button.Flyout>
                                         </Button>
-                                        <ToggleButton DockPanel.Dock="Right" Content="Panes"
+                                        <ToggleButton Classes="chip split" DockPanel.Dock="Right" Content="Panes"
                                                       IsChecked="{Binding ShowPanes}" Margin="4,0,0,0"
                                                       ToolTip.Tip="Capture panes: output routed by triggers (capture to pane)" />
-                                        <ToggleButton DockPanel.Dock="Right" Content="Plugins"
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="Plugins"
                                                       IsChecked="{Binding Plugins.IsOpen}" Margin="4,0,0,0" />
-                                        <ToggleButton DockPanel.Dock="Right" Content="📱 Companion"
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="📱 Companion"
                                                       IsChecked="{Binding CompanionPanel.IsOpen}" Margin="4,0,0,0"
                                                       ToolTip.Tip="Mobile companion: serve this session to your phone, and see what can notify you" />
-                                        <ToggleButton DockPanel.Dock="Right" Content="State"
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="State"
                                                       IsChecked="{Binding StateInspector.IsOpen}" Margin="4,0,0,0"
                                                       ToolTip.Tip="Game-state inspector: live GMCP/MIP data as watchable paths" />
-                                        <ToggleButton DockPanel.Dock="Right" Content="⇉ All"
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="⇉ All"
                                                       IsChecked="{Binding IsBroadcast}" Margin="4,0,0,0"
                                                       ToolTip.Tip="Broadcast: send typed commands to every connected world (. and / commands stay local). One-off: .all &lt;command&gt;" />
-                                        <ToggleButton DockPanel.Dock="Right" Content="⏱ Time"
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="⏱ Time"
                                                       IsChecked="{Binding ShowTimestamps}" Margin="4,0,0,0"
                                                       AutomationProperties.Name="Timestamps"
                                                       ToolTip.Tip="Show an HH:mm:ss gutter in the output and capture panes (.ts)" />
                                         <!-- The Idle menu: the limit, and which kinds of activity reset the guard. Docked to the
                                              right BEFORE the toggle, so it sits just right of it. Saved to this world's own layer. -->
-                                        <Button DockPanel.Dock="Right" Content="▾" Padding="4,0" Margin="0,0,0,0"
+                                        <Button Classes="chipmenu" DockPanel.Dock="Right" Content="▾" Margin="0"
                                                 AutomationProperties.Name="Idle guard settings"
                                                 ToolTip.Tip="Idle guard settings: the limit, and what counts as you being here">
                                             <Button.Flyout>
@@ -260,12 +278,12 @@
                                                 </Flyout>
                                             </Button.Flyout>
                                         </Button>
-                                        <ToggleButton DockPanel.Dock="Right" Content="Idle"
+                                        <ToggleButton Classes="chip split" DockPanel.Dock="Right" Content="Idle"
                                                       IsChecked="{Binding IdleGuardEnabled}" Margin="4,0,0,0"
                                                       AutomationProperties.Name="Idle guard"
                                                       ToolTip.Tip="{Binding IdleGuardTip}" />
                                         <!-- The Anti-idle menu, built like the Idle one beside it. -->
-                                        <Button DockPanel.Dock="Right" Content="▾" Padding="4,0" Margin="0,0,0,0"
+                                        <Button Classes="chipmenu" DockPanel.Dock="Right" Content="▾" Margin="0"
                                                 AutomationProperties.Name="Anti-idle settings"
                                                 ToolTip.Tip="Anti-idle settings: how often Enter is sent, and when it stands down">
                                             <Button.Flyout>
@@ -298,15 +316,41 @@
                                                 </Flyout>
                                             </Button.Flyout>
                                         </Button>
-                                        <ToggleButton DockPanel.Dock="Right" Content="Anti-idle"
+                                        <ToggleButton Classes="chip split" DockPanel.Dock="Right" Content="Anti-idle"
                                                       IsChecked="{Binding AntiIdleEnabled}" Margin="4,0,0,0"
                                                       AutomationProperties.Name="Anti-idle"
                                                       ToolTip.Tip="{Binding AntiIdleTip}" />
-                                        <ToggleButton DockPanel.Dock="Right" Content="🔊 TTS"
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="🔊 TTS"
                                                       IsChecked="{Binding TtsEnabled}" Margin="4,0,0,0"
                                                       IsVisible="{Binding TtsSupported}"
                                                       AutomationProperties.Name="Text to speech"
                                                       ToolTip.Tip="Speak incoming lines aloud (Windows). Commands: .tts on/off/stop/rate N" />
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="2,0,8,0" ClipToBounds="True">
+                                            <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding StatusTip}" FontSize="11.5" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource ScryeTextDim}"
+                                                       AutomationProperties.Name="Connection status" />
+                                            <!-- the next reboot (GMCP Mud.Status): "· reboot in 9d 3h", hidden until the
+                                                 server has said; hover it for how long the MUD has been up -->
+                                            <TextBlock Text="·" FontSize="11.5" VerticalAlignment="Center"
+                                                       IsVisible="{Binding HasRebootText}"
+                                                       Foreground="{DynamicResource ScryeTextDim}" />
+                                            <TextBlock Text="{Binding RebootText}" FontSize="11.5" VerticalAlignment="Center"
+                                                       IsVisible="{Binding HasRebootText}"
+                                                       Foreground="{DynamicResource ScryeTextDim}"
+                                                       AutomationProperties.Name="Next reboot"
+                                                       ToolTip.Tip="{Binding RebootBarTip}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    </Border>
+                                    <!-- the command line, a row of its own above the status bar -->
+                                    <DockPanel DockPanel.Dock="Bottom" Margin="4,4,4,4">
+                                        <!-- only while the world is down: connect again in this tab -->
+                                        <Button DockPanel.Dock="Left" Content="⟳ Reconnect" Margin="0,0,4,0" Focusable="False"
+                                                Command="{Binding ReconnectCommand}" IsVisible="{Binding CanReconnect}"
+                                                Foreground="{DynamicResource ScryeAccent}"
+                                                ToolTip.Tip="Connect this world again, keeping its scrollback (.reconnect)" />
                                         <TextBox Name="CommandInput" Text="{Binding Input}"
                                                  PlaceholderText="type a command and press Enter…"
                                                  Classes="terminalinput"
@@ -865,21 +909,18 @@
                                 </ItemsControl>
 
                                 <!-- plugins manager: list / reload / enable-disable (Ctrl-free; toggle button) -->
-                                <Border IsVisible="{Binding Plugins.IsOpen}" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                        Width="320" MaxHeight="420" Margin="12,10,0,0" Padding="10"
-                                        Background="{DynamicResource ScryePanelGlass}" BorderBrush="{DynamicResource ScryeLine}"
-                                        BorderThickness="1" CornerRadius="6">
+                                <Border Classes="card" IsVisible="{Binding Plugins.IsOpen}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                        Width="340" MaxHeight="460" Margin="12,10,0,0" Padding="12">
                                     <DockPanel>
                                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Content="✕" Command="{Binding Plugins.CloseCommand}" Padding="6,1" />
-                                            <Button DockPanel.Dock="Right" Content="↻" Command="{Binding Plugins.RescanCommand}" Padding="6,1" Margin="0,0,4,0"
+                                            <Button DockPanel.Dock="Right" Content="✕" Classes="ghost" Command="{Binding Plugins.CloseCommand}" Padding="6,1" ToolTip.Tip="Close" />
+                                            <Button DockPanel.Dock="Right" Content="↻" Classes="ghost" Command="{Binding Plugins.RescanCommand}" Padding="6,1" Margin="0,0,2,0"
                                                     ToolTip.Tip="Rescan folders + install any .scryeplugin packages dropped in" />
                                             <!-- the second page: plugins published in the Scrye repo, to install or update -->
                                             <ToggleButton DockPanel.Dock="Right" Content="Catalogue" IsChecked="{Binding Plugins.ShowCatalogue}"
                                                           IsVisible="{Binding Plugins.HasCatalogue}" Padding="6,1" FontSize="10" Margin="0,0,4,0"
                                                           ToolTip.Tip="Plugins published with Scrye: install new ones, update the ones you have" />
-                                            <TextBlock Text="PLUGINS" FontWeight="SemiBold" FontSize="11"
-                                                       Foreground="{DynamicResource ScryeAccent}" VerticalAlignment="Center" />
+                                            <TextBlock Text="PLUGINS" Classes="caps" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="4" Margin="0,6,0,0"
                                                     IsVisible="{Binding Plugins.ShowInstalled}">
@@ -897,14 +938,14 @@
                                             <ItemsControl ItemsSource="{Binding Plugins.Catalogue}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="vm:CatalogRowViewModel">
-                                                        <Border Margin="0,0,0,4" Padding="6" CornerRadius="4"
+                                                        <Border Margin="0,0,0,4" Padding="8,6" CornerRadius="6"
                                                                 Background="{DynamicResource ScryePanelAlt}">
                                                             <DockPanel>
                                                                 <Button DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding ActionLabel}"
                                                                         Command="{Binding ActCommand}" IsVisible="{Binding HasAction}"
                                                                         Padding="6,1" FontSize="10" Margin="4,0,0,0" />
                                                                 <StackPanel>
-                                                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource ScryeText}" FontSize="11" />
+                                                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource ScryeText}" FontSize="12" FontWeight="SemiBold" />
                                                                     <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource ScryeTextDim}" FontSize="10" />
                                                                     <TextBlock Text="{Binding StateText}" IsVisible="{Binding !IsProblem}"
                                                                                Foreground="{DynamicResource ScryeAccent}" FontSize="10" TextWrapping="Wrap" />
@@ -929,7 +970,7 @@
                                             <ItemsControl ItemsSource="{Binding Plugins.Plugins}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="vm:PluginRowViewModel">
-                                                        <Border Margin="0,0,0,4" Padding="6" CornerRadius="4"
+                                                        <Border Margin="0,0,0,4" Padding="8,6" CornerRadius="6"
                                                                 Background="{DynamicResource ScryePanelAlt}">
                                                             <DockPanel>
                                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
@@ -940,7 +981,7 @@
                                                                             ToolTip.Tip="Unload the plugin and delete its folder from disk — asks for a second press" />
                                                                 </StackPanel>
                                                                 <StackPanel>
-                                                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource ScryeText}" FontSize="11" />
+                                                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource ScryeText}" FontSize="12" FontWeight="SemiBold" />
                                                                     <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource ScryeTextDim}" FontSize="10" />
                                                                     <!-- Why a plugin is not running, when the reason is structural
                                                                          (wrong API range) rather than the user's choice. -->
@@ -970,17 +1011,14 @@
                                 <!-- companion: phone server status, how to reach it, and what notifies.
                                      Replaces printing the access token into scrollback, which session
                                      logging would otherwise write to disk. -->
-                                <Border IsVisible="{Binding CompanionPanel.IsOpen}" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                        Width="330" MaxHeight="560" Margin="12,10,0,0" Padding="10"
-                                        Background="{DynamicResource ScryePanelGlass}" BorderBrush="{DynamicResource ScryeLine}"
-                                        BorderThickness="1" CornerRadius="6">
+                                <Border Classes="card" IsVisible="{Binding CompanionPanel.IsOpen}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                        Width="340" MaxHeight="560" Margin="12,10,0,0" Padding="12">
                                     <DockPanel>
                                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Content="✕" Command="{Binding CompanionPanel.CloseCommand}" Padding="6,1" />
-                                            <Button DockPanel.Dock="Right" Content="↻" Command="{Binding CompanionPanel.RefreshCommand}" Padding="6,1" Margin="0,0,4,0"
+                                            <Button DockPanel.Dock="Right" Content="✕" Classes="ghost" Command="{Binding CompanionPanel.CloseCommand}" Padding="6,1" ToolTip.Tip="Close" />
+                                            <Button DockPanel.Dock="Right" Content="↻" Classes="ghost" Command="{Binding CompanionPanel.RefreshCommand}" Padding="6,1" Margin="0,0,2,0"
                                                     ToolTip.Tip="Re-check the server, Tailscale and the notify list" />
-                                            <TextBlock Text="COMPANION" FontWeight="SemiBold" FontSize="11"
-                                                       Foreground="{DynamicResource ScryeAccent}" VerticalAlignment="Center" />
+                                            <TextBlock Text="COMPANION" Classes="caps" VerticalAlignment="Center" />
                                         </DockPanel>
 
                                         <TextBlock DockPanel.Dock="Bottom" Text="{Binding CompanionPanel.Notice}" FontSize="10"
@@ -1185,15 +1223,12 @@
                                 </Border>
 
                                 <!-- game-state inspector overlay (idea #9): live GMCP/MIP paths -->
-                                <Border IsVisible="{Binding StateInspector.IsOpen}" HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                                        Width="380" Margin="12,10,0,44" Padding="10"
-                                        Background="{DynamicResource ScryePanelGlass}" BorderBrush="{DynamicResource ScryeLine}"
-                                        BorderThickness="1" CornerRadius="6">
+                                <Border Classes="card" IsVisible="{Binding StateInspector.IsOpen}" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                        Width="380" Margin="12,10,0,80" Padding="12">
                                     <DockPanel>
                                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Content="✕" Command="{Binding StateInspector.CloseCommand}" Padding="6,1" />
-                                            <TextBlock Text="GAME STATE" FontWeight="SemiBold" FontSize="11"
-                                                       Foreground="{DynamicResource ScryeAccent}" VerticalAlignment="Center" />
+                                            <Button DockPanel.Dock="Right" Content="✕" Classes="ghost" Command="{Binding StateInspector.CloseCommand}" Padding="6,1" ToolTip.Tip="Close" />
+                                            <TextBlock Text="GAME STATE" Classes="caps" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <TextBox DockPanel.Dock="Top" Text="{Binding StateInspector.Filter}" PlaceholderText="filter paths and values…"
                                                  FontSize="11" Margin="0,0,0,6" />
@@ -1366,7 +1401,7 @@
                 Background="{DynamicResource ScryeScrim}">
             <Border Width="700" MaxHeight="640" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{DynamicResource ScryePanel}" BorderBrush="{DynamicResource ScryeLine}"
-                    BorderThickness="1" CornerRadius="8" Padding="18">
+                    BorderThickness="1" CornerRadius="10" Padding="20" BoxShadow="0 12 40 0 #80000000">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{Binding Editor.Title}" FontWeight="SemiBold" FontSize="16"
                                Foreground="{DynamicResource ScryeAccent}" Margin="0,0,0,2" />
@@ -1380,7 +1415,7 @@
                         <Button Content="Cancel" Command="{Binding CancelEditorCommand}" />
                         <Button Content="Save" Command="{Binding SaveEditorCommand}"
                                 ToolTip.Tip="Save and keep editing" />
-                        <Button Content="Done" Command="{Binding DoneEditorCommand}"
+                        <Button Content="Done" Classes="primary" Command="{Binding DoneEditorCommand}"
                                 ToolTip.Tip="Save and close" />
                     </StackPanel>
 
@@ -1899,7 +1934,7 @@
         <Border IsVisible="{Binding QuickConnectOpen}" Background="{DynamicResource ScryeScrim}">
             <Border Width="320" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{DynamicResource ScryePanel}" BorderBrush="{DynamicResource ScryeLine}"
-                    BorderThickness="1" CornerRadius="8" Padding="18">
+                    BorderThickness="1" CornerRadius="10" Padding="20" BoxShadow="0 12 40 0 #80000000">
                 <StackPanel Spacing="8">
                     <TextBlock Text="Quick Connect" FontWeight="SemiBold" FontSize="16"
                                Foreground="{DynamicResource ScryeAccent}" />
@@ -1919,7 +1954,7 @@
                               ToolTip.Tip="Connect even when the server's certificate does not verify. Only for a server you know uses its own certificate — it also accepts an impostor's." />
                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,6,0,0">
                         <Button Content="Cancel" Command="{Binding CancelQuickConnectCommand}" />
-                        <Button Content="Connect" Command="{Binding ConnectCommand}" />
+                        <Button Content="Connect" Classes="primary" Command="{Binding ConnectCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -1930,7 +1965,7 @@
                 Background="{DynamicResource ScryeScrim}">
             <Border Width="700" MaxHeight="640" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{DynamicResource ScryePanel}" BorderBrush="{DynamicResource ScryeLine}"
-                    BorderThickness="1" CornerRadius="8" Padding="18">
+                    BorderThickness="1" CornerRadius="10" Padding="20" BoxShadow="0 12 40 0 #80000000">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{Binding Settings.Title}" FontWeight="SemiBold" FontSize="16"
                                Foreground="{DynamicResource ScryeAccent}" Margin="0,0,0,2" />
@@ -1944,7 +1979,7 @@
                         <Button Content="Cancel" Command="{Binding CancelSettingsCommand}" />
                         <Button Content="Save" Command="{Binding SaveSettingsCommand}"
                                 ToolTip.Tip="Save and keep editing" />
-                        <Button Content="Done" Command="{Binding DoneSettingsCommand}"
+                        <Button Content="Done" Classes="primary" Command="{Binding DoneSettingsCommand}"
                                 ToolTip.Tip="Save and close" />
                     </StackPanel>
 
@@ -2565,11 +2600,12 @@
 
         <!-- toast stack: trigger notifications + connection changes (click to dismiss) -->
         <ItemsControl ItemsSource="{Binding Toasts}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                      Margin="0,0,18,54" IsHitTestVisible="True">
+                      Margin="0,0,18,82" IsHitTestVisible="True">
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ToastViewModel">
                     <Border Background="{DynamicResource ScryePanelAlt}" BorderBrush="{DynamicResource ScryeAccent}"
                             BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,6,0,0"
+                            BoxShadow="0 6 20 0 #66000000"
                             MaxWidth="380" Cursor="Hand" PointerPressed="OnToastPressed">
                         <StackPanel Spacing="2">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12"

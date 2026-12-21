@@ -194,6 +194,12 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     public event Action<string>? RebootStatusChanged;
     private string _rebootStatusShown = "";
 
+    /// <summary>The server's uptime text changed (<c>"up 11h 44m"</c>, or empty once nothing is
+    /// known). Same thread and the same once-a-minute rate as <see cref="RebootStatusChanged"/>;
+    /// the shell shows it in the world's status bar.</summary>
+    public event Action<string>? UptimeStatusChanged;
+    private string _uptimeStatusShown = "";
+
     /// <summary>The dead-man's switch. Settings come from the profile; the session drives it from
     /// the same one-second tick that runs timers.</summary>
     public IdleGuard IdleGuard { get; } = new();
@@ -1655,6 +1661,12 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
             Line line = Line.FromText("[server] " + warn + " - anything running unattended will be cut off", SysColour);
             RaiseLine(line);
             NotifyRequested?.Invoke(line);
+        }
+        string up = Reboot.UptimeText;
+        if (up != _uptimeStatusShown)
+        {
+            _uptimeStatusShown = up;
+            UptimeStatusChanged?.Invoke(up);
         }
         string text = Reboot.StatusText;
         if (text == _rebootStatusShown) return;

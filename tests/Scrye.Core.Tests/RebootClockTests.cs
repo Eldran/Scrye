@@ -107,4 +107,42 @@ public class RebootClockTests
         Assert.False(s.Known);
         Assert.Equal("", s.StatusText);
     }
+
+    // ---- uptime (status bar, 21 Dec 2026): payloads verbatim from the 25 Nov capture ----
+
+    [Fact]
+    public void Uptime_is_empty_until_the_server_says_and_counts_up_between_deltas()
+    {
+        var c = new RebootClock();
+        Assert.Null(c.UptimeNow);
+        Assert.Equal("", c.UptimeText);
+
+        c.Observe("{\"full\":1,\"reboot_total\":890586,\"reboot_left\":848926,\"uptime\":41660,\"lag\":0.0}");
+        Assert.Equal(41660, c.UptimeNow);
+        Assert.Equal("up 11h 34m", c.UptimeText);
+
+        for (int i = 0; i < 100; i++) c.Tick(1.0);       // between deltas it counts on our seconds
+        Assert.Equal(41760, c.UptimeNow);
+        Assert.Equal("up 11h 36m", c.UptimeText);
+
+        c.Observe("{\"uptime\":41782,\"reboot_left\":848804}");   // the delta resyncs, no double count
+        Assert.Equal(41782, c.UptimeNow);
+    }
+
+    [Fact]
+    public void Uptime_alone_is_taken_and_a_reset_forgets_it()
+    {
+        var c = new RebootClock();
+        c.Observe("{\"uptime\":90000}");                 // no reboot_left: the countdown stays unknown
+        Assert.False(c.Known);
+        Assert.Equal("up 1d 1h", c.UptimeText);
+
+        c.Tick(30);
+        c.Reset();                                         // a new connection is a new server clock
+        Assert.Null(c.UptimeNow);
+        Assert.Equal("", c.UptimeText);
+        c.Observe("{\"uptime\":60}");                    // and counts from the new arrival, not from zero
+        c.Tick(60);
+        Assert.Equal(120, c.UptimeNow);
+    }
 }
