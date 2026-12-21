@@ -131,6 +131,7 @@ local function fresh_client(keep_store)
   if not keep_store then store = {} end
   scrye = {
     id = "3s-chat",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(x) printed[#printed + 1] = tostring(x) end,
     capture = function(pane, text) captured[#captured + 1] = { pane = pane, text = tostring(text) } end,
     log = function(x) logged[#logged + 1] = tostring(x) end,
@@ -823,6 +824,24 @@ check(not pane_rows():find("Crafting", 1, true), "panes menu: ...and leaves the 
 alias("chat pane tells on")
 fresh_client(true) ; load_plugin()
 check(pane_rows():find("\ton\tchat pane tells off", 1, true) ~= nil, "panes menu: the rows are right after a reload")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026): the dim line over the two columns becomes
+-- a section heading with the picked channel as its note. The columns stay text.
+do
+  check(panel.widgets[1].type == "label" and state["plugin.3s-chat.r.picked"] == nil, "drawn: an older host keeps the dim label")
+  HOST_API = "1.26"
+  fresh_client() ; load_plugin()
+  local w = panel.widgets
+  check(#w == 3 and w[1].type == "section" and w[1].text == "Channels" and w[1].bind == "plugin.3s-chat.r.picked"
+        and w[2].type == "row" and w[3].type == "input", "drawn: a Channels heading over the two columns and the input")
+  check(state["plugin.3s-chat.r.picked"] == "click a channel, then a colour", "drawn: the note before a pick")
+  chat("Party", "Goran: hello")
+  alias("chat pick Party")
+  check(state["plugin.3s-chat.r.picked"] == "picked Party - now click a colour", "drawn: the note names the picked channel, in plain text (" .. tostring(state["plugin.3s-chat.r.picked"]) .. ")")
+  check(tostring(state["plugin.3s-chat.picked"]):find("picked: @{", 1, true) ~= nil, "drawn: the marked-up hint is still written for an older panel")
+  HOST_API = nil
+end
 
 print(string.format("chat_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

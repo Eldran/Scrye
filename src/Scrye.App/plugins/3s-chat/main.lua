@@ -1063,6 +1063,15 @@ end }
 -- past the markup's 512-character spec cap and rendered as raw text (3 Sep, live), and
 -- click= is what the companion can tap anyway.
 
+-- On a Scrye with plugin API 1.26 the dim line over the two columns is a section heading
+-- with the picked channel as its note. The columns stay text: a channel line carries four
+-- links of its own, which a drawn row has no room for.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
 local function panel_channel_line(c)
   local k = chan_key(c.name)
   local is_picked = (picked == k)
@@ -1116,6 +1125,10 @@ publish_panel = function()
   scrye.setState("plugin.3s-chat.picked",
     pc and string.format("picked: @{%s}[%s]@{} - click a colour", chancol(pc.name), esc(disp(pc)))
        or "click a channel, then a colour")
+  if RICH then
+    scrye.setState("plugin.3s-chat.r.picked",
+      pc and ("picked " .. tostring(disp(pc)):gsub("[\t\r\n]", " ") .. " - now click a colour") or "click a channel, then a colour")
+  end
 end
 
 local function chat_pick(chan)
@@ -1140,7 +1153,8 @@ scrye.addPanel{
   accent = "#4BE4FF",
   solo = true,          -- (1.1.3) never a page of a book: chat you type into stays in view
   widgets = {
-    { type = "label", bind = "plugin.3s-chat.picked", color = "dim" },
+    RICH and { type = "section", text = "Channels", bind = "plugin.3s-chat.r.picked" }
+          or { type = "label", bind = "plugin.3s-chat.picked", color = "dim" },
     { type = "row", widgets = {
         { type = "text", bind = "plugin.3s-chat.channels" },
         { type = "text", bind = "plugin.3s-chat.colours" },
