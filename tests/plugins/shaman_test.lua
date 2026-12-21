@@ -82,9 +82,19 @@ local function fresh_client()
   state, panel, timers, next_id = {}, nil, {}, 0
   scrye = {
     id = "3s-shaman",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
+    tape = (function() TAPES = TAPES or {} ; TAPES[#TAPES + 1] = {} ; return #TAPES end)(),
     print = function(x) printed[#printed + 1] = tostring(x) end,
     json = { decode = decode },
-    onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
+    -- every message a hook is handed goes on this client's tape, for the drawn-panel replay at the end
+    onGmcp = function(pkg, fn)
+      local tape = TAPES[#TAPES]
+      gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = function(j)
+        local last = tape[#tape]
+        if not (last and last[1] == pkg and last[2] == j) then tape[#tape + 1] = { pkg, j } end
+        return fn(j)
+      end }
+    end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addTrigger = function(t) triggers[#triggers + 1] = t end,
     addPanel = function(pn) panel = pn end,
@@ -94,7 +104,7 @@ local function fresh_client()
     onCommand = function(fn) command_hooks[#command_hooks + 1] = fn end,
     onIdle = function(fn) idle_hooks[#idle_hooks + 1] = fn end,
     onDisconnect = function(fn) disconnect_hooks[#disconnect_hooks + 1] = fn end,
-    setState = function(k, v) state[k] = v end,
+    setState = function(k, v) state[k] = v ; if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end end,
     getState = function(k) return state[k] end,
     after = function(d, fn) next_id = next_id + 1; timers[next_id] = fn; return next_id end,
     every = function() return 0 end,
@@ -1766,6 +1776,82 @@ do
   for _, fn in ipairs(command_hooks) do fn("shgather") end; run(1)
   check(store.gathered ~= nil and store.gathered:find(";3,0,") ~= nil and at(st("herbs"), "7 of 8 spots"), "a shgather you type is remembered (" .. tostring(store.gathered) .. " / " .. st("herbs") .. ")")
   store = {}
+end
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the fullest run of messages the
+-- suite fed (taped by the client above) is played again to the plugin loaded on a 1.26 host.
+do
+  local PRE = "plugin.3s-shaman."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  -- the older host, as the suite left it
+  local old_tabs, old_text, drawn_keys = #panel.tabs, count(panel, "text"), 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text >= 1 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps the text panel and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+
+  local best = {}
+  best = TAPES[1]      -- the first client: the capture's own messages, in order
+  local function replay(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(best) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end end
+    if fire_timers then fire_timers() end
+  end
+  replay(nil)
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+  replay("1.26")
+
+  check(#panel.tabs == old_tabs, "drawn: the same tabs (" .. #panel.tabs .. "/" .. old_tabs .. ")")
+  local stray = 0
+  for k, v in pairs(text) do if state[k] ~= v then stray = stray + 1 end end
+  check(stray == 0 and #best > 0, "drawn: every text page reads exactly as it does on an older host (" .. stray .. " differ)")
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  -- the capture's own four messages, on a 1.26 host
+  HOST_API = "1.26" ; fresh_client() ; dofile(PLUGIN)
+  gmcp("Guild.State", STATE) ; gmcp("Guild.Skills", SKILLS) ; gmcp("Guild.Powers", POWERS) ; gmcp("Guild.Leyline", LEY) ; fire_timers()
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print("B " .. k, shown(k:sub(#PRE + 1))) end end end
+  local kinds = {}
+  walk(panel, function(w) kinds[w.type] = (kinds[w.type] or 0) + 1 end)
+  check(kinds.text == nil and kinds.entries == 9 and kinds.meters == 8 and kinds.colorgrid == 1 and kinds.buttonrow == 3 and kinds.value == 1,
+        "drawn: eight pages are lists (Map and Session have two each) under the heading; the map, its header and the buttons stay (" .. tostring(kinds.entries) .. "/" .. tostring(kinds.meters) .. ")")
+  check(has_line("m.status", "Vis Terrae\t800\t1000\t800 / 1,000\t#F6E7A9\t#8A650A"), "drawn: a Vis pool is an ochre meter (" .. shown("m.status") .. ")")
+  check(has_line("r.head", "Initiatus\tVis Terrae 800/1,000 · Vis Caeli 150/600 · Terra 3 · Caelum 1 · Fervor 40 · Claw 2"), "drawn: the summary is the heading (" .. shown("r.head") .. ")")
+  check(has_line("r.status", "Powers\t@{success}3 running@{}"), "drawn: a status line is a row (" .. shown("r.status") .. ")")
+  check(has_line("r.skills", "De Bello Spirituali\theld 4/10 · levels 37 · 1 maxed · last +321\t1,234,567\t"), "drawn: a category: held, levels, maxed and the last gain as the note, its GXP as the figure (" .. shown("r.skills") .. ")")
+  check(has_line("r.skills", "@{success}Magia Spiritualis@{}\theld 2/2 · levels 20 · 2 maxed · last +5\t10\t"), "drawn: a category with every skill maxed is green (" .. shown("r.skills") .. ")")
+  check(has_line("r.skills", "@{accent}All@{}\theld 6/21 · levels 57 · 3 maxed · last +326\t1,237,077\t"), "drawn: the total row (" .. shown("r.skills") .. ")")
+  check(not tostring(state[PRE .. "r.skills"]):find("Maxed", 1, true), "drawn: the category table's header line is not drawn")
+  check(tostring(state[PRE .. "r.powers"]):find("click=shmaintain ira ursi}Ira Ursi@{}\t@{info}maintained@{}\ton\tsuccess", 1, true) ~= nil,
+        "drawn: a power keeps its link; maintained is the note, on a green badge (" .. shown("r.powers") .. ")")
+  check(tostring(state[PRE .. "r.powers"]):find("}Lupus Venator@{}\t@{warning}not bonded@{}\toff\tdim", 1, true) ~= nil, "drawn: one that is off and not bonded")
+  check(has_line("r.powers", "Party\t\tnone\tdim"), "drawn: the party line is a badge (" .. shown("r.powers") .. ")")
+  check(has_line("r.leyline", "Farmland\t\t@{warning}+12@{}\t"), "drawn: here: the area with its discord as the figure (" .. shown("r.leyline") .. ")")
+  check(has_line("r.leyline", "@{accent}Farmland@{}\t@{dim}Fantasy@{}@{accent} · here@{}\t@{warning}+12@{}\t"), "drawn: the area you stand in is marked in the list (" .. shown("r.leyline") .. ")")
+  check(has_line("r.leyline", "Science\t\t@{info}-75@{}\t"), "drawn: a realm (" .. shown("r.leyline") .. ")")
+  check(state[PRE .. "r.session_fights"] == "" and tostring(state[PRE .. "r.session"]):find("^# Session\nTime\t") ~= nil,
+        "drawn: the Session tab's two pages are published apart, the second empty before a fight")
+  -- the skills, once shskills has been read off the screen
+  HOST_API = "1.26" ; fresh_client() ; dofile(PLUGIN)
+  help_all() ; gmcp("Guild.State", STATE) ; for _, l in ipairs(SHSKILLS) do screen(l) end ; fire_timers()
+  local rs = tostring(state[PRE .. "r.skills"])
+  check(rs:find("click=shhelp skills/custodio}Custodio@{}\t@{success}ready@{}@{dim} \u{00B7} costs 9@{}\t2/100\tsuccess", 1, true) ~= nil,
+        "drawn: a skill that can be trained - ready and its cost as the note, the level a green badge")
+  check(rs:find("}Ungues Spiritualis@{}\t@{dim}next 117 \u{00B7} 16 short@{}\t12/100\t\n", 1, true) ~= nil,
+        "drawn: one out of reach says what is missing, its level a plain figure")
+  check(rs:find("@{}\t\tlocked\tdim", 1, true) ~= nil, "drawn: a locked skill has a grey locked badge")
+  check(rs:find("\n@{accent}Ursus Avitus@{}\t\t\t\n> ", 1, true) ~= nil, "drawn: a spirit's own skills are sub-rows under the spirit's name")
+  HOST_API = nil
 end
 
 print(string.format("shaman_test: %d passed, %d failed", pass, fail))

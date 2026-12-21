@@ -94,6 +94,7 @@ end
 -- colour; the cells not reached are dim. (The host's gauge widget has one colour a bar,
 -- so the bars are text, as 3S Elemental's are.) Used for the Vis pools and for the
 -- Session tab's shares.
+local meter_next   -- the numbers of the bar just written; the next add() makes a meter of them (drawn panel)
 local SHARE_FROM, SHARE_TO = { 0xF6, 0xE7, 0xA9 }, { 0x8A, 0x65, 0x0A }   -- light ochre -> dark ochre
 local SHARE_CELLS = 20
 local SHARE = {}
@@ -106,6 +107,7 @@ local function share_bar(pct)
   local n = math.max(0, math.min(SHARE_CELLS, math.floor(pct * SHARE_CELLS / 100 + 0.5)))
   -- anything above nothing shows at least one cell
   if n == 0 and pct > 0 then n = 1 end
+  meter_next = { pct, 100, "#F6E7A9", "#8A650A" }
   return table.concat(SHARE, "", 1, n) .. (n < SHARE_CELLS and col("dim", string.rep("\u{2591}", SHARE_CELLS - n)) or "")
 end
 
@@ -115,7 +117,9 @@ local function pool(cur, max)
   cur, max = N(cur), N(max)
   if max <= 0 then return esc(comma(cur)) end
   local pct = math.max(0, math.min(100, cur * 100 / max))
-  return share_bar(pct) .. "  " .. col(pctcol(pct), comma(cur)) .. col("dim", " / " .. comma(max))
+  local drawn = share_bar(pct)
+  meter_next = { cur, max, "#F6E7A9", "#8A650A" }
+  return drawn .. "  " .. col(pctcol(pct), comma(cur)) .. col("dim", " / " .. comma(max))
 end
 
 -- an id as a name: "scutum_spiritale" -> "Scutum Spiritale". An id that already has a
@@ -173,12 +177,119 @@ local function schedule_flush()
   scrye.after(1, function() flush() end)
 end
 
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). flush() publishes a section's rows under r.<section> and its
+-- meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn ones.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 13
+local page
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
 local function mkadd(L)
-  return function(s)
+  return function(s, row)
     s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
     L[#L + 1] = s
   end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
 end
 
 local function powers_on()
@@ -190,6 +301,15 @@ local function powers_on()
 end
 
 -- ------------------------------------------------------------- Status tab
+-- A section that writes more than one page (Map, Session) publishes each under the page's
+-- own key as it finishes it: rich_cut() files what add() has gathered so far and starts the
+-- next page; with last = true nothing is left for flush() to publish.
+local function rich_cut(key, last)
+  if not page then return end
+  rich_publish(key)
+  page = (not last) and { rows = {}, meters = {} } or nil
+end
+
 local function build_status()
   local L = {}
   local add = mkadd(L)
@@ -209,7 +329,9 @@ local function build_status()
   if has(COMP, "bond_cap") or type(COMP.spirits) == "table" then
     local n = type(COMP.spirits) == "table" and #COMP.spirits or 0
     add("@{info,click=shcompanion}Companions@{}   " .. (n > 0 and esc(comma(n)) or col("dim", "none"))
-        .. (has(COMP, "bond_cap") and col("dim", "   bond cap " .. comma(COMP.bond_cap)) or ""))
+        .. (has(COMP, "bond_cap") and col("dim", "   bond cap " .. comma(COMP.bond_cap)) or ""),
+        rrow("@{info,click=shcompanion}Companions@{}", (n > 0 and esc(comma(n)) or col("dim", "none"))
+             .. (has(COMP, "bond_cap") and col("dim", "   bond cap " .. comma(COMP.bond_cap)) or "")))
   end
 
   do
@@ -218,7 +340,7 @@ local function build_status()
       local bits, total = {}, 0
       for _, r in ipairs(rc) do bits[#bits + 1] = cat_name(r.cat) .. " " .. r.n; total = total + r.n end
       add("Train        " .. col("success", total .. (total == 1 and " skill" or " skills") .. " ready") .. col("dim", "   shtrain, or the Skills tab"))
-      add("  " .. col("dim", table.concat(bits, ", ")))
+      add("  " .. col("dim", table.concat(bits, ", ")), "| " .. col("dim", table.concat(bits, ", ")))
     end
   end
 
@@ -511,21 +633,30 @@ local function build_skills()
     for _, c in ipairs(cats) do if type(c) == "table" then rows[#rows + 1] = c end end
     table.sort(rows, function(a, b) return N(a.cat) < N(b.cat) end)
     local fmt = "%-19s %9s %5s %5s %5s %11s"
-    if #rows > 0 then add(col("dim", string.format(fmt, "", "GXP", "Last", "Held", "Maxed", "Levels"))) end
-    local t = { gxp = 0, last = 0, skills = 0, held = 0, maxed = 0, levels = 0, level_cap = 0 }
     local function levels(c) return comma(c.levels) .. (N(c.level_cap) > 0 and ("/" .. comma(c.level_cap)) or "") end
+    if #rows > 0 then add(col("dim", string.format(fmt, "", "GXP", "Last", "Held", "Maxed", "Levels")), false) end
+    -- drawn: a category is a row - skills held and levels as the note, its GXP as the figure
+    local function cat_row(name, c, colour)
+      return rrow(colour and col(colour, name) or esc(name),
+                  esc("held " .. comma(c.held) .. "/" .. comma(c.skills) .. " \u{00B7} levels " .. levels(c)
+                      .. (N(c.maxed) > 0 and (" \u{00B7} " .. comma(c.maxed) .. " maxed") or "")
+                      .. (N(c.last) > 0 and (" \u{00B7} last +" .. comma(c.last)) or "")),
+                  esc(comma(c.gxp)))
+    end
+    local t = { gxp = 0, last = 0, skills = 0, held = 0, maxed = 0, levels = 0, level_cap = 0 }
     for _, c in ipairs(rows) do
       for k in pairs(t) do t[k] = t[k] + N(c[k]) end
       local line = string.format(fmt, cat_name(c.cat), comma(c.gxp), comma(c.last),
                                  comma(c.held) .. "/" .. comma(c.skills), comma(c.maxed), levels(c))
       -- a category with every skill maxed is done; one with nothing held is not started
-      if N(c.skills) > 0 and N(c.maxed) >= N(c.skills) then add(col("success", line))
-      elseif N(c.held) == 0 then add(col("dim", line))
-      else add(esc(line)) end
+      if N(c.skills) > 0 and N(c.maxed) >= N(c.skills) then add(col("success", line), cat_row(cat_name(c.cat), c, "success"))
+      elseif N(c.held) == 0 then add(col("dim", line), cat_row(cat_name(c.cat), c, "dim"))
+      else add(esc(line), cat_row(cat_name(c.cat), c)) end
     end
     if #rows > 1 then
       add(col("accent", string.format(fmt, "All", comma(t.gxp), comma(t.last),
-                                      comma(t.held) .. "/" .. comma(t.skills), comma(t.maxed), levels(t))))
+                                      comma(t.held) .. "/" .. comma(t.skills), comma(t.maxed), levels(t))),
+          cat_row("All", t, "accent"))
     end
     if N(SK.can_train_here) == 1 then add(""); add(col("success", "You can train here.")) end
   end
@@ -571,9 +702,28 @@ local function build_skills()
         elseif ready(sk) then tail = tail .. col("success", "ready") .. col("dim", "  costs " .. comma(v.cost))
         else tail = tail .. col("dim", "next " .. comma(v.cost) .. ", " .. comma(v.cost - cat_gxp(c)) .. " short") end
       end
+      -- drawn: the tier and the linked name, what the next level costs (or why there is
+      -- none) as the note, the level as the badge - green when it can be trained now
+      local note, badge, bcol = "", "", ""
+      if not v then
+        local gist = sk.text
+        if #gist > 28 then gist = gist:sub(1, 26):gsub("%s+$", "") .. ".." end
+        note = col("dim", gist)
+      elseif v.locked then
+        badge, bcol = "locked", "dim"
+      else
+        badge = v.lvl .. "/" .. v.max
+        if v.capped then note, bcol = col("warning", "capped"), "warning"
+        elseif not v.cost then note = ""
+        elseif stale(c) then note = col("dim", "next " .. comma(v.cost) .. " ?")
+        elseif ready(sk) then note, bcol = col("success", "ready") .. col("dim", " \u{00B7} costs " .. comma(v.cost)), "success"
+        else note = col("dim", "next " .. comma(v.cost) .. " \u{00B7} " .. comma(v.cost - cat_gxp(c)) .. " short") end
+      end
       add(col("dim", string.format("%-4s", TIER_MARK[tier_of(sk) or 0] or ""))
           .. skill_link(sk, ready(sk) and "success" or "info")
-          .. string.rep(" ", math.max(1, 25 - #sk.name)) .. tail)
+          .. string.rep(" ", math.max(1, 25 - #sk.name)) .. tail,
+          (spirit_of(sk) and "> " or "") .. rrow(col("dim", string.format("%-4s", TIER_MARK[tier_of(sk) or 0] or ""))
+            .. skill_link(sk, ready(sk) and "success" or "info"), note, badge, bcol))
     end
     -- the spirits' own skills under their spirit, after the ones any companion has
     for _, sk in ipairs(SKILLS[c]) do if not spirit_of(sk) then row(sk) end end
@@ -581,7 +731,7 @@ local function build_skills()
       local first = true
       for _, sk in ipairs(SKILLS[c]) do
         if spirit_of(sk) == sp[1] then
-          if first then add(col("accent", sp[1])); first = false end
+          if first then add(col("accent", sp[1]), rrow(col("accent", sp[1]))); first = false end
           row(sk)
         end
       end
@@ -631,7 +781,8 @@ local function build_powers()
     add("-- " .. title .. " --")
     if not PW_HINTED then add(col("dim", "click: shmaintain (toggle)   right-click: more")); PW_HINTED = true end
     if k == 2 and has(PW, "party") then
-      add("Party        " .. (N(PW.party) ~= 0 and col("success", "active") or col("dim", "none")))
+      add("Party        " .. (N(PW.party) ~= 0 and col("success", "active") or col("dim", "none")),
+          rrow("Party", "", N(PW.party) ~= 0 and "active" or "none", N(PW.party) ~= 0 and "success" or "dim"))
     end
     -- running first, then by name
     table.sort(rows, function(a, b)
@@ -656,8 +807,13 @@ local function build_powers()
       if N(p.m) == 1 then line = line .. col("info", "  maintained") end
       -- a pet skillset without its spirit bonded cannot be raised, whatever its skill
       if p.b ~= nil then line = line .. (N(p.b) == 1 and col("dim", "  bonded") or col("warning", "  not bonded")) end
-      add(line)
-      for _, l in ipairs(wrap(p.effect, 56)) do add("  " .. col("dim", l)) end
+      -- drawn: the linked name, maintained / bonded as the note, on or off as the badge, the effect under it
+      local note = (N(p.m) == 1 and col("info", "maintained") or "")
+      if p.b ~= nil then
+        note = note .. (note ~= "" and " \u{00B7} " or "") .. (N(p.b) == 1 and col("dim", "bonded") or col("warning", "not bonded"))
+      end
+      add(line, rrow(shown, note, N(p.on) == 1 and "on" or "off", N(p.on) == 1 and "success" or "dim"))
+      for _, l in ipairs(wrap(p.effect, 56)) do add("  " .. col("dim", l), "| " .. col("dim", l)) end
     end
   end
   for _, g in ipairs(GROUPS) do section(g.title, by[g.k], g.k) end
@@ -692,7 +848,9 @@ local function build_leyline()
   end
   add((here ~= "" and esc(here) or col("dim", "(the server names no area here)"))
       .. "   " .. col("dim", "discord ") .. disc(LEY.here_discord)
-      .. (guessed and col("dim", "   (by its discord)") or ""))
+      .. (guessed and col("dim", "   (by its discord)") or ""),
+      rrow(here ~= "" and esc(here) or col("dim", "the server names no area here"),
+           guessed and col("dim", "by its discord") or "", disc(LEY.here_discord)))
 
   add("")
   add("-- Realms --")
@@ -702,7 +860,7 @@ local function build_leyline()
   end
   table.sort(realms, by_drift)
   if #realms == 0 then add(col("dim", "(none has drifted)")) end
-  for _, r in ipairs(realms) do add(esc(string.format("%-28s ", nice(r.realm))) .. disc(r.d)) end
+  for _, r in ipairs(realms) do add(esc(string.format("%-28s ", nice(r.realm))) .. disc(r.d), rrow(esc(nice(r.realm)), "", disc(r.d))) end
 
   add("")
   add("-- Areas --")
@@ -715,7 +873,10 @@ local function build_leyline()
   for _, r in ipairs(regions) do
     local mark = (here ~= "" and S(r.r) == here) and col("accent", " <- here") or ""
     add(esc(string.format("%-28s ", S(r.r))) .. disc(r.d)
-        .. (S(r.realm) ~= "" and col("dim", "   " .. nice(r.realm)) or "") .. mark)
+        .. (S(r.realm) ~= "" and col("dim", "   " .. nice(r.realm)) or "") .. mark,
+        rrow((here ~= "" and S(r.r) == here) and col("accent", S(r.r)) or esc(S(r.r)),
+             (S(r.realm) ~= "" and col("dim", nice(r.realm)) or "") .. ((here ~= "" and S(r.r) == here) and col("accent", " \u{00B7} here") or ""),
+             disc(r.d)))
   end
   scrye.setState(P .. "leyline", table.concat(L, "\n"))
 end
@@ -761,6 +922,9 @@ local function build_map()
     scrye.setState(P .. "map", "")
     scrye.setState(P .. "wildlife", "")
     scrye.setState(P .. "herbs", GA.line and GA.line() or "")
+    rich_cut("wildlife")
+    if page and GA.line and GA.line() ~= "" then page.rows[1] = "| " .. flat(GA.line()) end
+    rich_cut("herbs", true)
     return
   end
   local hdr = "The Shaman Wilds   " .. #WILDS.rows .. " x " .. #(WILDS.rows[1] or "")
@@ -806,11 +970,14 @@ local function build_map()
     local m = MET_SEED == WILDS.seed and MET[i] or nil
     if m then
       local ground = SEEN and SEEN.cells[m.x .. "," .. m.y]
+      local where = "met at " .. (m.x + 1) .. "," .. (m.y + 1)
+               .. ((ground and ground ~= "H" and TERRAIN[ground]) and (" (" .. TERRAIN[ground] .. ")") or "")
       add(col("#D855B8", MARK[i]) .. " " .. esc(string.format("%-15s", sp[1])) .. esc(S(m.name))
-          .. col("dim", "   met at " .. (m.x + 1) .. "," .. (m.y + 1)
-               .. ((ground and ground ~= "H" and TERRAIN[ground]) and (" (" .. TERRAIN[ground] .. ")") or "")))
+          .. col("dim", "   " .. where),
+          rrow(col("#D855B8", MARK[i]) .. "  " .. esc(sp[1]), esc(S(m.name)) .. (S(m.name) ~= "" and " \u{00B7} " or "") .. col("dim", where)))
     else
-      add(col("dim", MARK[i] .. " " .. string.format("%-15s", sp[1]) .. "not met yet"))
+      add(col("dim", MARK[i] .. " " .. string.format("%-15s", sp[1]) .. "not met yet"),
+          rrow(col("dim", MARK[i] .. "  " .. sp[1]), col("dim", "not met yet")))
     end
   end
   add("")
@@ -827,6 +994,9 @@ local function build_map()
   end
   scrye.setState(P .. "wildlife", table.concat(L, "\n"))
   scrye.setState(P .. "herbs", GA.line and GA.line() or "")
+  rich_cut("wildlife")
+  if page and GA.line and GA.line() ~= "" then page.rows[1] = "| " .. flat(GA.line()) end
+  rich_cut("herbs", true)
 end
 
 -- a framed line while a map may be starting or its wildlife arriving; true if it was ours
@@ -1787,6 +1957,7 @@ local function build_session()
     add("waiting for Guild.Skills...")
     scrye.setState(P .. "session", table.concat(L, "\n"))
     scrye.setState(P .. "session_fights", "")
+    rich_cut("session") ; rich_cut("session_fights", true)
     return
   end
   local secs = math.max(0, now() - SES.start)
@@ -1808,9 +1979,11 @@ local function build_session()
     local f = SES.fight
     add("")
     add("-- This fight --")
-    add(esc(f.name))
+    add(esc(f.name), false)
     add("  " .. col("dim", "round ") .. esc(comma(f.rounds)) .. col("dim", "   gxp ") .. col("success", comma(f.gxp))
-        .. col("dim", "   per round ") .. esc(rate(f.gxp, f.rounds)))
+        .. col("dim", "   per round ") .. esc(rate(f.gxp, f.rounds)),
+        rrow(esc(f.name), col("dim", "round ") .. esc(comma(f.rounds)) .. col("dim", " \u{00B7} per round ") .. esc(rate(f.gxp, f.rounds)),
+             comma(f.gxp), "success"))
   end
 
   -- What each category earned, biggest first, with the gradient bar of its share.
@@ -1823,23 +1996,28 @@ local function build_session()
     for _, r in ipairs(cats) do
       local pct = r.n * 100 / SES.gxp
       add(esc(string.format("%-19s %7s ", cat_name(r.c), comma(r.n))) .. share_bar(pct)
-          .. col("dim", string.format(" %3d%%", math.floor(pct + 0.5))))
+          .. col("dim", string.format(" %3d%%", math.floor(pct + 0.5))),
+          rrow(esc(cat_name(r.c)), col("dim", math.floor(pct + 0.5) .. "% of the session"), esc(comma(r.n))))
     end
   end
   scrye.setState(P .. "session", table.concat(L, "\n"))
+  rich_cut("session")
 
   -- the fights, in a text of their own
   L = {}
   add = mkadd(L)
   if #SES.recent > 0 then
     add("-- Last fights --")
-    add(col("dim", string.format("%-30s %6s %6s %7s", "", "Rounds", "GXP", "/round")))
+    add(col("dim", string.format("%-30s %6s %6s %7s", "", "Rounds", "GXP", "/round")), false)
     for _, f in ipairs(SES.recent) do
       local name = #f.name > 30 and (f.name:sub(1, 28) .. "..") or f.name
-      add(esc(string.format("%-30s %6s %6s %7s", name, comma(f.rounds), comma(f.gxp), rate(f.gxp, f.rounds))))
+      add(esc(string.format("%-30s %6s %6s %7s", name, comma(f.rounds), comma(f.gxp), rate(f.gxp, f.rounds))),
+          rrow(esc(f.name), esc(comma(f.rounds) .. (f.rounds == 1 and " round" or " rounds") .. " \u{00B7} " .. rate(f.gxp, f.rounds) .. " a round"),
+               esc(comma(f.gxp))))
     end
   end
   scrye.setState(P .. "session_fights", table.concat(L, "\n"))
+  rich_cut("session_fights", true)
 end
 
 -- ------------------------------------------------------------- one-liner
@@ -1877,9 +2055,16 @@ flush = function()
   flush_pending = false
   for sec in pairs(dirty) do
     local b = BUILDERS[sec]
-    if b then pcall(b) end
+    if b then
+      page = RICH and { rows = {}, meters = {} } or nil
+      pcall(b)
+      if page then rich_publish(sec) end
+      page = nil
+    end
   end
-  scrye.setState(P .. "summary", summary())
+  local sum = summary()
+  scrye.setState(P .. "summary", sum)
+  if RICH then rich_head(sum) end
   publish_pools()
   dirty = {}
 end
@@ -2116,7 +2301,7 @@ scrye.addAlias{ pattern = "^shaman gather map$", regex = true, run = function() 
 scrye.addAlias{ pattern = "^shaman gather forget$", regex = true, run = function() GA.forget() end }
 
 -- --------------------------------------------------------------- panel
-scrye.addPanel{
+scrye.addPanel(rich_dress{
   title = "Shaman",
   width = 440,
   accent = "#C9A227",          -- signature: ochre
@@ -2163,7 +2348,7 @@ scrye.addPanel{
         { type = "text", bind = P .. "session_fights" },
     } },
   },
-}
+})
 
 -- ------------------------------------------------------------------ init
 for s in pairs(BUILDERS) do dirty[s] = true end
