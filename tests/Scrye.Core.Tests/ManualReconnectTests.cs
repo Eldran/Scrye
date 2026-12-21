@@ -176,11 +176,18 @@ public class ManualReconnectTests
             Task<TcpClient> a2 = listener.AcceptTcpClientAsync();
             await s.ReconnectAsync();
             using TcpClient second = await a2.WaitAsync(TimeSpan.FromSeconds(5));
+            // The server side accepts before the session has REPORTED the new connection: its
+            // state changes come through the session's own loop, and on a slow CI runner that
+            // took longer than the flat half second this used to wait - leaving the list empty
+            // (21 Dec 2026, windows-latest). Wait for the report itself, then the half second,
+            // so a stale drop still has its time to show up.
+            await WaitFor(() => { lock (states) return states.Count > 0 && states[^1] == ConnectionState.Connected; });
             await Task.Delay(500);
 
             Assert.Equal(0, await first.GetStream().ReadAsync(new byte[16]));   // the old one was closed
             lock (states)
             {
+                Assert.NotEmpty(states);                                       // the new connection was reported
                 Assert.Equal(ConnectionState.Connected, states[^1]);
                 Assert.DoesNotContain(ConnectionState.Disconnected, states);   // no stale drop reported
             }
