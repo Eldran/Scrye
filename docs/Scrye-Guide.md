@@ -664,8 +664,8 @@ The rule is learned from what the package has sent, never assumed, so a package 
 ever sent deltas is treated as whole.
 
 **The reboot countdown.** `Mud.Status` (subscribed as `"Mud 1"`) carries the server's uptime
-and seconds to the next reboot, refreshed about every two minutes. Scrye shows it on the world's
-tab — `● Goran · 9d 3h`, hover for what it is — counting down between refreshes, and at thirty minutes and again at
+and seconds to the next reboot, refreshed about every two minutes. Scrye shows it in the status
+bar under the command line — `● Goran: Connected · reboot in 9d 3h`, hover for how long the MUD has been up — counting down between refreshes, and at thirty minutes and again at
 five it says so in the output *and* notifies (so it reaches the phone): a reboot cuts off
 exactly the unattended runs a notification exists for. Logging in already inside a mark shows
 the countdown without a toast.
@@ -1001,6 +1001,8 @@ doesn't exist on 3K, so nothing was left for them to read.)
 | `shhud` · `shaman skill` | 3S Shaman |
 | `balhud` | 3S Balatro |
 | `mhud` | 3S Mercenary |
+| `crafthud` | 3S Crafting |
+| `mdb` | 3S Compendium |
 | `mage` | 3S Mage |
 | `vfx` | Viking Effects |
 | `araid` | Auto‑Raid |
@@ -1192,6 +1194,8 @@ standing on.
 
 ---
 
+On a Scrye with plugin API 1.26 (1.24.0) the panel's five tables — maps, favourites, found rooms, ways off the map and places — are striped lists. The map you stand on is written in the accent colour (the `>` of the table), its borders beside it and its room count at the right; a favourite you stand in says *here*. A click and a right‑click on a row do exactly what they did on the table. The map itself, the buttons and the boxes are unchanged.
+
 ### 3S Farmer — `farm`
 
 An area farming bot (3Scapes, GMCP). It locks to the area you're standing in and patrols the rooms
@@ -1247,6 +1251,20 @@ order, always‑list) and **Settings** (the after‑kill chain and no‑loot, ro
 boxes, room rules). A patrol that stands still says why: the panel's **Waiting** row, `farm`, and once in
 the output. The **Next room** row names the room the patrol is heading for and why (mobs in sight,
 the stalest, or the rest room), and the map lights the leg it is walking there.
+
+On a Scrye with plugin API 1.26 (1.19.0) the panel is drawn rather than written. The status is a heading — *Patrolling Smurf Village*, with *combat*, *paused* or *resting*
+under it — and the mood is a badge beside it in the mood's colour: green patrolling, red fighting,
+amber holding, blue travelling, grey off. While something is being hunted it has a red **Target**
+card. **In the room** is a striped list: the mob, `x 3` when there are several, and the verdict as
+a coloured dot and word (*next*, *fighting*, *excluded*, *party*, *avoid tag*, *gave up*). A click
+and a right‑click on a row do what they did on the table. Session, Rooms, Kills and Kills/h are
+four tiles; the counters that have something to say (XP, Tally, Waiting, Next room…) follow as a
+list, and one that would only read `-` is left out. The **Kill log** heading says *this session* or
+*all time*, and each row is the mob, its average fight and what the last one paid, with the kills as
+the figure at the right. On **Mobs** and **Settings** every list sits under a heading with its tip
+at the right (*click to allow*, *click to drop*); an empty list shows one dim line saying how to
+fill it, rather than a row that looks like an entry. The buttons and boxes are where they were, and
+`farm` in the output prints the same text it always did. On an older Scrye the plain panel stays.
 
 | Command | What it does |
 |---|---|
@@ -1348,6 +1366,8 @@ Return, Stop, and a loop toggle — and **every area name in the list starts it*
 has Save / Undo / Cancel.
 
 ---
+
+On a Scrye with plugin API 1.26 (1.2.0) the status line is drawn as a heading: the area, the step under it, and the bot's state as a coloured badge (green running, red fighting, amber paused or recording, grey idle). The area list sits under an **Areas** heading that counts them. The clickable words — Step, Pause, Reset, Return, Stop and the area names — are unchanged.
 
 ### 3S Chaos Sea — `cs` (classic: `csc`)
 
@@ -1472,6 +1492,10 @@ On/Off, Step, Auto, Pause, Leave, Reset, Sea# −/+ and New Sea.
 
 ---
 
+The classic mapper (`csc`, 1.4.0) draws its status on a Scrye with plugin API 1.26: a heading with the bot's state as a coloured badge, and position, level, rooms, frontier, dives and the sea timer as a row of tiles. Its map, buttons and the hunt and sea lines are as they were.
+
+On a Scrye with plugin API 1.26 (2.9.0) the status banner of `cs` is drawn too: a heading with the bot's state as a coloured badge — *ready*, *walking*, *auto*, *fighting*, *resting*, *paused*, *following*, *lost*, *loop* — and the layer, rooms, kills and sea timer as a row of tiles.
+
 ### 3S Chat — `chat`
 
 Collects every chat channel and tell into the **Chats** capture pane — one line per message, tagged
@@ -1528,6 +1552,8 @@ name. The old miniwindow commands (`chatwin`, `chatup`, `chatdown`, `chatend`, `
 swallowed with a note — the pane is a HUD pane now, and scrolls and sizes itself.
 
 ---
+
+On a Scrye with plugin API 1.26 (1.2.1) the dim line over the panel's two columns is a **Channels** heading that names the picked channel. The columns themselves are unchanged: every channel line carries four links of its own.
 
 ### 3S Vitals — `vitals`
 
@@ -1739,6 +1765,8 @@ stock refresh.
 
 ---
 
+On a Scrye with plugin API 1.26 (2.30.0) the tabs are drawn rather than written. **Stats** has the four pools and the gxp tracks as bars over the list, and each figure — daler, rank, renown, missions, threk, ledung — as a row of its own; an incoming raid or war host is a red row. **Builds** is a row a building: its tier step in the tier's colour, each cost green when you have it and red when you do not, and *ready*, *short*, *needs*, *building* or *max* as the badge. **City** lists ships (where bound and when back, or *docked*) and carts; **Production** what each good makes or drains a tick, the routes, and the warehouse with a good's grades beside it and the amount at the right. **Holds**, the hird guard and staffing on **People** (staffed green, vacant amber, with what the post wants), **Settlers** (mood as a bar, income and upkeep as figures) and **Livestock** (a herd with its quality as the badge, breeding slots with their time left, market lots that keep their right-click buy menu) are rows too. The Trade, Trade Auto, Trade Log, Skills and Feeds pages sit in the same striped list but stay lines of text, links and all; the refinery bars, the inputs and the buttons are untouched. On an older Scrye the text pages stay.
+
 ### Viking World — `vgo` · `vnav` · `vmrun` · `vikloc`
 
 Everywhere you travel to. Six tabs: **Sea** (live voyage, the chart, resolve options, saga),
@@ -1791,6 +1819,8 @@ clicking a row walks and hands in that mission; buttons cover Run all, Stop, Fet
 
 ---
 
+On a Scrye with plugin API 1.26 (1.5.0) the text beside the charts is drawn. On **Sea** the ship's hull, morale, supplies and stress are bars (stress is the one where low is green) and the voyage's state, position, threat, captain and crew are a row each; with no voyage under way the fleet is listed, a ship a row. **Voyage** counts boons, aids, goods and curios as rows, **Map** lists named locations with what they are and where, and **Mission** shows each mission as a row whose town is the link that walks there, with what it needs and the rep. The charts, the map, the town links and every button are as they were.
+
 ### Viking Kingdom — `vgrudge`
 
 The dynasty half — content the old panel never showed at all. Seven tabs: **Hird** (the roster with
@@ -1807,6 +1837,8 @@ That's the only command; everything else is read from the tabs. The **Grudges** 
 half of auto‑raid's targeting, so it's worth a look before arming the raider.
 
 ---
+
+On a Scrye with plugin API 1.26 (1.2.0) the seven tabs are drawn rather than written. The hird's counts and its roster are rows — level, age, attack/defence, status and mode beside the name, loyalty as a coloured figure, a champion starred — and so are the grudges (the cooldown as a red or amber figure), the lineage standings, trade reputation, diplomacy, recruit needs, thralls by building and the dynasty. The bond grid and the War tab stay as lines of text. On an older Scrye the text pages stay.
 
 ### Viking Effects — `vfx`
 
@@ -1826,6 +1858,8 @@ hasn't refreshed yet. The god's name and focus are shown without a countdown, be
 gives the expiry as a wall‑clock time the plugin sandbox can't anchor.
 
 ---
+
+On a Scrye with plugin API 1.26 (1.1.0) the list is drawn: every effect is a bar that runs down from the longest it has been seen, green, then amber, then red under the warn line, with the time left beside it; the god and focus are a heading over the bars. On an older Scrye the text list stays.
 
 ### 3S Juggernaut — `jug`
 
@@ -1853,6 +1887,8 @@ Two numbers are shown as the server's own until their meaning is confirmed: **Re
 which climbs slowly out of a fight) and **Battery**.
 
 ---
+
+On a Scrye with plugin API 1.26 (1.1.0) the five tabs are drawn rather than written. Heat, stims and the suit's progress are bars over the Status list; the summary is the panel's heading. **Suits** lists each suit with its level and valour and the way to its next level as a coloured figure, the worn one in the accent. **Loadout** shows mounts, skills and tech as rows — have/max as a dot and figure in red, amber or green, and what the next level costs beside it, green when you can pay. **Session** has the tallies as rows and one row a kill: rounds and damage, the class at the right. On an older Scrye the text pages stay, and the alias prints the same text either way.
 
 ### 3S Cyborg — `cyb`
 
@@ -1884,6 +1920,141 @@ can switch another implant on.
 
 ---
 
+On a Scrye with plugin API 1.26 (1.2.0) the four tabs are drawn rather than written. Power, heat, adrenaline, the pain editor, stims and guild xp are bars over the Status list (heat red as it climbs, with OVERHEATING beside it), and the chassis capacities are bars on Chassis. The rest of each page is a striped list under its headings; the implant and slot names and the firing patterns stay as lines of text inside it. On an older Scrye the text pages stay, and the alias prints the same text either way.
+
+### 3S Crafting — `crafthud`
+
+A HUD for the crafting system, any guild. It reads the `Craft.*` packages (3Scapes sends them
+once the client asks for `"Craft 1"`, which Scrye does) and sends nothing by itself: the only
+commands it can cause are the ones you click. Seven tabs:
+
+- **Status** — storage, souls and the production queue as bars; then what wants doing at a
+  glance: items ready to collect, skills with the xp to train, the Dismantler and whether
+  automation is on. Under that, each block only while it has something in it:
+  **Production** (what each building is making, a live countdown, how deep its queue is - a
+  stalled queue says what it is short of on a line of its own), **Gathering and refining**
+  (every gatherer, transmuter and refinery with the time to its next unit, or the server's own
+  reason when it has stopped), **Refineries** (each stage it has open, with its share),
+  **Ready to collect** (with the quality and when it expires) and **Under construction**
+  (a countdown, or *pending* with what it still needs). Then **Buildings**: every building
+  there is, grouped by realm, with its tier at the right - T0 for one not built - and what the
+  next step costs. Last, your realm levels with their drop standing, and your bonuses.
+- **Materials** — everything in store, grouped by category, with the quantity, the best
+  quality and the qualities held; the heading says what last came in.
+- **Skills** — every skill grouped by realm, with trained rank (and the rank the banked xp
+  has already earned), xp toward the next, and the training price. One with the xp to train
+  is marked *xp ready*; a locked one is dimmed.
+- **Tokens** — a row of tiles a realm, tier 1 at the left, each in its tier's colour when you
+  hold some.
+- **Market** — the open token exchanges, material orders and scroll orders.
+- **Recipes** — what you know, under its building, with materials, time and rank; then the
+  catalogue as a row a building (how many recipes, which ranks, and whether you have built it).
+  What a refinery refines is on Status, not here.
+- **Raw** — anything that has arrived non-empty and has no row yet, under the server's own
+  name. Empty most of the time; worth a look after the game adds something.
+
+The realms wear the same colours everywhere - Chaos red, Fantasy purple, Science blue, global
+and any-realm yellow - and each tier T0-T5 has a colour of its own, shared by buildings and
+tokens.
+
+**What clicks.** Spending tokens or materials is always a right-click *menu*, never a bare
+click, so a slip of the mouse costs nothing.
+
+| Click | Left | Right (menu) |
+|---|---|---|
+| A building | `cbuild info <name>` | Build it, or upgrade it to the next tier (`cbuild build <name> confirm`) |
+| A skill | `chelp <skill>` | Train it (`ctrain <skill>`); a locked skill has no menu |
+| A known recipe | `crecipes <name>` | Make 1-5 (`cmake <building> <name> <qty>`) |
+| A refinery, or one of its stages | `crefine` | On a stage: set its share (`crefine allocate <realm> <material> <n>`) |
+| A realm's heading (Buildings, Skills) | Fold or unfold that realm | |
+
+| Command | What it does |
+|---|---|
+| `crafthud` | Print the Status page into the output window. |
+| `crafthud recipes` · `crafthud recipes <building>` | Print the catalogue, or one building's recipes - the catalogue is some 700 recipes, too many for a panel. |
+| `crafthud fold <realm>` · `crafthud foldskills <realm>` | Fold or unfold a realm in the building list or the skill list (what the headings do). Folds are remembered. |
+| `crafthud qty <n>` · `crafthud qty` | Add a quantity of your own to the make menu (above 5), or take it off again. |
+| `crafthud pct <n>` | Add a share of your own to a refinery stage's menu. |
+
+A finished job is announced in the output window.
+
+On a Scrye with plugin API 1.26 (0.20.0) every tab but Raw is drawn - bars, tiles and striped
+lists under headings - with every click and menu above where it was. An older Scrye shows the
+same content as text, where a block that is empty says so instead of being left out.
+
+---
+
+### 3S Compendium — `mdb`
+
+A personal hunting log that fills itself in, any guild. Nothing is typed in and nothing is sent
+to the MUD: it listens to feeds the client already has (the room, what is in it, deaths, your
+fights, your XP) and keeps one entry per monster per area. The book is shared by all your
+characters on the same MUD.
+
+What an entry holds:
+
+- **Sightings and kills.** A sighting is one visit to a room with the monster in it; a kill is
+  any death of it, and *yours* is the share your character dealt. Your name is learned from a
+  "You dealt the killing blow" line or a chat line you send, or set with `mdb me <name>`.
+- **Fights, per character.** For a monster that fought you: how long a fight takes, the
+  server's round count, the lowest your hit points fell, what a kill pays in XP, and the hit
+  points it cost when it fought you alone. These are kept for each of your characters and the
+  panel shows the numbers of the one you are playing.
+- **What it gave.** Coins and items taken after a kill, and what fell on the floor when a
+  corpse was destroyed.
+- **Yours.** A note and a few tags (`avoid`, `quest`, `good-xp`...), never touched by the feed.
+  Tags that warn - `avoid`, `danger`, `deadly`, `aggro` - show in red, and 3S Farmer leaves a
+  monster tagged `avoid` alone.
+- **Where.** The rooms it has been seen in; a room's name clicks to the mapper's route, and its
+  right-click menu walks there.
+
+An area with levels - a Megacity floor, a Sea of Chaos opened at a level - is kept per level
+(`Megacity [20]`), so the same monster at two sizes is two entries. `setsea <n>` sets the sea's
+level by itself; `mdb level` sets any other.
+
+Five tabs:
+
+- **Here** — the room you stand in and each monster in it: seen how often, killed how often
+  and by you, when last, what a fight with it is like, and your tags and note.
+- **Area** — every monster recorded in this area, most killed first, with what a kill pays and
+  how long it takes for this character.
+- **Best** — what pays, by area: click an area to open it into its monsters, best XP a kill
+  first, with time, XP a minute of fighting, and coins.
+- **Items** — everything a monster has given, by area, with how often and from whom. Type in
+  the search box (or `mdb items <word>`) and only matching items show, every area that has one
+  already opened - so "sword" answers both which monsters and which areas.
+- **Notes** — every entry that carries a note or a tag.
+
+Click a monster's name anywhere in the panel and its whole entry opens under that row; click
+again to close it. `[note]` and `[tag]` in an open entry put the command in the input box,
+ready for the text.
+
+| Command | What it does |
+|---|---|
+| `mdb` | The areas in the book. |
+| `mdb here` · `mdb area [name]` | The monsters in this room, or in an area (this one when no name is given). |
+| `mdb <name>` | Every entry whose name contains `<name>`, with your other characters' numbers beneath your own. |
+| `mdb best [area]` | What pays: measured kills, best XP first - the whole list, where the tab is capped. |
+| `mdb drops <item>` | Which monsters have given it. |
+| `mdb items [word]` · `mdb items -` | Search the Items tab for a word; `-` shows everything again. |
+| `mdb note <name> = <text>` | Your note on it (nothing after `=` clears it). |
+| `mdb tag <name> = <words>` | Your tags on it. |
+| `mdb tagged [tag]` | Everything with that tag; with no tag, the tags in use. |
+| `mdb level [text]` · `mdb level -` | The level of the area you stand in: show, set, or clear. |
+| `mdb export` | Write the book to a file in Scrye's exports folder. |
+| `mdb import [file]` | Merge a file into the book (no file: what is there). The merge keeps the larger of each count, so importing the same file twice changes nothing. |
+| `mdb ignore [name]` · `mdb unignore <name>` | Never record it - your own followers arrive as monsters - or record it again. |
+| `mdb forget <name>` | Delete its entries (it asks first). |
+| `mdb me [name]` | Show or set which killer is you. |
+
+On a Scrye with plugin API 1.26 (0.11.0) the five tabs are drawn as striped lists: a monster is
+a row with its kills at the right - or *new*, *not killed* or *ignored* - and its tags and note
+on a line under it. Best and Items are grouped under area headings that open on a click, and
+under an item each monster that gave it is a row of its own. An opened entry still sits under
+its row, with every link in it. An older Scrye shows the same content as text.
+
+---
+
 ### 3S Mercenary — `mhud`
 
 Your hired mercenary, any guild — a merc is an NPC anyone can hire, so this is its own plugin
@@ -1903,6 +2074,16 @@ sends them once the client asks for `"Merc 1"`, which Scrye does) and nothing el
   gate, and marked *trained*, *open* or *locked (lvl N)* against the merc's level. The header
   says how many points are free and what the next one costs.
 - **Skills** — the same for skills (raw and effective), trained ones first.
+
+On a Scrye with plugin API 1.26 (1.2.0) the four tabs are drawn rather than written. Status
+opens with the merc's name and a badge - *following*, *not following*, or *dormant* - then HP,
+stamina and action points as bars with the numbers and the regen beside them; the target is a
+card with its own bar and is only there while the merc has one; the levels are tiles. Stats
+shows xp as bars against what the next level costs, this session's figures in a list with the
+lifetime ones beside them, and the spending as tiles under its total. Talents and Skills are
+lists: a talent carries a badge for *trained*, *open* or *locked* (a locked one is dimmed),
+a trained skill its effective value at the right, with the raw one beside it when the two
+differ. An older Scrye keeps the gauges, the text and the tables.
 
 | Command | What it does |
 |---|---|
@@ -1974,6 +2155,8 @@ clock), `phase_rank` (how far your experiments are phased — raised with resear
 
 ---
 
+On a Scrye with plugin API 1.26 (1.2.0) the five tabs are drawn rather than written. PU, the PU store, CPC, medkits, timeslides, guild exp and echelons are bars over the Status list. **Systems** is a row a system: its setting and time left, and *on* or *off* as a green or grey dot. The other pages are striped lists under their headings; the two-column blocks (autoguild order, rates, bonus factors) stay as lines of text inside them. On an older Scrye the text pages stay, and the alias prints the same text either way.
+
 ### 3S Elemental — `elhud`
 
 The Elemental guild HUD, from the guild's GMCP feed. Four tabs:
@@ -2003,6 +2186,8 @@ read above its maximum until you next log in.
 
 ---
 
+On a Scrye with plugin API 1.26 (0.2.0) the four tabs are drawn rather than written. Energy, vortex and the reset clock are blue bars over the Status list. **Skills** is a row a skill: the name is still the link (left click `info`, right click `enhance`), have / total beside it, and the price as a dot and figure — yellow when your energy covers it, orange with *short n* when it does not. On an older Scrye the text pages stay, and the alias prints the same text either way.
+
 ### 3S Bladesinger — `bshud`
 
 The Bladesinger guild HUD, from the guild's GMCP feed. Four tabs:
@@ -2028,6 +2213,8 @@ panel, with a line saying which guild it is in now.
 
 ---
 
+On a Scrye with plugin API 1.26 (0.2.0) the four tabs are drawn rather than written. Nekra and sokra are bars in their own violet and gold, the blur and portal clocks in steel, the guild level's progress in green. **Regeneration** is a row a pool: what the runes give and the most that counts, and what is in use as the figure. The rune counts stay as their two-column block of text. On an older Scrye the text pages stay, and the alias prints the same text either way.
+
 ### 3S Necromancer — `nchud`
 
 The Necromancer guild HUD, from the guild's own GMCP feed (`info gmcp` in game describes it).
@@ -2052,6 +2239,15 @@ Four tabs:
   they fire below, the display toggles (hscan, gscan,
   highlight, gbrief, gore), your sponsor, join date, recruits and avenged deaths, and any field
   the guild sends that the plugin has no row for yet, under the server's own name.
+
+On a Scrye with plugin API 1.26 the four tabs are drawn rather than
+written: section headings, bars that run from dark to light with the number beside them, tiles
+for the fuses, regen and wards, a dot a charge for teleports, glamors and deathsaves, the enemy
+and the follower as cards with a badge for their state, the powers and kills as striped lists,
+and the reagents as small tiles with one that has run out in red. A heading whose block is
+empty - Fight, outside a fight - is hidden. Setup lists what is set as rows - the thing, when it
+fires, and its command at the right - with the display toggles as a row of tiles, a switched-on
+one in green. An older Scrye shows the text panel throughout.
 
 `nchud` prints the Status page into the output window.
 
@@ -2123,6 +2319,8 @@ button, runs the rule once on the corpse at your feet.
 The **Settings** tab has the same as buttons: answering the bots, the minimum, and topping up.
 
 ---
+
+On a Scrye with plugin API 1.26 (0.6.0) the Status tab is drawn: the coffin is a bar (amber when full), and what you and the follower carry, your load and the next corpse are a striped list, with what was done under **Done**. The buttons and the Settings tab are as they were. On an older Scrye the text page stays, and the alias prints the same text either way.
 
 ### 3S Shaman — `shhud`
 
@@ -2201,6 +2399,8 @@ shaman's.
 
 ---
 
+On a Scrye with plugin API 1.26 (0.11.0) the tabs are drawn rather than written. The two Vis pools are ochre bars over the Status list and the summary is the panel's heading. **Skills** lists each category with what you hold and its levels, the GXP as the figure, and each skill as a row: the tier and the linked name (left click help, right click train, as before), what the next level costs or how much is missing, and the level as a badge that turns green when it can be trained. A spirit's own skills are indented under the spirit. **Powers** shows each power with *maintained* or *bonded* beside it and *on* or *off* as a dot. **Leyline**, the manifestations on **Map** and the fights on **Session** are rows with their figure at the right. The map itself, its header line and the buttons are as they were; on an older Scrye the text pages stay, and `shhud` prints the same text either way.
+
 ### 3S Balatro — `balhud`
 
 A table for the Balatro card game, from the game's own GMCP feed. It follows the account's
@@ -2256,6 +2456,8 @@ will be checked against the real thing when a capture has them.
 
 ---
 
+On a Scrye with plugin API 1.26 (0.4.0) the four tabs are drawn rather than written: the run's figures, the blinds (the one that is up in blue, its state as a badge), the poker hands with their level at the right, your Jokers and consumables with what they sell for, and the shop's shelves with the price as a badge — green while your money covers it, red when it does not. Names keep their links and right-click menus. The cards in your hand and the deck count stay as lines of text, which is what lets you click single cards. On an older Scrye the text pages stay.
+
 ### 3S Mage — `mage`
 
 The Mage guild HUD, built from a capture of Joakim's own mage. Six tabs:
@@ -2297,6 +2499,8 @@ understood"* block on the Status tab: `school_casts`.
 
 ---
 
+On a Scrye with plugin API 1.26 (1.1.0) the six tabs are drawn rather than written. Umbra and concentration are bars over the Status list (they replace the two gauges). **Spells** is a row a spell — level and name, your focus standing, the cost (and base cost) as the figure — under the category buttons. **Focus** shows standing and points with the cost reduction as a coloured figure, **Skills** nests a skill under its parent with the next cost at the right (green when affordable), and **Config** lists each contingency as what is sent, when, and on what. On an older Scrye the text pages stay, and the alias prints the same text either way.
+
 ### Auto‑Raid — `araid`
 
 Dispatches your docked longships at a target town, solo or as a convoy. Auto‑targeting picks at
@@ -2331,6 +2535,8 @@ The Raid tab has toggles for arming, auto‑target, pool and convoy; the Setting
 for each of the five values; and the **Raids** tab is the raid log the server keeps (Guild.Fleet's
 `raidlog`): every raid with its ship, town, daler and the goods it brought, a total line, and the
 same log folded by town — best paying first, a click targets it — and by ship.
+
+On a Scrye with plugin API 1.26 (2.4.0) the panel is drawn. The target is the heading with the arm switch as its badge (amber *armed*, grey *off*); docked ships, pool, convoy, ships, keep, hold and reserve are a row of tiles. The towns are a striped list under **Home** and **Foreign** headings — the pool the auto‑target picks from is marked — with *calm* or *target* beside the town and its heat as the figure; a town is still the link that targets it. On **Raids** the log and its two summaries are lists under their own headings, and a click on a raid or a town still targets it. The buttons and the Settings boxes are as they were.
 
 ## Mobile companion
 
@@ -2768,7 +2974,7 @@ Omitting `requires` entirely means "load me anywhere", which is what every plugi
 this field existed does. That's fine for simple plugins; declare a range once you depend on
 something specific.
 
-**Current API version: 1.25.** Recent history: 1.2 added inline colour markup in `scrye.print`/
+**Current API version: 1.26.** Recent history: 1.2 added inline colour markup in `scrye.print`/
 `scrye.capture`; 1.3 markup in `text` widgets, colorgrid `labels`, and bound buttonrows; 1.4 the
 manifest `data` map (`scrye.data.<key>`); 1.5 `scrye.onIdle`. **1.6 is the automapper batch**, all
 additive: `scrye.onCommand` (observe every outgoing command), `scrye.json` (encode/decode),
@@ -2806,6 +3012,19 @@ and read in Scrye's exports folder (see [Files the user keeps](#files-the-user-k
 [widget reference](#hud-widget-reference)), and `scrye.api`, the API version as a string;
 **1.25 adds `onDrag` and `onWheel` on `colorgrid`**, so a map can be dragged to look around and
 zoomed with the mouse wheel.
+
+**1.26 adds four widgets for panels that should not be one block of text** - `section`,
+`meters`, `stats` and `entries` - and `style` on a widget. Each is bound to one state value of
+tab-separated rows, like `list`, `table` and `barlist`, so what they show can grow and shrink
+while the panel's widget set stays fixed. 3S Necromancer is the first panel built from them. An
+older Scrye draws an unknown widget as a label of its raw text, so check `scrye.api` and keep a
+text panel for it (the Necromancer plugin shows how). A field of a `stats` or `entries` row may
+carry the same markup a `text` widget takes: `@{colour}` and `bold` apply to that field, and a
+`click=`, `rclick=` or `menu=` makes the row (an entry's title) or the tile (a stat) a link that
+runs its command as if typed - so a panel moved from text to rows keeps every click it had, as
+3S Crafting does. Plain words from the game need their `@` doubled, as in text. The panels themselves changed with it: a
+tabbed panel's tabs are pills in the panel's accent, and the open tab is kept when a plugin
+rebuilds its panel.
 
 ## Permissions
 
@@ -3097,6 +3316,10 @@ Each widget is a table with a `type`. Common fields: `text` (a label/prefix), `b
 | `barlist` | A list of labelled bars from one bound value — a compact way to show several quantities against a common maximum. Rows are `label \t caption \t value \t max \t refined [\t tooltip [\t stages]]`; anything else in the bound value draws as plain text, so headers still work. | `bind`; `color` |
 | `row` | A horizontal container *(1.8)*: its children lay out side by side at their measured widths, the escape hatch from the panel's vertical stack. | `widgets = { ... }` (ordinary widget tables) |
 | `scene3d` | *(1.24)* A map in 3D: points and the lines between them, which the user turns (drag), tilts (drag up/down), pans (Shift+drag or middle drag) and zooms (wheel); a double-click on empty space resets the view. Its one child is its **2D stand-in**, drawn whenever the bound scene is empty — that is how a plugin offers a 2D/3D setting without rebuilding its panel — and always on the mobile companion. | `bind` (the scene, JSON — bind it to a path ending in `.scene3d`, which is kept off the companion's link), `palette` (char → colour, as for `colorgrid`), `height = N` (px, default 320), `widgets = { <the 2D stand-in> }`, `onClick = function(id, index) ... end`, `onHover = function(id, index) ... end` (`""` when the pointer leaves the points), `onRightClick = function(id, index) ... end` (may return a menu, as on a `colorgrid`) |
+| `section` | *(1.26)* A heading for the widgets under it: the text in small capitals in the panel's accent, a rule after it, and an optional short note at the far right. | `text`, `bind` (the note, optional), `value` (optional: a state path - the heading is hidden while that state is empty, so a block that comes and goes takes its heading along), `color` |
+| `meters` | *(1.26)* A stack of labelled bars from one bound value, the caption to the right of each bar. Rows are `label \t value \t max \t caption \t from \t to \t caption colour`: `max` defaults to 100, one colour is a solid bar, two a gradient that runs along the whole track (so the colour at the tip says how far along the bar is), none the theme accent. A value over the maximum is a full bar; the caption is yours and says the real figure. | `bind` |
+| `stats` | *(1.26)* Tiles of a dim label over a value. Rows are `label \t value \t colour \t have/of`; a blank line starts a new row of tiles, and the tiles of one row share the width (a row with more than fit wraps). A `have/of` field (`0/5`) puts the value beside the label and a row of dots under them, `have` filled - at most twelve. | `bind`, `style = "compact"` (one-line tiles, label left and value right, for long lists of small counts) |
+| `entries` | *(1.26)* Rows of `title \t note \t badge \t badge colour \t title colour`. With no `style` a row is a heading: a large title, the note under it, the badge as a pill at the right. `"card"` is one raised line a row (title, note, pill). `"compact"` is a striped list with the badge as a coloured dot and its word - or, with no badge colour, as a plain figure. In the card and compact looks a line that starts with `# ` is a heading over the rows after it, and one that starts with `> ` is a sub-row of the row above, drawn indented - a list in groups from one bound value. A line that starts with `| ` is text under the row above: one piece of markup in the fixed-width face, every run in its own colour and every link its own, wrapped to the panel - a report that opens under a row. | `bind`, `style`, `onRowClick = function(title, index)`, and `onRowMenu = function(title, index)` returns a right‑click menu for the row, as on a table (a field's own `rclick=`/`menu=` link wins where the pointer is on it). A title or note written in several colours keeps each stretch's own (`@{success}460d@{}  @{error}10 timber@{}`); a badge takes the colour of its first words |
 
 **The `scene3d` scene** is a JSON object; every field is optional and anything malformed is
 dropped rather than refused:
