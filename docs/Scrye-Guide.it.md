@@ -469,6 +469,7 @@ Su 3Scapes la fonte abituale è il plugin **3s-chat**. Notifica **i tell per imp
 | `chat notify tells off` \| `on` | Disattiva o riattiva le notifiche dei tell. |
 | `chat notify <canale>` | Notifica anche per quel canale. |
 | `chat unnotify <canale>` | Smette di notificare per quel canale. |
+| `chat cooldown <secondi>` | Al massimo una notifica per canale sottoscritto in quel tempo (predefinito 30; 0 = ogni riga). |
 | `chat watch <nome>` | Notifica (e fa un bip) quando quel nome compare in un messaggio di chat. |
 | `chat unwatch <nome>` / `chat watched` | Ne toglie uno / li elenca. |
 | `chat sound off` \| `on` | Silenzia solo il bip del PC: il telefono vibra comunque e il pannello segnala comunque. |

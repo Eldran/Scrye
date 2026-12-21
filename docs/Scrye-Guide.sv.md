@@ -455,6 +455,7 @@ På 3Scapes är pluginen **3s-chat** den vanliga källan. Den aviserar **för te
 | `chat notify tells off` \| `on` | Slå av eller på aviseringar för tells. |
 | `chat notify <kanal>` | Avisera också för den kanalen. |
 | `chat unnotify <kanal>` | Sluta avisera för den kanalen. |
+| `chat cooldown <sekunder>` | Högst en avisering per prenumererad kanal under den tiden (förval 30; 0 = varje rad). |
 | `chat watch <namn>` | Avisera (och pip) när det namnet dyker upp i något chattmeddelande. |
 | `chat unwatch <namn>` / `chat watched` | Ta bort ett / lista dem. |
 | `chat sound off` \| `on` | Tysta bara datorns pip – telefonen surrar ändå och panelen markerar ändå. |

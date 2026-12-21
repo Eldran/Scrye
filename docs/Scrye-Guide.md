@@ -225,6 +225,7 @@ with a dot, and they're intercepted before plugins see them, so a plugin can't s
 | `.stop` · `.pause` · `.resume` | Control the running walk or sequence. The same three buttons appear in the sequence strip while one is running. |
 | `.all <command>` | Send one command to **every** connected world. |
 | `.idle` | Show or set the idle guard (`.idle on`, `.idle off`, `.idle 300`, `.idle 10m`). The **Idle** toggle in the bottom bar switches it; the command is how you set the limit. |
+| `.antiidle` | Show or set the anti-idle (`.antiidle on`, `.antiidle off`, `.antiidle 180`, `.antiidle 3m`, `.antiidle away 30`, `.antiidle away off`). The **Anti-idle** toggle in the bottom bar switches it. |
 | `.tts` | Toggle text-to-speech (Windows only). |
 | `.ts` / `.timestamps` | Toggle the HH:mm:ss gutter in the output and capture panes (or the **⏱ Time** toggle in the bottom bar). |
 | `.companion` | The mobile companion — see its own section below. |
@@ -996,6 +997,7 @@ doesn't exist on 3K, so nothing was left for them to read.)
 | `elhud` | 3S Elemental |
 | `bshud` | 3S Bladesinger |
 | `nchud` | 3S Necromancer |
+| `corpses` | 3S Corpses |
 | `shhud` · `shaman skill` | 3S Shaman |
 | `balhud` | 3S Balatro |
 | `mhud` | 3S Mercenary |
@@ -1368,6 +1370,7 @@ works under either alias.**
 | `cs step` | Walk one leg toward the nearest unexplored exit. |
 | `cs auto on` / `cs auto off` | Explore continuously, killing on the way. |
 | `cs pause` | Pause / continue (a toggle). |
+| `cs follow on` / `cs follow off` | Led through a sea by someone else: map the rooms as you go and send nothing (GMCP version, 2.7.0 — see below). Also the **Follow** button. |
 | `cs leave` | Cancel auto and walk back to the start. |
 | `cs reset` | Wipe the map and all counters, back to 0 0 0. |
 | `cs set <x> <y> <z>` | Override the believed position (a non‑numeric argument leaves that axis alone). |
@@ -1432,6 +1435,33 @@ that room until something else made the MUD print one (a `look` by hand); with a
 was the second room after every kill. Such a line is now read as the prompt it begins with, and
 if no prompt comes at all after a route's last room the watchdog walks on after twenty seconds.
 
+**Following someone else (GMCP version, 2.7.0).** When another player leads you through a sea
+you send nothing, so no room you arrive in answers a step of the bot's — and it used to write
+each one over the room before. With **Follow** on (`cs follow on`, or the button) the bot is
+passive: no steps, no kills, nothing sent. It works out which way each room lay and maps it, so
+the map and the unexplored exits are there when you want to take over — `cs auto on` (or **Auto**)
+ends Follow and explores on from the room you stand in.
+
+The way each step went is read off the room itself, most trusted first: a direction you typed;
+the layer changing (down or up); the one exit of the room you left whose way back the new room
+has; the two map pictures, shifted over each other until only one way agrees; someone seen
+leaving that way a moment before (`Akida leaves north.`); and, where the only ways open are on
+and straight back — a corridor that looks the same from every room — **straight on**. That last one
+is an assumption (`cs trail` marks it *assumed*): a leader who turns round in the middle of such
+a corridor puts the bot a couple of rooms out until a room it knows says otherwise.
+
+When nothing settles it, nothing is guessed. The map so far is set aside whole and a **new
+piece** is begun in the room you stand in, so the rooms after it are still mapped; the status line
+says so. Each room is then also held against the map set aside, the way a teleported bot looks
+for itself, and when one place is sure the piece is joined to it and they are one map again. The
+same happens if the sea teleports you, or a room turns out not to be the one the map has there.
+Taking over before a piece has been joined keeps the piece you stand in and forgets the other.
+
+Three things to know: switch Follow on in a room the bot has seen (or `look` once after
+switching it on) so the first step can be placed; `cs reset` first if the leader's sea is not the
+one your saved map is of; and `look` while following is fine — a header you asked for is not
+taken for a step.
+
 **New Sea is a button, not a command.** The panel's **New Sea** button loots the cask, retreats,
 sets the sea number and dives again — and it only works while paused, and refuses if the sea is
 under an hour old and this session started it. There's no typed equivalent.
@@ -1447,8 +1477,18 @@ On/Off, Step, Auto, Pause, Leave, Reset, Sea# −/+ and New Sea.
 Collects every chat channel and tell into the **Chats** capture pane — one line per message, tagged
 and coloured per channel, with a dim timestamp. The pane starts empty every time Scrye runs, so the
 plugin keeps the last 100 lines itself and replays them **when it loads**, between markers — you
-come back to the tail of last session rather than a blank pane. Everything is written to the
-plugin's log file too.
+come back to the tail of last session rather than a blank pane. A dim date line stands wherever the
+day changes, so yesterday's lines do not read as today's. Everything is written to the plugin's log
+file too.
+
+The `[tag]` on a line is the channel's name **as the game shows it** — the banner the MUD opens
+the line with (`[PARTY]`, `-~* Crafting *~-`, `[Corp Notify]`) — not the feed's command for the
+channel (`ptell`, `crtell`, `ctell`). On a GMCP session the banner arrives beside the text (the
+`prefix` field of `Comm.Channel.Text`) and the client puts it back in front before plugins see the line. The channel remembers the name, and every command below takes
+either one: `chat hide party` and `chat hide ptell` are the same thing. `chat channels` lists both.
+
+The name that opens a line is a link: click it and `tell <name>` is put in the command bar, ready
+for you to type the message (on a tell you sent, the link is the one it went to).
 
 Chat relayed from your *other* open worlds appears in the same pane tagged with the world's name —
 deliberately without notifications, logging or scrollback, so a busy second world can't drown the
@@ -1456,21 +1496,29 @@ one you're playing.
 
 | Command | What it does |
 |---|---|
-| `chat watch <name>` | Watch a name. Any message containing it gets a `*`, a notification and a beep. |
+| `chat` / `chat help` | List the commands. A command typed with the wrong arguments (`chat watch` with no name) answers with its usage instead of going to the MUD. |
+| `chat watch <name>` | Watch a name. Any message that says it gets a `*`, a notification and a beep. The name is matched as a whole word in any case — `Al` is not found in "also" — and a tell you sent yourself never counts. |
 | `chat unwatch <name>` / `chat watched` | Remove one / list them. |
 | `chat notify` | Show every notification setting at once. |
-| `chat notify tells on\|off` | Whether a tell notifies you. Default **on**. (`chat notify tells` on its own reports rather than subscribing.) |
+| `chat notify tells on\|off` | Whether a tell notifies you. Default **on**. Only tells *to* you: one you send is shown and logged, silently. (`chat notify tells` on its own reports rather than subscribing.) |
 | `chat notify <channel>` | Subscribe a channel to notifications. Default: **none subscribed**. |
 | `chat unnotify <channel>` | Unsubscribe it. |
+| `chat cooldown <seconds>` | The least time between two notifications from one subscribed channel, so a busy channel does not beep for every line. Default **30**; `0` notifies on every line. Tells and watched names are never held back. `chat cooldown` alone reports. |
 | `chat sound on\|off` | The PC beep half only — the phone push is unaffected. Default **on**. `chat sound` alone reports. |
+| `chat history <lines>` | How many lines of each pane are kept for the next session: 0 (none) to 1000. Default **100**. `chat history` alone reports. |
+| `chat pane tells on\|off` | Give tells a **Tells** pane of their own *instead of* Chats, so they do not scroll away under channel chatter. Tells you send go there too, as do tells relayed from another world. The tells already in the history open the new pane. |
+| `chat pane <channel> on\|off` | The same for a channel — `chat pane party on` makes a **Party** pane. Each pane keeps its own history. Turning it off sends the lines back to Chats; the emptied pane is yours to close. `chat pane` alone lists them. The **▾** beside the **Panes** button does the same by mouse: it lists Tells and Party with an on/off button each, plus any other channel that has a pane of its own. |
 | `chat clear` | Clear the saved history that gets replayed at load (the pane itself is cleared from the pane). |
 | `chat channels` | Every channel that has ever spoken, with whether it is shown and what colour it wears. |
-| `chat hide <channel>` / `chat show <channel>` | Take a channel out of the pane (and the replayed history), or put it back. A hidden channel is still written to the log, and a notify subscription on it still fires — hiding is about the pane's noise, not the message. |
+| `chat hide <channel>` / `chat show <channel>` | Take a channel out of the pane (and the replayed history), or put it back. A hidden channel is still written to the log, and a notify subscription on it still fires — hiding is about the pane's noise, not the message. Only a channel that has spoken can be hidden, shown or coloured — a mistyped name is refused. |
+| `chat forget <channel>` | Take a channel off the list, with its colour and hidden/shown choice. It is listed afresh if it ever speaks again. |
 | `chat color <channel> <name\|#RRGGBB\|token\|->` | Give a channel its own colour: one of sixteen names (`chat colors` shows them), a theme token (`dim`, `accent`, `info`, `success`, `warning`, `error`), or a hex; `-` puts the built-in default back. `colour` works too. |
 
 The **Chat** panel does the same by mouse, the Trade tab's way: the left column lists every
 channel in its colour — click one to *pick* it (it turns bold with a `>`), then click a colour
-in the right column to paint it. Each channel line carries its own `hide`/`show` link, and a
+in the right column to paint it. Each channel line carries its own `hide`/`show` link, a `pane` link
+(dim while the channel shares Chats, lit once it has a pane of its own) and a `notify` switch
+(dim = off, lit = on; on the tell line it switches tell notifications), and a
 box underneath takes the verbs without `chat ` (`hide gamers`, `color party lime`). Both settings
 persist per character. In the command form the colour is the last word, so a channel with a
 space in its name works too: `chat color Viking Trade teal`.
@@ -1996,10 +2044,11 @@ Four tabs:
 - **Powers** — every repower-restricted power: ready, used, or not usable in this form, with
   the charges it holds and, for Corpsecion, the time until its reset. Under it, what you have
   memorized this cycle — each power with its tier and how many — and the globe count.
-- **Undead** — your follower, your familiar, the preserved corpses you carry, your bloodkin,
+- **Undead** — your follower (not raised, or by name with its health once it is), your
+  familiar, the preserved corpses on you and on the follower as two counts, your bloodkin,
   and your last fifteen kills, newest first, each with its time and class. Above them: how many
   kills are logged, and the class of the fifteen added up with the average beside it.
-- **Setup** — wimpy, comtrance, the shadowsave and deathguard with their command and the hp
+- **Setup** — wimpy, both comtrances (the second with the stat and value it fires at), the shadowsave and deathguard with their command and the hp
   they fire below, the display toggles (hscan, gscan,
   highlight, gbrief, gore), your sponsor, join date, recruits and avenged deaths, and any field
   the guild sends that the plugin has no row for yet, under the server's own name.
@@ -2011,8 +2060,67 @@ them, with necro points beside them. The repower clock moves a percent at a time
 left appears once it has been seen to step twice. A character that `gswap`s keeps its last
 necromancer figures on the panel, with a line saying which guild it is in now.
 
-A follower, a bloodkin, a rage and a used power have not been seen on the wire yet: those rows
+A bloodkin, a rage and a used power have not been seen on the wire yet: those rows
 are drawn from the guild's description of them and show whatever the server sends.
+
+---
+
+### 3S Corpses — `corpses`
+
+Decides what a fresh corpse gets, and does it when a bot asks. It acts for a **Necromancer**
+only so far. The rule, in order:
+
+1. **Coffin** — `wrap ground keep`, while the coffin has room. A bare `wrap` would take a
+   preserved corpse you are carrying before the one on the ground; `ground` wraps the corpse at
+   your feet only, and `keep` never unwraps a weaker corpse to make room.
+2. **Preserved** — `preserve corpse`, which leaves the corpse lying on the ground, and then:
+   - while you carry fewer than the minimum (10 unless you set it): `get corpse` — it is yours;
+   - from there on, with a follower raised: `=get corpse` — the follower picks it up itself.
+
+   Each stands in for the other: what the follower cannot carry you pick up, and what you
+   cannot carry the follower takes.
+3. **Absorbed** — `absorb`, when neither of you can carry it, or when the ginseng or goldenrod
+   that preserving uses has run out. The panel says which.
+
+How each step went is read from the game's own lines, at once: "You prepare the corpse…" sends
+the pick-up, "…corpse of <name>: Taken." and "The <follower> takes corpse" confirm it, and "You
+cannot carry that much." or "The <follower> cannot carry that much." refuse it. The GMCP counts
+— the coffin, the corpses on you, the corpses on the follower — decide the plan and confirm a
+step whose line was missed.
+
+A refusal in words makes that carrier **full** on the spot. Silence does not: an unanswered
+pick-up of yours counts as a refusal only at 90% encumbered or more, and the follower's only
+after three in a row with its count unchanged half a minute later. Whoever counts as full is
+tried again once their load drops (`=drop corpse` empties the follower), ten minutes pass, or
+you say `corpses reset`.
+
+**Topping up.** The minimum works the other way too. When you fall under it — you absorbed or
+used some — the follower gives corpses back with `=give corpse`, one a second, until you carry
+the minimum again or it has none left. This runs with or without a bot. Corpses asked for that
+have not shown on you after twenty seconds are asked for once more; after that it waits for a
+count to move, and the panel says so.
+
+**With a bot.** 3S Farmer and 3S Chaos Sea hand each kill over **first**, straight after the
+killing blow, and wait for the answer — twelve seconds at most, so a hiccup cannot stop a run.
+Their own looting comes after it (the Farmer's breath and after-kill commands, Chaos Sea's
+post-kill delay): the loot stays on the ground when the corpse is dealt with, so an after-kill
+command should pick up from the floor, not from the corpse. With this plugin unloaded or
+switched off they do not wait at all.
+
+**By hand** nothing is sent. The panel shows the coffin, what you and the follower carry, your
+encumbrance, and what the next corpse would get and why. `corpses do`, or the **Do this corpse**
+button, runs the rule once on the corpse at your feet.
+
+| Command | What it does |
+|---|---|
+| `corpses` | The counts and what the next corpse gets. |
+| `corpses do` | Work the corpse at your feet now. |
+| `corpses min <n>` | The minimum on you: under it you keep corpses and the follower tops you up; from it on the follower takes them (default 10). |
+| `corpses topup on` · `corpses topup off` | The follower gives corpses back while you are under the minimum, or not. |
+| `corpses on` · `corpses off` | Answer the bots, or not. |
+| `corpses reset` | Forget who counted as full. |
+
+The **Settings** tab has the same as buttons: answering the bots, the minimum, and topping up.
 
 ---
 
@@ -2335,6 +2443,7 @@ On 3Scapes, the **3s-chat** plugin is the usual source. It notifies on **tells b
 | `chat notify tells off` \| `on` | Turn tell notifications off or back on. |
 | `chat notify <channel>` | Also notify for that channel. |
 | `chat unnotify <channel>` | Stop notifying for that channel. |
+| `chat cooldown <seconds>` | At most one notification per subscribed channel in that time (default 30; 0 = every line). |
 | `chat watch <name>` | Notify (and beep) when that name appears in any chat message. |
 | `chat unwatch <name>` / `chat watched` | Remove one / list them. |
 | `chat sound off` \| `on` | Silence just the PC beep — the phone still buzzes and the pane still marks. |
@@ -2583,6 +2692,50 @@ scrye.onIdle(function()
   if running then stop() ; scrye.print("idle guard fired - stopped") end
 end)
 ```
+
+## The anti-idle
+
+The idle guard's opposite. In a party you may not type for minutes at a time, and a MUD that
+stops your guild experience once it counts you as idle does not care that you are sitting right
+there. With the anti-idle on, Scrye presses **Enter** for you whenever nothing has gone to the MUD
+for three minutes.
+
+The **Anti-idle** button in the bottom bar switches it on and off; the **▾** beside it opens its
+settings and a status line (time to the next Enter, how many it has sent). Changes apply at once and
+are saved to this world's own profile layer, like the idle guard's.
+
+```
+.antiidle             the current setting and status
+.antiidle on / off    turn it on or off
+.antiidle 180         send Enter after this many quiet seconds (also turns it on)
+.antiidle 3m          the same, in minutes
+.antiidle away 30     stand down after 30 minutes with nothing from you
+.antiidle away off    no away limit
+```
+
+```json
+{ "antiIdle": true, "antiIdleSeconds": 180, "antiIdleAwayMinutes": 30 }
+```
+
+**What it sends** is one empty line, as if you had pressed Enter - the MUD answers with a fresh
+prompt and nothing else. It is not a command: it is not in the transcript, plugins do not see it
+in `scrye.onCommand`, and it never resets the idle guard.
+
+**The quiet time** restarts whenever anything goes to the MUD - your command, a trigger's, a
+plugin's - because the game's own idle timer restarts then too. While you are typing, or a bot is
+running, the anti-idle sends nothing.
+
+**The away limit** is optional (the *Stand down when I have done nothing for a while* box, 10 to
+60 minutes). With it on, once you have done nothing yourself for that long the anti-idle says so
+and stops sending; the next thing you do starts it again. "You" means what the Idle menu's list
+says counts as you - a plugin's or a trigger's command never does. With it off, the anti-idle keeps
+going until you switch it off.
+
+It only runs while connected, and a new connection starts its clocks again, so the first Enter
+comes a whole interval after login. It is independent of the idle guard: the guard firing stops
+your bots, not the anti-idle - the away limit is what stops that.
+
+Off by default, 180s, clamped to 30–1800s; away limit off, or 10–60 minutes.
 
 ## The plugin API version
 
@@ -2862,6 +3015,13 @@ Prefix names with your plugin id. JavaScript: `write`/`read` return `null` on fa
 | `scrye.notify(text)` | Toast notification (+ taskbar flash when unfocused; pushed to registered phones). |
 | `scrye.sound("beep")` | Play `"beep"`, a path, or a file in the sounds folder. |
 | `scrye.capture(pane, text)` | Route a line into a named capture pane. Declare the pane in the manifest's `panes` *(1.11)* so it exists from load rather than from the first line. |
+
+**Offering optional panes — the `plugin.<id>.panes` convention.** The **▾** beside the Panes
+button lists the optional capture panes loaded plugins offer, each with an on/off button. A
+plugin publishes newline-joined rows to exactly `plugin.<id>.panes`, in the four-field shape
+described below for notifications: `label \t detail \t on|off \t command`, where the command is
+the plugin's own alias that flips the pane (`chat pane tells off`). Publish again whenever the
+answer changes. A row whose state is not `on` or `off`, or that has no command, is not shown.
 
 **Reporting notification sources — the `plugin.<id>.notify` convention.** A plugin that
 calls `scrye.notify()` should also *say so*, so the Companion panel can show the user what
