@@ -610,7 +610,398 @@ local function summary()
   return table.concat(bits, "   ")
 end
 
-local BUILDERS = { status = build_status, powers = build_powers, undead = build_undead, setup = build_setup }
+-- ================================================================ the drawn panel
+-- Plugin API 1.26 brought widgets that are not text: section headings, bars with the number
+-- beside them, tiles and rows with badges. On a Scrye that has them the panel is built from
+-- those, each bound to its own state key below (s.* Status, p.* Powers, u.* Undead, e.* Setup); the
+-- text pages above are still written - `nchud` prints one, and an older Scrye shows them.
+-- A key holds rows of tab-separated fields, so a tab or a line break in a name from the
+-- game is flattened to a space on the way in.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
+-- a field is read as markup by the host, so an '@' from the game is doubled to stay an '@'
+local function cell(x) return (S(x):gsub("[\t\r\n]", " "):gsub("@", "@@")) end
+local function row(...)
+  local f = { ... }
+  for i = 1, #f do f[i] = cell(f[i]) end
+  return table.concat(f, "\t")
+end
+local function put(key, rows) scrye.setState(P .. key, table.concat(rows, "\n")) end
+
+-- the same hues the text bars run through, as the two ends of a gradient
+local G_NP     = { "#1F5A3C", "#B4F5C8" }   -- grave green
+local G_GLOBES = { "#4A1F7A", "#D9B8FF" }   -- violet
+local G_CLOCK  = { "#3A4658", "#D6E2F2" }   -- steel
+local G_CIRCLE = { "#6B5E48", "#F2E8D0" }   -- bone
+local G_RAGE   = { "#6E1616", "#FF9A8A" }   -- blood
+
+local function meter(label, cur, max, caption, g, capcol)
+  return row(label, N(cur), N(max), caption, g[1], g[2], capcol or "")
+end
+-- a pool: the bar, "cur / max" beside it in the colour of how full it is
+local function pool_meter(label, cur, max, g, extra)
+  cur, max = N(cur), N(max)
+  if max <= 0 then return meter(label, 0, 100, comma(cur) .. (extra or ""), g) end
+  local pct = math.max(0, math.min(100, cur * 100 / max))
+  return meter(label, cur, max, comma(cur) .. " / " .. comma(max) .. (extra or ""), g, pctcol(pct))
+end
+local function repower_meter()
+  local v = N(ST.repower_pct)
+  local eta = repower_eta()
+  return meter("Repower", math.max(0, math.min(100, v)), 100,
+               comma(v) .. "%" .. (eta and ("   " .. fmt_span(eta)) or ""), G_CLOCK)
+end
+local function globes_meter()
+  return pool_meter("Globes open", globe("globes_open"), globe("globes_max"), G_GLOBES,
+                    N(globe("globes_freeing")) > 0 and ("   " .. comma(globe("globes_freeing")) .. " freeing") or nil)
+end
+
+-- the line over a tab: nothing has come yet, or what is shown is from another guild's time
+local function rich_note(key, have, pkg)
+  local away = now_guild and now_guild ~= GUILD
+  local L = {}
+  if not have then
+    L[1] = col("dim", "waiting for " .. pkg .. "...")
+    if away then L[2] = col("dim", "this character is in the " .. now_guild .. " guild") end
+  elseif away then
+    L[1] = col("warning", "now in the " .. now_guild .. " guild") .. col("dim", " - this is from the last time as a necromancer")
+  end
+  scrye.setState(P .. key, table.concat(L, "\n"))
+end
+
+-- a list entry of a shape this file has not seen, as a title and a note
+local function plain_row(e)
+  if type(e) ~= "table" then return row(S(e)) end
+  local name, used
+  for _, k in ipairs(NAME_KEYS) do
+    if e[k] ~= nil and type(e[k]) ~= "table" then name, used = S(e[k]), k; break end
+  end
+  local bits = {}
+  for _, k in ipairs(sorted_keys(e)) do
+    if k ~= used and type(e[k]) ~= "table" then bits[#bits + 1] = k .. " " .. S(e[k]) end
+  end
+  return row(name or "", table.concat(bits, "   "))
+end
+
+local function rich_status()
+  local have = next(ST) ~= nil or next(INFO) ~= nil
+  rich_note("s.note", have, "Guild.State")
+
+  -- who: the title large, form / class / circle under it, and a badge once the next circle
+  -- is paid for (circle_pct is the percent to the next glvl; 200 is two levels' worth)
+  local who = {}
+  local pct = N(INFO.circle_pct)
+  if have then
+    local sub = {}
+    if S(INFO.form_string) ~= "" then sub[#sub + 1] = S(INFO.form_string) .. " form" end
+    if S(INFO.class) ~= "" then sub[#sub + 1] = S(INFO.class) .. " class" end
+    if has(INFO, "circle") then sub[#sub + 1] = "circle " .. S(INFO.circle) end
+    if S(INFO.ordination_roman) ~= "" then sub[#sub + 1] = "ordination " .. S(INFO.ordination_roman) end
+    local badge = ""
+    if has(INFO, "circle_pct") and pct >= 100 then
+      badge = pct >= 200 and ("Can advance x" .. math.floor(pct / 100)) or "Can advance"
+    end
+    who[1] = row(S(INFO.title) ~= "" and S(INFO.title) or "Necromancer", table.concat(sub, " \u{00B7} "), badge, "success")
+  end
+  put("s.who", who)
+
+  local bars = {}
+  if has(INFO, "circle_pct") then
+    bars[#bars + 1] = meter("To next circle", math.max(0, math.min(100, pct)), 100, string.format("%.1f%%", pct),
+                            G_CIRCLE, pct >= 100 and "success" or "")
+  end
+  if has(ST, "np") then bars[#bars + 1] = pool_meter("Necro points", ST.np, ST.np_max, G_NP) end
+  if globe("globes_open") ~= nil then bars[#bars + 1] = globes_meter() end
+  if has(ST, "repower_pct") then bars[#bars + 1] = repower_meter() end
+  put("s.bars", bars)
+
+  -- charges: a tile each, with a dot a charge when the max is known; none left is amber
+  local ch = {}
+  for _, c in ipairs({ { "teleports", "Teleports" }, { "glamors", "Glamors" }, { "deathsaves", "Deathsaves" } }) do
+    if has(ST, c[1]) then
+      local cur, max = N(ST[c[1]]), ST[c[1] .. "_max"]
+      ch[#ch + 1] = row(c[2], max ~= nil and (comma(cur) .. "/" .. comma(max)) or comma(cur),
+                        cur > 0 and "success" or "warning",
+                        max ~= nil and (math.floor(cur) .. "/" .. math.floor(N(max))) or "")
+    end
+  end
+  put("s.charges", ch)
+
+  -- body and wards: two rows of tiles
+  local b1, b2 = {}, {}
+  for _, f in ipairs({ { "hpfuse", "Fuse HP" }, { "spfuse", "Fuse SP" } }) do
+    if has(ST, f[1]) then
+      b1[#b1 + 1] = row(f[2], comma(ST[f[1]]) .. (has(ST, f[1] .. "_max") and ("/" .. comma(ST[f[1] .. "_max"])) or ""))
+    end
+  end
+  if has(ST, "hp_gain") then b1[#b1 + 1] = row("Regen", "+" .. comma(ST.hp_gain), "success") end
+  if has(ST, "death_favor") then b1[#b1 + 1] = row("Death favor", comma(ST.death_favor)) end
+  for _, r in ipairs({ { "worth", "Worth" }, { "protection", "Protection" }, { "veil", "Veil" } }) do
+    if has(ST, r[1]) then b2[#b2 + 1] = row(r[2], S(ST[r[1]])) end
+  end
+  if #b1 > 0 and #b2 > 0 then b1[#b1 + 1] = "" end
+  for _, l in ipairs(b2) do b1[#b1 + 1] = l end
+  put("s.body", b1)
+
+  -- the fight: only while Guild.Combat names an enemy or a rage
+  local fight, rage = {}, {}
+  if S(CB.enemy) ~= "" then
+    fight[1] = row(CB.enemy, "", S(CB.enemy_condition), CONDITION[S(CB.enemy_condition):lower()] or "text", "error")
+  end
+  if S(CB.rage_state) ~= "" or N(CB.rage_pct) > 0 then
+    rage[1] = meter("Rage", math.max(0, math.min(100, N(CB.rage_pct))), 100,
+                    comma(CB.rage_pct) .. "%" .. (S(CB.rage_state) ~= "" and ("   " .. S(CB.rage_state)) or "")
+                    .. (N(CB.rage_prime) > 0 and "   prime" or ""), G_RAGE, N(CB.rage_prime) > 0 and "success" or "")
+  end
+  put("s.fight", fight)
+  put("s.rage", rage)
+  scrye.setState(P .. "s.fighting", (#fight > 0 or #rage > 0) and "1" or "")
+
+  -- reagents: four small tiles a row, one that has run out in red
+  local reag, note = {}, ""
+  if type(ST.reagents) == "table" then
+    local names, seen = {}, {}
+    for _, k in ipairs(REAGENTS) do if ST.reagents[k] ~= nil then names[#names + 1] = k; seen[k] = true end end
+    for _, k in ipairs(sorted_keys(ST.reagents)) do if not seen[k] then names[#names + 1] = k end end
+    local out = 0
+    for i, k in ipairs(names) do
+      local n = N(ST.reagents[k])
+      if n <= 0 then out = out + 1 end
+      if i > 1 and (i - 1) % 4 == 0 then reag[#reag + 1] = "" end
+      reag[#reag + 1] = row((k:gsub("_", " ")), comma(n), n > 0 and "" or "error")
+    end
+    if #names == 0 then note = "none reported"
+    elseif out == #names then note = "all " .. #names .. " out"
+    elseif out > 0 then note = out .. " out" end
+  end
+  put("s.reagents", reag)
+  scrye.setState(P .. "s.reagents_note", note)
+  scrye.setState(P .. "s.reagents_on", type(ST.reagents) == "table" and "1" or "")
+end
+
+local function rich_powers()
+  local have = next(CD) ~= nil or next(PW) ~= nil
+  rich_note("p.note", have, "Guild.Cooldowns")
+
+  local bars = {}
+  if have and has(ST, "repower_pct") then bars[#bars + 1] = repower_meter() end
+  if have and globe("globes_open") ~= nil then bars[#bars + 1] = globes_meter() end
+  put("p.bars", bars)
+
+  -- every repower power: ready, used, or not for this form - with its charges, and for
+  -- Corpsecion the time until it is back (see power_row for the two readings of `until`)
+  local list, ready, n = {}, 0, 0
+  for _, p in ipairs(is_list(CD.powers) and CD.powers or {}) do
+    if type(p) == "table" then
+      n = n + 1
+      local locked = N(p.form_locked) > 0
+      local state, colour = "used", "warning"
+      if locked then state, colour = "not in this form", "dim"
+      elseif N(p.available) > 0 then state, colour = "ready", "success"; ready = ready + 1 end
+      local bits = {}
+      if N(p.charges) > 0 then bits[#bits + 1] = comma(p.charges) .. (N(p.charges) == 1 and " charge" or " charges") end
+      local u = N(p["until"])
+      if u > 1000000000 then u = u - now() end
+      if u > 0 then bits[#bits + 1] = "back in " .. fmt_span(u) end
+      list[#list + 1] = row(p.name, table.concat(bits, "   "), state, colour, locked and "dim" or "")
+    end
+  end
+  put("p.list", list)
+  scrye.setState(P .. "p.ready", not have and "" or (n == 0 and "none reported" or (ready .. " of " .. n .. " ready")))
+
+  local mem = {}
+  for _, e in ipairs(is_list(PW.memorized) and PW.memorized or {}) do
+    if type(e) == "table" and e.name ~= nil then
+      mem[#mem + 1] = row(e.name, e.tier ~= nil and ("tier " .. S(e.tier)) or "",
+                          e.amount ~= nil and ("x " .. comma(e.amount)) or "")
+    else
+      mem[#mem + 1] = plain_row(e)
+    end
+  end
+  put("p.mem", mem)
+  scrye.setState(P .. "p.memnote", not have and "" or (#mem == 0 and "nothing this cycle" or (#mem .. " memorized")))
+  scrye.setState(P .. "p.on", have and "1" or "")
+end
+
+local function rich_undead()
+  local have = next(UN) ~= nil or next(BL) ~= nil or next(KL) ~= nil
+  rich_note("u.note", have, "Guild.Undead")
+
+  -- the follower: none, not raised, or raised with its name, kind and health
+  local fol, hp = {}, {}
+  local fs = S(UN.follower_state)
+  if not have then -- nothing to say yet
+  elseif fs == "" or fs == "none" then fol[1] = row("No follower", "", "", "", "dim")
+  elseif fs == "unraised" then
+    fol[1] = row(S(UN.follower_kind) ~= "" and S(UN.follower_kind) or "Follower", "", "not raised", "warning")
+  else
+    local nm, kind = S(UN.follower_name), S(UN.follower_kind)
+    local distinct = kind ~= "" and nm ~= "" and not nm:lower():find(kind:lower(), 1, true)
+    fol[1] = row(nm ~= "" and nm or (kind ~= "" and kind or fs), distinct and kind or "", fs, fs == "raised" and "success" or "text")
+    if has(UN, "follower_hp_pct") then
+      local v = N(UN.follower_hp_pct)
+      hp[1] = meter("Health", math.max(0, math.min(100, v)), 100, comma(v) .. "%", G_NP, pctcol(v))
+    end
+  end
+  put("u.follower", fol)
+  put("u.followerhp", hp)
+
+  local fam = {}
+  if S(UN.familiar_name) ~= "" or S(UN.familiar_kind) ~= "" then
+    local nm, kind = S(UN.familiar_name), S(UN.familiar_kind)
+    local distinct = kind ~= "" and nm ~= "" and not nm:lower():find(kind:lower(), 1, true)
+    fam[1] = row(nm ~= "" and nm or kind, distinct and kind or "")
+  end
+  put("u.familiar", fam)
+
+  -- preserved corpses: on you and on the follower, two counts that never overlap; then
+  -- whatever else Guild.Undead carries, under its own name
+  local corpses, cnote = {}, ""
+  if has(UN, "corpses") or has(UN, "follower_corpses") then
+    corpses[#corpses + 1] = row("On you", comma(UN.corpses))
+    if has(UN, "follower_corpses") then corpses[#corpses + 1] = row("On the follower", comma(UN.follower_corpses)) end
+    cnote = comma(N(UN.corpses) + N(UN.follower_corpses)) .. " carried"
+  end
+  local extra = {}
+  for _, k in ipairs(sorted_keys(UN)) do
+    if not KNOWN_UNDEAD[k] and type(UN[k]) ~= "table" then extra[#extra + 1] = row(nice(k), S(UN[k])) end
+  end
+  if #corpses > 0 and #extra > 0 then corpses[#corpses + 1] = "" end
+  for _, l in ipairs(extra) do corpses[#corpses + 1] = l end
+  put("u.corpses", corpses)
+  scrye.setState(P .. "u.corpses_note", cnote)
+
+  -- the bloodkin: bonded has only been seen as 0; a number above that, or a name, is a bond
+  local blood, bstats = {}, {}
+  local b = BL.bonded
+  local bonded = (tonumber(b) or 0) > 0 or (tonumber(b) == nil and S(b) ~= "" and b ~= false)
+  if not have then -- nothing to say yet
+  elseif next(BL) == nil then blood[1] = row("Waiting for Guild.Blood", "", "", "", "dim")
+  elseif not bonded then blood[1] = row("No bond", "", "", "", "dim")
+  else blood[1] = row(tonumber(b) and "Bonded" or S(b), "", "bonded", "success") end
+  for _, k in ipairs(sorted_keys(BL)) do
+    if k ~= "bonded" and type(BL[k]) ~= "table" then bstats[#bstats + 1] = row(nice(k), S(BL[k])) end
+  end
+  put("u.blood", blood)
+  put("u.bloodstats", bstats)
+
+  -- recent kills, the one just made on top; the heading carries the count and what a kill
+  -- was worth on average (total is the class of the kills listed, added up)
+  local kills = is_list(KL.kills) and KL.kills or {}
+  local rows = {}
+  for i = #kills, 1, -1 do
+    local e = kills[i]
+    if type(e) == "table" and e.name ~= nil then
+      local t = N(e.time)
+      rows[#rows + 1] = row(e.name, t > 0 and os.date("%H:%M", t) or "",
+                            e.class ~= nil and ("class " .. comma(e.class)) or "")
+    else
+      rows[#rows + 1] = plain_row(e)
+    end
+  end
+  put("u.kills", rows)
+  local kn = {}
+  if has(KL, "logged") then kn[#kn + 1] = comma(KL.logged) .. " logged" end
+  if has(KL, "total") and #kills > 0 then kn[#kn + 1] = "class " .. comma(N(KL.total) / #kills + 0.5) .. " each" end
+  if #kn == 0 and have and #kills == 0 then kn[1] = "none logged" end
+  scrye.setState(P .. "u.kills_note", table.concat(kn, " \u{00B7} "))
+  scrye.setState(P .. "u.on", have and "1" or "")
+end
+
+-- Setup, drawn: what is set as a striped list (the thing, when it fires as the note, the
+-- command or value at the right), the display toggles as a row of tiles, the guild facts as
+-- a list, and whatever has no row of its own under the server's name for it.
+local function setting(label, value, when)
+  local v = S(value)
+  if v == "" or v == "0" then return row(label, "not set") end
+  return row(label, when or "", v)
+end
+-- a save's command and "below 1,078 hp (90%)", as save_line reads them; nil when not sent
+local function save_row(stem, label)
+  local cmd, hp, pct, bare = TR[stem .. "_command"], TR[stem .. "_hp"], TR[stem .. "_pct"], TR[stem]
+  if cmd == nil and hp == nil and pct == nil and bare == nil then return nil end
+  local what = S(cmd) ~= "" and S(cmd) or ((S(bare) ~= "" and S(bare) ~= "0") and S(bare) or "")
+  local when = ""
+  if N(hp) > 0 then when = "below " .. comma(hp) .. " hp" .. (N(pct) > 0 and (" (" .. comma(pct) .. "%)") or "")
+  elseif N(pct) > 0 then when = "below " .. comma(pct) .. "%" end
+  if what == "" and when == "" then return row(label, "not set") end
+  return row(label, when, what)
+end
+-- a long value reads better as the dim note than as a bold figure
+local function fact(label, value)
+  local v = S(value)
+  if #v > 18 then return row(label, v) end
+  return row(label, "", v)
+end
+
+local function rich_setup()
+  local have = next(TR) ~= nil or next(INFO) ~= nil or next(ST) ~= nil
+  rich_note("e.note", have, "Guild.Triggers")
+
+  local trig = {}
+  if have and next(TR) == nil then trig[1] = row("Waiting for Guild.Triggers", "", "", "", "dim") end
+  for _, r in ipairs(THRESHOLDS) do
+    if has(TR, r[1]) then trig[#trig + 1] = setting(r[2], TR[r[1]]) end
+  end
+  -- the second comtrance: its command, and the stat it watches with the value it fires at
+  if has(TR, "comtrance2") or has(TR, "comtrance2_stat") then
+    local stat, when = S(TR.comtrance2_stat), ""
+    if stat ~= "" and has(TR, "comtrance2_value") then
+      when = stat .. " at " .. comma(TR.comtrance2_value)
+             .. (N(TR.comtrance2_pct) > 0 and (" (" .. comma(TR.comtrance2_pct) .. "%)") or "")
+    elseif stat ~= "" and N(TR.comtrance2_pct) > 0 then
+      when = stat .. " at " .. comma(TR.comtrance2_pct) .. "%"
+    end
+    trig[#trig + 1] = setting("Comtrance 2", TR.comtrance2, when)
+  end
+  for _, r in ipairs(SAVES) do
+    local l = save_row(r[1], r[2])
+    if l then trig[#trig + 1] = l end
+  end
+  put("e.trig", trig)
+
+  -- the display toggles, as the server words them: 0 / "off" / "none" is off
+  local disp = {}
+  for _, k in ipairs(TOGGLES) do
+    if has(TR, k) then
+      local v = S(TR[k]):lower()
+      local off = v == "" or v == "0" or v == "off" or v == "none"
+      disp[#disp + 1] = row(k, (v == "" or v == "0") and "off" or (v == "1" and "on" or v), off and "dim" or "success")
+    end
+  end
+  put("e.display", disp)
+
+  local guild = {}
+  for _, r in ipairs(INFO_ROWS) do
+    if has(INFO, r[1]) then guild[#guild + 1] = fact(r[2], INFO[r[1]]) end
+  end
+  put("e.guild", guild)
+
+  local rest = {}
+  local function sweep(t, known)
+    for _, k in ipairs(sorted_keys(t)) do
+      if not known[k] and type(t[k]) ~= "table" then rest[#rest + 1] = fact(k, t[k]) end
+    end
+  end
+  sweep(ST, KNOWN_STATE); sweep(INFO, KNOWN_INFO); sweep(CB, KNOWN_COMBAT); sweep(TR, KNOWN_TRIG)
+  put("e.rest", rest)
+end
+
+-- a tab's text page, and its drawn one where there is a host to draw it
+local function both(text_page, drawn_page)
+  if not RICH then return text_page end
+  return function()
+    text_page()
+    drawn_page()
+  end
+end
+
+local BUILDERS = { status = both(build_status, rich_status), powers = both(build_powers, rich_powers),
+                   undead = both(build_undead, rich_undead), setup = both(build_setup, rich_setup) }
 
 flush = function()
   flush_pending = false
@@ -726,20 +1117,81 @@ scrye.addAlias{ pattern = "^nchud$", regex = true, run = function()
 end }
 
 -- --------------------------------------------------------------- panel
-scrye.addPanel{
-  title = "Necromancer",
-  width = 430,
-  accent = "#B4F5C8",          -- signature: grave green
-  tabs = {
-    { title = "Status", widgets = {
-        { type = "value", text = "", bind = P .. "summary", color = "info" },
-        { type = "text",  bind = P .. "status" },
-    } },
-    { title = "Powers", widgets = { { type = "text", bind = P .. "powers" } } },
-    { title = "Undead", widgets = { { type = "text", bind = P .. "undead" } } },
-    { title = "Setup",  widgets = { { type = "text", bind = P .. "setup" } } },
-  },
-}
+-- On a Scrye with plugin API 1.26 the four tabs are drawn: headings, bars, tiles and rows.
+-- A heading with `value` hides while that state is empty, so the Fight block and its heading
+-- come and go together. An older Scrye gets the text panel it always had.
+if RICH then
+  scrye.addPanel{
+    title = "Necromancer",
+    width = 430,
+    accent = "#B4F5C8",          -- signature: grave green
+    tabs = {
+      { title = "Status", widgets = {
+          { type = "text",    bind = P .. "s.note" },
+          { type = "entries", bind = P .. "s.who" },
+          { type = "meters",  bind = P .. "s.bars" },
+          { type = "section", text = "Charges", value = P .. "s.charges" },
+          { type = "stats",   bind = P .. "s.charges" },
+          { type = "section", text = "Body and wards", value = P .. "s.body" },
+          { type = "stats",   bind = P .. "s.body" },
+          { type = "section", text = "Fight", value = P .. "s.fighting" },
+          { type = "entries", bind = P .. "s.fight", style = "card" },
+          { type = "meters",  bind = P .. "s.rage" },
+          { type = "section", text = "Reagents", bind = P .. "s.reagents_note", value = P .. "s.reagents_on" },
+          { type = "stats",   bind = P .. "s.reagents", style = "compact" },
+      } },
+      { title = "Powers", widgets = {
+          { type = "text",    bind = P .. "p.note" },
+          { type = "meters",  bind = P .. "p.bars" },
+          { type = "section", text = "Repower powers", bind = P .. "p.ready", value = P .. "p.on" },
+          { type = "entries", bind = P .. "p.list", style = "compact" },
+          { type = "section", text = "Memorized", bind = P .. "p.memnote", value = P .. "p.on" },
+          { type = "entries", bind = P .. "p.mem", style = "compact" },
+      } },
+      { title = "Undead", widgets = {
+          { type = "text",    bind = P .. "u.note" },
+          { type = "section", text = "Follower", value = P .. "u.follower" },
+          { type = "entries", bind = P .. "u.follower", style = "card" },
+          { type = "meters",  bind = P .. "u.followerhp" },
+          { type = "section", text = "Familiar", value = P .. "u.familiar" },
+          { type = "entries", bind = P .. "u.familiar", style = "card" },
+          { type = "section", text = "Preserved corpses", bind = P .. "u.corpses_note", value = P .. "u.corpses" },
+          { type = "stats",   bind = P .. "u.corpses" },
+          { type = "section", text = "Bloodkin", value = P .. "u.blood" },
+          { type = "entries", bind = P .. "u.blood", style = "card" },
+          { type = "stats",   bind = P .. "u.bloodstats" },
+          { type = "section", text = "Recent kills", bind = P .. "u.kills_note", value = P .. "u.on" },
+          { type = "entries", bind = P .. "u.kills", style = "compact" },
+      } },
+      { title = "Setup", widgets = {
+          { type = "text",    bind = P .. "e.note" },
+          { type = "section", text = "Triggers", value = P .. "e.trig" },
+          { type = "entries", bind = P .. "e.trig", style = "compact" },
+          { type = "section", text = "Display", value = P .. "e.display" },
+          { type = "stats",   bind = P .. "e.display" },
+          { type = "section", text = "Guild", value = P .. "e.guild" },
+          { type = "entries", bind = P .. "e.guild", style = "compact" },
+          { type = "section", text = "Also sent", value = P .. "e.rest" },
+          { type = "entries", bind = P .. "e.rest", style = "compact" },
+      } },
+    },
+  }
+else
+  scrye.addPanel{
+    title = "Necromancer",
+    width = 430,
+    accent = "#B4F5C8",          -- signature: grave green
+    tabs = {
+      { title = "Status", widgets = {
+          { type = "value", text = "", bind = P .. "summary", color = "info" },
+          { type = "text",  bind = P .. "status" },
+      } },
+      { title = "Powers", widgets = { { type = "text", bind = P .. "powers" } } },
+      { title = "Undead", widgets = { { type = "text", bind = P .. "undead" } } },
+      { title = "Setup",  widgets = { { type = "text", bind = P .. "setup" } } },
+    },
+  }
+end
 
 -- ------------------------------------------------------------------ init
 for s in pairs(BUILDERS) do dirty[s] = true end

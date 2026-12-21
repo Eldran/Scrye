@@ -484,5 +484,170 @@ for _, a in ipairs(aliases) do if a.pattern == "^nchud$" then a.run() end end
 check(said("[necromancer]") and said("Necro points"), "nchud prints the Status page")
 check(#aliases == 1, "one alias")
 
+-- 15. the drawn panel (plugin API 1.26). The client above has no scrye.api, as a Scrye
+-- before 1.24 has none: every check so far ran against the text panel. Here the host says
+-- 1.26, and the same captures fill the rows the section / meters / stats / entries widgets
+-- are bound to - tab-separated fields, a line a row.
+local function fields(text, n)      -- the n-th row's fields
+  local i = 0
+  for l in (text .. "\n"):gmatch("(.-)\n") do
+    i = i + 1
+    if i == n then
+      local f = {}
+      for c in (l .. "\t"):gmatch("(.-)\t") do f[#f + 1] = c end
+      return f
+    end
+  end
+  return {}
+end
+local function rows_of(text) local n = 0; for l in text:gmatch("[^\n]+") do n = n + 1 end return n end
+local function types(tab)
+  local t = {}
+  for _, w in ipairs(tab.widgets) do t[#t + 1] = w.type .. (w.style and ("/" .. w.style) or "") end
+  return table.concat(t, " ")
+end
+
+check(panel.tabs[1].widgets[2].type == "text" and state["plugin.3s-necromancer.s.bars"] == nil,
+      "a host without scrye.api gets the text panel, and no drawn rows are written")
+for _, v in ipairs({ "1.25", "0.99", "nonsense" }) do
+  fresh_client(); scrye.api = v; dofile(PLUGIN); login()
+  check(panel.tabs[1].widgets[2].type == "text" and state["plugin.3s-necromancer.s.bars"] == nil,
+        "API " .. v .. " is before the drawn widgets: the text panel")
+end
+
+fresh_client(); scrye.api = "1.26"; dofile(PLUGIN); fire_timers()
+check(types(panel.tabs[1]) == "text entries meters section stats section stats section entries/card meters section stats/compact",
+      "Status is built from the drawn widgets: " .. types(panel.tabs[1]))
+check(types(panel.tabs[2]) == "text meters section entries/compact section entries/compact", "Powers is drawn: " .. types(panel.tabs[2]))
+check(panel.tabs[3].widgets[2].type == "section" and #panel.tabs == 4, "Undead is drawn")
+check(types(panel.tabs[4]) == "text section entries/compact section stats section entries/compact section entries/compact",
+      "Setup is drawn: " .. types(panel.tabs[4]))
+check(at(st("s.note"), "waiting for Guild.State") and st("s.who") == "" and st("s.bars") == "",
+      "before the feed: a waiting line and no rows")
+check(st("p.on") == "" and st("u.on") == "" and st("s.fighting") == "" and st("s.reagents_on") == "",
+      "before the feed every heading that follows its content is hidden")
+for _, w in ipairs(panel.tabs[1].widgets) do
+  if w.type == "section" and w.text == "Fight" then check(w.value == "plugin.3s-necromancer.s.fighting", "the Fight heading follows s.fighting") end
+end
+
+login()
+check(st("s.note") == "", "with the feed in, no note over the Status tab")
+check(at(st("status"), "Necro points"), "the text page is still written beside the drawn one (nchud prints it)")
+local who = fields(st("s.who"), 1)
+check(who[1] == "Biffen the Neophyte" and at(who[2], "necro form") and at(who[2], "jade class") and at(who[2], "circle 2"),
+      "who: the title, then form / class / circle (capture)")
+check(who[3] == "Can advance x4" and who[4] == "success", "circle_pct 400 is four levels' worth: a badge says so")
+local b = fields(st("s.bars"), 1)
+check(b[1] == "To next circle" and b[2] == "100" and b[3] == "100" and b[4] == "400.0%" and b[7] == "success",
+      "the circle bar is full at 400% and its caption says the real figure")
+check(b[5] == "#6B5E48" and b[6] == "#F2E8D0", "the circle bar runs bone dark to bone light, as the text bar did")
+b = fields(st("s.bars"), 2)
+check(b[1] == "Necro points" and b[2] == "1" and b[3] == "10" and b[4] == "1 / 10" and b[7] == "error", "necro points 1 / 10, low is red (capture)")
+b = fields(st("s.bars"), 3)
+check(b[1] == "Globes open" and b[4] == "1,320 / 1,320" and b[7] == "success", "globes 1,320 / 1,320 (capture)")
+check(fields(st("s.bars"), 4)[1] == "Repower" and rows_of(st("s.bars")) == 4, "four bars: circle, necro points, globes, repower")
+
+local c = fields(st("s.charges"), 1)
+check(c[1] == "Teleports" and c[2] == "0/1" and c[3] == "warning" and c[4] == "0/1", "no teleport left: amber, one empty dot")
+c = fields(st("s.charges"), 3)
+check(c[1] == "Deathsaves" and c[2] == "1/1" and c[3] == "success" and c[4] == "1/1", "a deathsave in hand: green, one filled dot")
+check(at(st("s.body"), "Regen\t+785\tsuccess") and at(st("s.body"), "Death favor\t0"), "regen and death favor are tiles (capture)")
+check(at(st("s.body"), "Death favor\t0\n\nWorth\t100"), "a blank line starts the wards' row of tiles")
+check(st("s.fight") == "" and st("s.rage") == "" and st("s.fighting") == "", "no fight: no rows, and the Fight heading is hidden")
+check(rows_of(st("s.reagents")) == 8 and at(st("s.reagents"), "goldenrod\t0\terror\n\nmandrake"), "eight reagents, four a row")
+check(st("s.reagents_note") == "all 8 out" and st("s.reagents_on") == "1", "the Reagents heading says all eight are out (capture)")
+
+-- a fight: the enemy as a card with its condition as the badge, a rage as a bar. A tab or a
+-- line break in a name from the game would split a row, so it is flattened.
+gmcp("Guild.Combat", '{ "enemy": "Huge\tglutton", "enemy_condition": "bleeding", "guild": "necromancer", "rage_pct": 40, "rage_state": "building" }')
+fire_timers()
+local f = fields(st("s.fight"), 1)
+check(f[1] == "Huge glutton" and f[3] == "bleeding" and f[4] == "warning" and f[5] == "error" and rows_of(st("s.fight")) == 1,
+      "the enemy is one card: name in red, bleeding in amber, a tab in the name flattened")
+check(st("s.fighting") == "1", "the Fight heading shows")
+local r = fields(st("s.rage"), 1)
+check(r[1] == "Rage" and r[2] == "40" and at(r[4], "40%") and at(r[4], "building") and r[5] == "#6E1616", "the rage is a blood-red bar (SYNTHETIC)")
+gmcp("Guild.Combat", '{ "enemy": "", "enemy_condition": "", "guild": "necromancer", "rage_pct": 0, "rage_state": "" }'); fire_timers()
+check(st("s.fight") == "" and st("s.fighting") == "", "the fight over, the card and its heading go")
+
+-- Powers
+check(rows_of(st("p.list")) == 11 and st("p.ready") == "11 of 11 ready" and st("p.on") == "1", "eleven repower powers, all ready (capture)")
+local pw = fields(st("p.list"), 8)
+check(pw[1] == "Invoke Prime" and pw[2] == "2 charges" and pw[3] == "ready" and pw[4] == "success", "Invoke Prime: ready, 2 charges (capture)")
+check(st("p.mem") == "" and st("p.memnote") == "nothing this cycle", "nothing memorized: the heading says so")
+check(fields(st("p.bars"), 1)[1] == "Repower" and fields(st("p.bars"), 2)[1] == "Globes open", "Powers opens with the repower clock and the globes")
+gmcp("Guild.Cooldowns", '{ "guild": "necromancer", "powers": [ { "available": 0, "charges": 0, "form_locked": 0, "name": "Cryptwalk" }, { "available": 0, "charges": 0, "form_locked": 1, "name": "Revenant" }, { "until": 754, "available": 0, "charges": 0, "form_locked": 0, "name": "Corpsecion" } ] }')
+fire_timers()
+pw = fields(st("p.list"), 5)
+check(pw[1] == "Cryptwalk" and pw[3] == "used" and pw[4] == "warning", "a used power is amber")
+pw = fields(st("p.list"), 7)
+check(pw[1] == "Revenant" and pw[3] == "not in this form" and pw[4] == "dim" and pw[5] == "dim", "a form-locked power is dim, name and all")
+pw = fields(st("p.list"), 10)
+check(pw[1] == "Corpsecion" and pw[2] == "back in 12m 34s" and pw[3] == "used", "Corpsecion says when it is back")
+check(st("p.ready") == "8 of 11 ready", "three fewer ready")
+gmcp("Guild.Powers", '{ "guild": "necromancer", "memorized": [ { "name": "drain", "tier": 2, "amount": 3 }, { "power": "Bone Spear", "count": 3 } ] }'); fire_timers()
+local m = fields(st("p.mem"), 1)
+check(m[1] == "drain" and m[2] == "tier 2" and m[3] == "x 3" and st("p.memnote") == "2 memorized", "a memorized power: name, tier, how many")
+m = fields(st("p.mem"), 2)
+check(m[1] == "Bone Spear" and m[2] == "count 3", "an entry of an unseen shape keeps its name and lists the rest")
+
+-- Undead
+check(fields(st("u.follower"), 1)[1] == "No follower" and st("u.followerhp") == "", "no follower: one dim card, no health bar")
+check(fields(st("u.blood"), 1)[1] == "No bond", "no bloodkin bond (capture)")
+check(st("u.kills") == "" and at(st("u.kills_note"), "logged"), "no kills listed: the heading carries the count")
+gmcp("Guild.Undead", '{ "guild": "necromancer", "follower_state": "raised", "follower_name": "Bert the quarin", "follower_kind": "quarin", "follower_hp_pct": 86, "familiar_name": "Bert", "familiar_kind": "imp", "corpses": 12, "follower_corpses": 4, "leash": 3 }')
+fire_timers()
+local u = fields(st("u.follower"), 1)
+check(u[1] == "Bert the quarin" and u[2] == "" and u[3] == "raised" and u[4] == "success", "a raised follower: its name, and the kind not said twice")
+u = fields(st("u.followerhp"), 1)
+check(u[1] == "Health" and u[2] == "86" and u[4] == "86%" and u[7] == "success", "its health is a bar")
+u = fields(st("u.familiar"), 1)
+check(u[1] == "Bert" and u[2] == "imp", "the familiar: name, and its kind as the note")
+check(at(st("u.corpses"), "On you\t12\nOn the follower\t4") and st("u.corpses_note") == "16 carried", "12 on you and 4 on the follower are 16 carried")
+check(at(st("u.corpses"), "\n\nLeash\t3"), "a field this file does not know is a tile of its own, under its own name")
+gmcp("Guild.Undead", '{ "guild": "necromancer", "follower_state": "unraised" }'); fire_timers()
+u = fields(st("u.follower"), 1)
+check(u[3] == "not raised" and u[4] == "warning" and st("u.followerhp") == "", "an unraised follower is amber and has no health bar")
+gmcp("Guild.Kills", '{ "logged": 2, "total": 41, "full": 1, "guild": "necromancer", "kills": [ { "name": "a grave rat", "class": 20, "time": 0 }, { "name": "Friar Tuck", "class": 21, "time": 0 } ] }'); fire_timers()
+local k = fields(st("u.kills"), 1)
+check(k[1] == "Friar Tuck" and k[3] == "class 21" and rows_of(st("u.kills")) == 2, "kills: the one just made on top")
+check(at(st("u.kills_note"), "2 logged") and at(st("u.kills_note"), "class 21 each"), "the heading: how many, and what one was worth")
+
+-- Setup: what is set as rows (the thing, when it fires, the command), the toggles as tiles
+check(at(st("setup"), "-- Triggers --"), "the Setup text page is still written beside the drawn one")
+local t1 = fields(st("e.trig"), 1)
+check(t1[1] == "Wimpy" and t1[2] == "" and t1[3] == "50" and rows_of(st("e.trig")) == 1, "wimpy 50 is a row; comtrance not sent yet (capture)")
+local d = fields(st("e.display"), 1)
+check(d[1] == "hscan" and d[2] == "none" and d[3] == "dim" and rows_of(st("e.display")) == 5, "five display toggles as tiles, an off one dim (capture)")
+check(at(st("e.display"), "gscan\toff\tdim") and not at(st("e.display"), "\n\n"), "a toggle sent as 0 reads off; the five share one row")
+local g = fields(st("e.guild"), 1)
+check(g[1] == "Sponsor" and g[2] == "" and g[3] == "TheFirst", "guild facts: a short value is the figure at the right (capture)")
+local found
+for i = 1, rows_of(st("e.guild")) do local x = fields(st("e.guild"), i); if x[1] == "Explorer" then found = x end end
+check(found and at(found[2], "small bonus") and (found[3] or "") == "", "a sentence for a value is the row's note, not a bold figure")
+check(st("e.rest") == "", "nothing unknown in the capture: no Also sent block")
+gmcp("Guild.Triggers", '{ "guild": "necromancer", "comtrance": "invoke edged", "comtrance2": "invoke blunt", "comtrance2_stat": "sp", "comtrance2_value": 500, "comtrance2_pct": 40, "shadowsave_pct": 90, "shadowsave_command": "drain", "shadowsave_hp": 1078, "deathguard_command": "", "deathguard_hp": 0, "deathguard_pct": 0, "gore": 1 }')
+gmcp("Guild.State", '{ "guild": "necromancer", "moon_phase": "waxing" }'); fire_timers()
+t1 = fields(st("e.trig"), 2)
+check(t1[1] == "Comtrance" and t1[3] == "invoke edged", "a comtrance arriving as a delta is a row")
+t1 = fields(st("e.trig"), 3)
+check(t1[1] == "Comtrance 2" and t1[2] == "sp at 500 (40%)" and t1[3] == "invoke blunt", "the second comtrance: command, and the stat and value it fires at (SYNTHETIC)")
+t1 = fields(st("e.trig"), 4)
+check(t1[1] == "Shadowsave" and t1[2] == "below 1,078 hp (90%)" and t1[3] == "drain", "the shadowsave: command, hp and percent on one row")
+t1 = fields(st("e.trig"), 5)
+check(t1[1] == "Deathguard" and t1[2] == "not set" and (t1[3] or "") == "" and rows_of(st("e.trig")) == 5, "a save sent empty reads not set")
+check(at(st("e.display"), "gore\ton\tsuccess"), "a toggle switched on is green")
+gmcp("Guild.Triggers", '{ "guild": "necromancer", "comtrance": 0 }'); fire_timers()
+t1 = fields(st("e.trig"), 2)
+check(t1[1] == "Comtrance" and t1[2] == "not set" and (t1[3] or "") == "", "a comtrance cleared to 0 reads not set, not 0")
+gmcp("Guild.Triggers", '{ "guild": "necromancer", "comtrance": "invoke edged" }'); fire_timers()
+local r1 = fields(st("e.rest"), 1)
+check(r1[1] == "moon_phase" and r1[3] == "waxing" and rows_of(st("e.rest")) == 1, "a field with no row is listed under its own name, and a save's fields are not")
+
+-- gswapped away: the rows stay, under a note
+gmcp("Guild.State", DR_STATE); fire_timers()
+check(at(st("s.note"), "now in the") and fields(st("s.who"), 1)[1] == "Biffen the Neophyte", "away in another guild: a note, and the last figures stay")
+check(at(st("e.note"), "now in the") and fields(st("e.trig"), 1)[1] == "Wimpy", "and the same over Setup")
+
 print(string.format("necromancer_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
