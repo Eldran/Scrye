@@ -198,6 +198,15 @@ end
 
 -- ---------- panel ----------
 
+-- On a Scrye with plugin API 1.26 the status line is drawn as a heading - the area, the step
+-- under it, the state as a coloured badge - and the area list sits under a section heading.
+-- The clickable words stay as they are: they are the controls.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
 local function state_word()
   if rec then return col("warning", "RECORDING " .. rec.name) end
   if not bot.active then return col("dim", "idle") end
@@ -219,6 +228,19 @@ local function draw()
     head = state_word()
   end
   scrye.setState(P .. "status", head)
+  if RICH then
+    local word, colour = "idle", "dim"
+    if rec then word, colour = "recording", "warning"
+    elseif not bot.active then word, colour = "idle", "dim"
+    elseif bot.return_path then word, colour = "returning", "accent"
+    elseif bot.user_paused then word, colour = "paused", "warning"
+    elseif bot.paused_on_mob then word, colour = "fighting", "error"
+    else word, colour = "running", "success" end
+    local title = bot.active and tostring(bot.area or "?") or (rec and ("Recording " .. tostring(rec.name)) or "No area running")
+    local note = bot.active and string.format("step %d/%d", math.min(bot.pos, #bot.path), #bot.path) or ""
+    if bot.active and bot.paused_on_mob then note = note .. " \u{00B7} " .. tostring(bot.current_mob or "?") end
+    scrye.setState(P .. "r.status", (title:gsub("[\t\r\n]", " "):gsub("@", "@@")) .. "\t" .. (note:gsub("[\t\r\n]", " "):gsub("@", "@@")) .. "\t" .. word .. "\t" .. colour)
+  end
 
   -- controls, as clickable words rather than a button row
   local c = {}
@@ -251,6 +273,7 @@ local function draw()
   if #row > 0 then lines[#lines + 1] = table.concat(row) end
   if #lines == 0 then lines[1] = col("dim", "no areas") end
   scrye.setState(P .. "areas", table.concat(lines, "\n"))
+  if RICH then scrye.setState(P .. "r.areas_tip", #names .. (#names == 1 and " area" or " areas") .. " \u{00B7} * recorded \u{00B7} click to start") end
 
   -- recorder
   local r = {}
@@ -891,7 +914,12 @@ scrye.addPanel{
   width = 340,   -- four 12-char area columns; the default 220 clipped the list
   accent = "#B866FA",          -- signature: stepper violet (validated accent set)
   tabs = {
-    { title = "Bot", widgets = {
+    { title = "Bot", widgets = RICH and {
+        { type = "entries", bind = P .. "r.status" },
+        { type = "text", bind = P .. "controls" },
+        { type = "section", text = "Areas", bind = P .. "r.areas_tip" },
+        { type = "text", bind = P .. "areas" },
+    } or {
         { type = "text", bind = P .. "status" },
         { type = "text", bind = P .. "controls" },
         { type = "label", text = "Areas  (* = recorded)", color = "dim" },

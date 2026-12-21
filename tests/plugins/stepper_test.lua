@@ -75,6 +75,7 @@ local next_timer
 -- One small invented area: three steps, one mob that maps to the kill word "troll".
 local AREAS = { testarea = { p = "n e s", mobs = { ["A cave troll"] = "troll" } } }
 
+local panel
 local function fresh_client()
   printed, sent, store, state, vars = {}, {}, {}, {}, {}
   gmcp_hooks, triggers, aliases = {}, {}, {}
@@ -82,6 +83,7 @@ local function fresh_client()
   next_timer = 0
   scrye = {
     id = "3s-stepper",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(x) printed[#printed + 1] = tostring(x) end,
     send  = function(x) sent[#sent + 1] = tostring(x) end,
     sound = function() end,
@@ -100,7 +102,7 @@ local function fresh_client()
     onDisconnect = function(fn) disconnect_hooks[#disconnect_hooks + 1] = fn end,
     addTrigger = function(t) triggers[#triggers + 1] = t end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
-    addPanel = function() end,
+    addPanel = function(pn) panel = pn end,     -- kept for the drawn-panel checks at the end
     setState = function(k, v) state[k] = v end,
     setVariable = function(k, v) vars[k] = v end,
     after = function(_, fn) next_timer = next_timer + 1 ; timers[next_timer] = fn ; return next_timer end,
@@ -322,6 +324,32 @@ alias("stop$")
 clear()
 for _, f in ipairs(idle_hooks) do f() end
 check(not said("idle guard fired"), "a stopped bot is left alone by the idle guard")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host:
+-- the status is a line of text there. On a 1.26 host it is a heading with the state as a
+-- badge, and the area list has a section heading; the clickable words are untouched.
+do
+  local R = "plugin.3s-stepper.r."
+  check(panel.tabs[1].widgets[1].type == "text" and panel.tabs[1].widgets[3].type == "label" and state[R .. "status"] == nil,
+        "drawn: an older host keeps the text status and no drawn row is written")
+  HOST_API = "1.26"
+  fresh_client() ; dofile(PLUGIN)
+  local w = panel.tabs[1].widgets
+  check(#w == 4 and w[1].type == "entries" and w[1].bind == R .. "status" and w[2].type == "text" and w[3].type == "section"
+        and w[3].text == "Areas" and w[3].bind == R .. "areas_tip" and w[4].type == "text" and #panel.tabs == 2,
+        "drawn: a heading, the controls, an Areas heading over the area list")
+  check(state[R .. "status"] == "No area running\t\tidle\tdim", "drawn: idle says so, with a grey badge (" .. tostring(state[R .. "status"]) .. ")")
+  check(tostring(state[R .. "areas_tip"]):find("^%d+ areas? \u{00B7} %* recorded \u{00B7} click to start$") ~= nil,
+        "drawn: the heading's note counts the areas and explains the star (" .. tostring(state[R .. "areas_tip"]) .. ")")
+  alias("walker ", "testarea")
+  local a, n, word, colour = tostring(state[R .. "status"]):match("^(.-)\t(.-)\t(.-)\t(.-)$")
+  check(a == "testarea" and n ~= nil and n:find("^step %d+/%d+") ~= nil and (word == "running" or word == "fighting"),
+        "drawn: a running bot is its area, the step under it, and the state as the badge (" .. tostring(state[R .. "status"]) .. ")")
+  check((word == "running" and colour == "success") or (word == "fighting" and colour == "error"), "drawn: the badge wears the state's colour")
+  check(tostring(state["plugin.3s-stepper.status"]):find("testarea", 1, true) ~= nil, "drawn: the text status is still written beside it")
+  HOST_API = nil
+end
 
 print(string.format("\n%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
