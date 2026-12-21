@@ -33,6 +33,15 @@
 
 local P = "plugin." .. scrye.id .. "."
 
+-- On a Scrye with plugin API 1.26 the status banner is drawn as a heading with the state as
+-- a coloured badge, and the position and the sea timer as tiles (cs_draw writes them under
+-- r.*); the map, the legend, the hunt and sea lines and the buttons are as they were.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
 -- ---------- state ----------
 local rooms = {}            -- rooms[z][x][y] = { exits = {dir=true} }
 local frontier = {}         -- LIFO list of { x=, y=, z=, dir= }
@@ -1067,6 +1076,35 @@ cs_draw = function()
   else                      modetxt = "READY - Step or Auto"
   end
   scrye.setState(P .. "status", modetxt)
+  if RICH then
+    local word, colour
+    if not enabled then word, colour = "off", "dim"
+    elseif paused then word, colour = "paused", "warning"
+    elseif resting then word, colour = "resting", "warning"
+    elseif fighting then word, colour = "fighting", "error"
+    elseif plan then word, colour = "walking", "info"
+    elseif auto then word, colour = "auto", "success"
+    else word, colour = "ready", "info" end
+    local head, rest = modetxt:match("^(.-) %- (.*)$")
+    head = head or modetxt:gsub("%.%.%.$", "")
+    head = head:sub(1, 1) .. head:sub(2):lower()
+    scrye.setState(P .. "r.head", head .. "\t" .. tostring(rest or ""):gsub("[\t\r\n]", " "):gsub("@", "@@") .. "\t" .. word .. "\t" .. colour)
+    local sea
+    if sea_time then
+      local left = 60 - math.floor((now - sea_time) / 60)
+      sea = left > 0 and ("New sea in\t" .. left .. "m") or "New sea\tready\tsuccess"
+    else
+      sea = "Sea timer\tnone\tdim"
+    end
+    scrye.setState(P .. "r.tiles", table.concat({
+      "Pos\t" .. pos.x .. "," .. pos.y,
+      "Level\t" .. (1 - pos.z),
+      "Rooms\t" .. room_count(),
+      "Left\t" .. #frontier .. "\t" .. (#frontier > 0 and "warning" or "dim"),
+      "Dives\t" .. steps_done,
+      sea,
+    }, "\n"))
+  end
   scrye.setState(P .. "stats", string.format("%d,%d  level %d  rooms %d  left %d  dives %d",
     pos.x, pos.y, 1 - pos.z, room_count(), #frontier, steps_done))
   scrye.setState(P .. "hunt", string.format("%s  (stops at: %s, delay %.1fs)", killname, goal, kill_delay))
@@ -1133,8 +1171,10 @@ scrye.addPanel{
   width = 300,
   accent = "#0B9DB3",          -- signature: chaos-sea teal (validated accent set)
   widgets = {
-    { type = "value", text = "", bind = P .. "status", color = "info" },      -- semantic: status line
-    { type = "value", text = "pos ",   bind = P .. "stats" },
+    RICH and { type = "entries", bind = P .. "r.head" }
+          or { type = "value", text = "", bind = P .. "status", color = "info" },      -- semantic: status line
+    RICH and { type = "stats", bind = P .. "r.tiles", style = "compact" }
+          or { type = "value", text = "pos ",   bind = P .. "stats" },
     -- Marker colours are OKLCH-stepped and validated all-pairs on the map surface
     -- (worst pair ΔE 13.0 under simulated colour-blindness); labels draws the marker
     -- letters on their tiles, so the markers never rely on colour alone.
