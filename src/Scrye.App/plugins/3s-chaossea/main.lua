@@ -197,6 +197,21 @@ local HOLD_SECS = 2
 local hold_until = 0
 local function hold() hold_until = math.max(hold_until, now + HOLD_SECS) end
 
+-- FOLLOWING SOMEONE ELSE (2.7.0). Led through a sea by another player you send nothing, so
+-- there is no step of ours for an arrival to answer - and until now every such room was
+-- written over the one before it. With Follow on the bot stays passive (nothing sent,
+-- nothing attacked) and works out WHICH WAY each arrival went, so the map and the frontier
+-- are there to take over with ('cs auto on'). See "following" below for how.
+--   on:     the mode
+--   here:   the room we stand in as last described - { exits = set, pic = picture }
+--   info:   this arrival's Room.Info, kept until its header prints (the end of the burst)
+--   pic1:   a Room.Map this arrival that draws a different maze from the one before
+--   hint / leave: what the MUD's text said about the move (see the two triggers)
+--   last:   the direction of the last step followed
+--   shelf:  the map from before a step nobody could place (see F.shelve)
+--   cands:  the places on the shelved map that fitted the room we are leaving
+local F = { on = false, steps = 0 }
+
 -- forward declarations (mutually recursive)
 local cs_draw, cs_step, cs_advance, mark_dirty, build_panel
 local soft_relearn
@@ -875,6 +890,7 @@ local function on_room_info(json)
     table.sort(keys)
   end
   local layer = layer_of(info.name)
+  local was_layer = last_layer
   local tp = teleported
   teleported = false
   -- A new room (or the same one re-sent): its exits and layer, and no picture of it yet.
@@ -950,6 +966,17 @@ local function on_room_info(json)
       .. " 'cs pause' to carry on.", d, pos.x, pos.y, pos.z))
     pnotify("Chaos sea: wimpy retreat " .. d .. " - bot paused")
     cs_draw()
+    return
+  end
+
+  -- Following: nobody ordered this room, and which way it lies is worked out when its
+  -- header has printed (F.header) - by then the picture is in too. Nothing is written here.
+  if F.on and not (plan and plan.awaiting) then
+    F.info = layer and { keys = keys, dests = dests, layer = layer, was = was_layer, at = now } or nil
+    cs_flags.item = false; cs_flags.gold = false; cs_flags.player = false
+    room_goal_idx = nil; room_goal_word = nil
+    pending_mob = nil
+    contents_seen = false
     return
   end
 
@@ -1167,6 +1194,30 @@ local function cs_no_mob(name)
   cs_draw()
 end
 
+-- 3S Corpses, when it is loaded and switched on, decides what the corpse gets (coffin,
+-- preserved, the follower, absorbed). It goes FIRST, at the killing blow: the loot stays
+-- on the ground when the corpse is dealt with (Joakim, 19 Dec 2026), so the post-kill
+-- delay - your own looting - starts after it. It is told `corpse.kill`; it answers
+-- `corpse.busy` on the spot when it takes the corpse and `corpse.done` when it has
+-- finished, a few seconds at most. No answer (the plugin is not there, or is off) is no
+-- wait at all.
+local CORPSE = { busy = false }
+local CORPSE_WAIT = 12          -- seconds, then on regardless
+scrye.on("corpse.busy", function() CORPSE.busy = true end)
+scrye.on("corpse.done", function() CORPSE.busy = false end)
+local function corpse_handoff(fn)
+  CORPSE.busy = false
+  scrye.emit("corpse.kill", '{ "bot": "3s-chaossea" }')
+  if not CORPSE.busy then return fn() end
+  local tries = 0
+  local function poll()
+    tries = tries + 1
+    if not CORPSE.busy or tries > CORPSE_WAIT * 2 then CORPSE.busy = false ; return fn() end
+    scrye.after(0.5, poll)
+  end
+  poll()
+end
+
 local function cs_after_kill()
   if not (enabled and fighting) then return end
   if in_combat() then
@@ -1183,8 +1234,9 @@ local function cs_killblow()
   MOBS.fought = true
   kills = kills + 1
   cs_draw()          -- the count is on the panel; show it now, not at the next redraw
-  -- wait kill_delay so your own killing-blow triggers act first
-  scrye.after(math.max(1, kill_delay), cs_after_kill)
+  -- the corpse first (3S Corpses, if it is there), then kill_delay so your own
+  -- killing-blow triggers and looting act before the next swing
+  corpse_handoff(function() scrye.after(math.max(1, kill_delay), cs_after_kill) end)
 end
 
 -- ---------- exits from the line-of-sight map ----------
@@ -1709,6 +1761,7 @@ end
 -- (the prompt, or the watchdog for a prompt that beat Room.Map).
 lost_check = function(final)
   if not lost then return end
+  if F.on then return end      -- following has its own way with a room it cannot place (F.shelve)
   if not obs_ready(obs) then return end
   local bits_of = exit_bits(target_z())
   local cands
@@ -1742,6 +1795,351 @@ local function stuck_locate()
   return nil
 end
 
+-- ---------- following (2.7.0) ----------
+-- Led by someone else, an arrival answers no step of ours, so its direction has to be read
+-- off the arrival itself. In order of trust:
+--   * a direction you typed a moment ago (you walked it yourself);
+--   * the layer changed: down or up;
+--   * the MUD said which way you followed (see the trigger - wording unconfirmed);
+--   * only one exit of the room we left has its way back in the room we are in;
+--   * the two map pictures: shift the old one a room each possible way, and one way alone
+--     leaves the two drawings and the two exit lists agreeing;
+--   * somebody was seen leaving that way a moment before;
+--   * the only ways left are on and straight back - a corridor that looks the same from
+--     every room - and on it is: assumed, and the trail says so.
+-- When none of that settles it, nothing is guessed - see F.shelve. A room that is not the
+-- one the map has where the step led is the same case.
+-- All of it happens at the room's HEADER - the one line every arrival prints, and the last
+-- of its burst, so the exits and the picture are both in hand.
+local function set_copy(s)
+  local t = {}
+  for k in pairs(s or {}) do t[k] = true end
+  return t
+end
+
+-- Does a picture contradict a room with exit set `ex` standing at offset (ox, oy) in it?
+function F.pic_vs_room(pic, ox, oy, ex)
+  for _, l in ipairs(pic.links) do
+    local dd = DELTA[l[3]]
+    if l[1] == ox and l[2] == oy and not ex[l[3]] then return true end
+    if l[1] + dd[1] == ox and l[2] + dd[2] == oy and not ex[OPP[l[3]]] then return true end
+  end
+  for _, g in ipairs(pic.gaps) do
+    local dd = DELTA[g[3]]
+    if g[1] == ox and g[2] == oy and ex[g[3]] then return true end
+    if g[1] + dd[1] == ox and g[2] + dd[2] == oy and ex[OPP[g[3]]] then return true end
+  end
+  return false
+end
+
+-- Could the room `new` be one step `d` from the room `was`? Each picture against the other
+-- room's exits, and the two pictures against each other where both draw the same pair of
+-- rooms: a link in one and a gap in the other is not the same maze.
+function F.shift_fits(was, new, d)
+  local dd = DELTA[d]
+  if was.pic and F.pic_vs_room(was.pic, dd[1], dd[2], new.exits) then return false end
+  if new.pic and F.pic_vs_room(new.pic, -dd[1], -dd[2], was.exits) then return false end
+  if was.pic and new.pic then
+    local a = {}
+    for _, l in ipairs(was.pic.links) do a[l[1] .. "|" .. l[2] .. "|" .. l[3]] = "link" end
+    for _, g in ipairs(was.pic.gaps) do a[g[1] .. "|" .. g[2] .. "|" .. g[3]] = "gap" end
+    local function clash(list, kind)
+      for _, l in ipairs(list) do
+        local o = a[(l[1] + dd[1]) .. "|" .. (l[2] + dd[2]) .. "|" .. l[3]]
+        if o and o ~= kind then return true end
+      end
+      return false
+    end
+    if clash(new.pic.links, "link") or clash(new.pic.gaps, "gap") then return false end
+  end
+  return true
+end
+
+-- Which way did that arrival go? The direction and how it is known, or nil.
+function F.which(was, new, info, typed, hint, leave)
+  if typed and (not was or was.exits[typed]) then return typed, "you walked it" end
+  if info and info.layer and info.was and info.layer ~= info.was then
+    return (info.layer > info.was) and "d" or "u", "the layer changed"
+  end
+  if hint and (not was or was.exits[hint.dir]) then return hint.dir, "the MUD said so" end
+  if not was then
+    if leave and new.exits[OPP[leave.dir]] then return leave.dir, "seen leaving that way" end
+    return nil
+  end
+  local C = {}
+  for d in pairs(was.exits) do
+    if d ~= "u" and d ~= "d" and DELTA[d] and new.exits[OPP[d]] then C[#C + 1] = d end
+  end
+  table.sort(C)
+  if #C == 0 then return nil end
+  if #C == 1 then return C[1], "the only way back fits" end
+  local fits = {}
+  for _, d in ipairs(C) do
+    if F.shift_fits(was, new, d) then fits[#fits + 1] = d end
+  end
+  if #fits == 1 then return fits[1], "by the map picture" end
+  if #fits == 0 then fits = C end           -- the pictures agree with nothing: not to be trusted
+  for _, d in ipairs(fits) do
+    if leave and leave.dir == d then return d, "seen leaving that way" end
+  end
+  -- The only ways still open are on and straight back: a corridor that looks the same from
+  -- every room of it (often nothing at all differed, and the header is all that came). On,
+  -- then - whoever leads is going somewhere. (Anywhere wider, two rooms that look alike say
+  -- nothing about the way between them.)
+  if F.last then
+    local on, other = false, false
+    for _, d in ipairs(fits) do
+      if d == F.last then on = true elseif d ~= OPP[F.last] then other = true end
+    end
+    if on and not other then return F.last, "straight on, assumed" end
+  end
+  return nil
+end
+
+-- NO TELLING WHICH WAY. Nothing is guessed and nothing stops: the map so far is put on a
+-- SHELF, whole, and a new piece is begun in the room we stand in - so the rooms we are led
+-- through next are still mapped. Each room after that is also held against the shelved map,
+-- the way a teleported bot looks for itself (same fits, same evidence, the steps between
+-- known), and when one place on it is sure the new piece is laid onto the old map there
+-- and the two are one again. Until then Auto would take over on the piece we stand in.
+-- (One shelf: lose the way twice and the larger of the two maps is the one kept.)
+function F.shelve(why)
+  local n = room_count()
+  if n > 1 then
+    if F.shelf and F.shelf.n >= n then
+      note(string.format("following: %s - starting another new piece (the %d rooms mapped before are"
+        .. " still kept to join; the %d since are dropped)", why, F.shelf.n, n))
+    else
+      if F.shelf then
+        note(string.format("following: %s - starting another new piece (these %d rooms are kept to"
+          .. " join instead of the %d before)", why, n, F.shelf.n))
+      else
+        note(string.format("following: %s - the %d rooms so far are kept, and mapping goes on from"
+          .. " here as a new piece; it is joined on when the bot knows a room again", why, n))
+      end
+      F.shelf = { rooms = rooms, frontier = frontier, layer_base = layer_base, n = n }
+    end
+  end
+  rooms = {} ; frontier = {} ; taken = {}
+  map_serial = map_serial + 1
+  pos = { x = 0, y = 0, z = 0 }
+  layer_base = nil
+  lost = nil ; paused = false ; plan = nil
+  F.cands = nil
+  F.last = nil
+  add_room(pos)
+end
+
+-- Lay the piece we are mapping onto the shelved map, our room at `c` on it. False (and
+-- nothing changed) if a room of the piece is not the room the old map has there.
+function F.join(c)
+  local sh, piece = F.shelf, rooms
+  local ox, oy, oz = c.x - pos.x, c.y - pos.y, c.z - pos.z
+  local function old_room(x, y, z)
+    local zt = sh.rooms[z] ; local xt = zt and zt[x]
+    return xt and xt[y]
+  end
+  for z, zt in pairs(piece) do
+    for x, xt in pairs(zt) do
+      for y, r in pairs(xt) do
+        local o = old_room(x + ox, y + oy, z + oz)
+        if o and o.told and r.told then
+          local a, b = {}, {}
+          for k in pairs(o.exits) do a[#a + 1] = k end
+          for k in pairs(r.exits) do b[#b + 1] = k end
+          if exits_word(a) ~= exits_word(b) then return false end
+        end
+      end
+    end
+  end
+  local n_piece = room_count()
+  rooms, frontier, layer_base = sh.rooms, sh.frontier, sh.layer_base
+  F.shelf = nil
+  for z, zt in pairs(piece) do
+    for x, xt in pairs(zt) do
+      for y, r in pairs(xt) do
+        local q = { x = x + ox, y = y + oy, z = z + oz }
+        local o = get_room(q) or add_room(q)
+        for dir, st in pairs(r.exits) do
+          local state = (st == "new" or st == "old") and st or nil
+          if dir == "u" or dir == "up" or not DELTA[dir] then
+            o.exits[dir] = state or o.exits[dir] or true
+          else
+            add_exit(q, dir, state)
+          end
+        end
+        o.told = o.told or r.told
+      end
+    end
+  end
+  pos = { x = c.x, y = c.y, z = c.z }
+  taken = {}
+  map_serial = map_serial + 1
+  note(string.format("following: this room is at %s on the map from before (%.1f bits of evidence) -"
+    .. " the %d rooms mapped since are joined to it: %d rooms", fmt_pos(pos), evidence(c), n_piece, room_count()))
+  trail("  following: joined the piece to the map, now " .. fmt_pos(pos))
+  return true
+end
+
+-- Hold the room we stand in against the shelved map. `d`: the way we came, when known.
+function F.rejoin(set, pic, d)
+  local sh = F.shelf
+  if not sh then return end
+  local o = { exits = set, pic = pic }
+  if not (pic and obs_ready(o)) then F.cands = nil return end
+  -- the locator reads the map in hand: put the shelved one there while it looks
+  local live_rooms, live_base = rooms, layer_base
+  rooms, layer_base = sh.rooms, sh.layer_base
+  local z = target_z()
+  local bits_of = exit_bits(z)
+  local cands
+  if d and F.cands then
+    cands = {}
+    for _, c in ipairs(F.cands) do
+      local t = moved(c, d)
+      local r = t and fit(t, o, bits_of, OPP[d])
+      if r then cands[#cands + 1] = candidate(t, r, c) end
+    end
+    if #cands == 0 then cands = nil end
+  end
+  cands = cands or all_fits(o, z, bits_of)
+  local c = sure(cands)
+  rooms, layer_base = live_rooms, live_base
+  F.cands = cands
+  if c and F.join(c) then F.cands = nil end
+end
+
+-- The header of a room while following. `keys` its exits as printed, `set` the same as a set.
+function F.header(keys, set)
+  local info, pic1, looked, hint, leave = F.info, F.pic1, F.looked, F.hint, F.leave
+  F.info, F.pic1, F.looked, F.hint, F.leave = nil, nil, nil, nil, nil
+  if info and now - info.at > 5 then info = nil end
+  if pic1 and now - pic1.at > 5 then pic1 = nil end
+  if looked and now - looked > 5 then looked = nil end
+  if hint and now - hint.at > 3 then hint = nil end
+  if leave and (leave.amb or now - leave.at > 3) then leave = nil end
+  local typed = typed_recently()
+  typed = typed and SHORT_DIR[typed]
+
+  if paused and not lost then
+    -- You paused it: rooms are not followed. If one went by, where we stand is not known
+    -- to be where we stood (see cs_pause_toggle).
+    obs.exits = set ; obs.exits_at = now
+    if info or pic1 or typed then F.here = nil end
+    return
+  end
+
+  local was = F.here
+  local new = { exits = set_copy(set), pic = last_pic }
+  -- An arrival, or the same room shown again? Room.Info and a new picture only ever come
+  -- with a move; a header with neither is a move through a stretch where nothing differs,
+  -- unless you asked for it yourself ('look') or it is the first room we are shown.
+  local arrival = info ~= nil or pic1 ~= nil or typed ~= nil or hint ~= nil
+                  or (was ~= nil and not looked)
+  F.here = new
+  if not arrival then
+    obs.exits = set ; obs.exits_at = now
+    if not lost and #keys > 0 and not contradicts(keys) then set_exits(keys) end
+    armed = true
+    cs_draw()
+    return
+  end
+  last_typed = nil
+
+  local d, how = F.which(was, new, info, typed, hint, leave)
+  if lost then lost = nil ; paused = false ; d = nil end      -- thrown somewhere: the way is not known
+  local dests = (info and exits_word(info.keys) == exits_word(keys)) and info.dests or nil
+  local moved_to = d and moved(pos, d)
+  local why = nil
+  if not moved_to then
+    d = nil
+    why = "could not tell which way that step went"
+    trail(string.format("  following: an arrival (%s), and no telling which way", exits_word(keys)))
+  else
+    mark_walked(pos, d)
+    pos = moved_to
+    if info then anchor_layer(info.layer) end
+    F.last = d
+    trail(string.format("  followed %s (%s)  now %s (%s)", d, how, fmt_pos(pos), exits_word(keys)))
+    local have = contradicts(keys)
+    if have then
+      why = string.format("this is not the room the map has at %s (map: %s - here: %s)",
+        fmt_pos(pos), have ~= "" and have or "no exits", exits_word(keys))
+      trail(string.format("  MISMATCH at %s: map %s, room %s", fmt_pos(pos), have, exits_word(keys)))
+      d = nil
+    end
+  end
+  if why then
+    F.shelve(why)
+    if info then anchor_layer(info.layer) end
+  else
+    add_room(pos)
+  end
+  F.steps = F.steps + 1
+  obs = { exits = set, pic = new.pic, exits_at = now }
+  set_exits(keys, dests)
+  F.rejoin(set, new.pic, d)
+  armed = true                           -- the burst is over: Auto may take it from here
+  cs_draw()
+end
+
+-- A line of the MUD's that names the way somebody went. `sure`: it was about YOU.
+function F.saw_move(word, sure)
+  local d = SHORT_DIR[tostring(word or ""):lower()]
+  if not d then return end
+  if sure then F.hint = { dir = d, at = now }
+  elseif F.leave and now - F.leave.at <= 2 and F.leave.dir ~= d then F.leave.amb = true   -- two ways at once: no hint
+  else F.leave = { dir = d, at = now } end
+end
+
+-- Follow off, whoever asked. A shelved map goes with it: the bot only knows where it stands
+-- on the piece it is mapping, and that is the map there is to take over with.
+function F.off()
+  F.on = false
+  if F.shelf then
+    note(string.format("(the %d rooms mapped before the bot lost the way were never joined on - forgotten;"
+      .. " the map is the %d rooms it stands in)", F.shelf.n, room_count()))
+  end
+  F.shelf, F.cands, F.info, F.pic1 = nil, nil, nil, nil
+end
+
+function F.set(on)
+  if on == F.on then note("follow is already " .. (on and "on" or "off")) return end
+  if not on then
+    F.off()
+    note(string.format("follow off (%d rooms followed)", F.steps))
+    cs_draw()
+    return
+  end
+  if sea_entering then note("swapping seas - turn Follow on once you are in") return end
+  if not enabled then
+    enabled = true
+    goal_found = false
+    if not get_room(pos) then add_room(pos) end
+    scrye.emit("map.hold", scrye.json.encode({ on = true }))
+  end
+  if plan and plan.entry then table.insert(frontier, 1, plan.entry) end
+  plan = nil
+  auto = false
+  fighting = false
+  resting = false
+  pending_mob = nil
+  F.here = (obs.exits and not lost) and { exits = set_copy(obs.exits), pic = obs.pic or last_pic } or nil
+  lost = nil                   -- following places itself its own way
+  paused = false
+  F.on = true
+  F.steps = 0
+  F.info, F.pic1, F.looked, F.hint, F.leave, F.last, F.cands, F.shelf = nil, nil, nil, nil, nil, nil, nil, nil
+  note("FOLLOWING - the rooms you are led through are mapped; nothing is sent and nothing attacked.")
+  note("  'cs auto on' (or Auto) takes over from where you stand. If this is not the sea the"
+    .. " saved map is of, 'cs reset' first.")
+  if not F.here and room_count() > 1 then
+    note("  (the bot has not seen the room you stand in: 'look' once and the first step is placed from "
+      .. fmt_pos(pos) .. " - without it the map so far is set aside until a room is recognised)")
+  end
+  cs_draw()
+end
+
 -- ---------- arrival with no Room.Info (Room.Map) ----------
 -- The step landed, the server redrew the map, and said nothing about the room because there
 -- was nothing new to say. Confirm from the map instead of sitting out the step timeout.
@@ -1756,6 +2154,12 @@ local function on_room_map(json)
   local before = last_pic
   obs.pic = read_patch(m)
   last_pic = obs.pic
+  -- Following: a picture of a different maze is the room we have been led into (the same
+  -- maze is something moving in sight). Its header decides what to do with it.
+  if F.on and obs.pic and not (plan and plan.awaiting)
+     and not (before and pic_word(before) == pic_word(obs.pic)) then
+    F.pic1 = { at = now }
+  end
   if lost then lost_check(false) end
   if paused then return end
   if not (plan and plan.awaiting) then
@@ -1835,6 +2239,7 @@ local function on_sea_header(exitstr)
     local d = SHORT_DIR[k]
     if d then set[d] = true end
   end
+  if F.on and not (plan and plan.awaiting) then F.header(keys, set) return end
   obs.exits = set
   obs.exits_at = now
   if lost then lost_check(false) end
@@ -1960,6 +2365,7 @@ local function cs_on_prompt()
   if plan and plan.awaiting then plan.answered = true end
   if enabled and lost then lost_check(true) end
   if not enabled or paused or resting then return end
+  if F.on then return end        -- following: the room is mapped, and that is all
   -- whole room is printed now: if a goal item was here, act on the
   -- highest-priority one (cask before portal), ignoring print order.
   if not goal_found and room_goal_idx then
@@ -2071,7 +2477,7 @@ local function cs_pause_toggle()
   if paused then
     note("PAUSED - 'cs pause' (or the Pause button) to continue")
   else
-    if lost then lost = nil ; note("(no longer looking for this room on the map - carrying on from " .. fmt_pos(pos) .. ")") end
+    if lost then lost = nil ; F.here = nil ; note("(no longer looking for this room on the map - carrying on from " .. fmt_pos(pos) .. ")") end
     -- Paused arrivals arm nothing, and a teleported step had used the arming up: going on is
     -- your say-so that the room has finished printing. A teleport seen while paused is
     -- forgotten with everything else a pause ignores.
@@ -2100,6 +2506,7 @@ cs_step = function(asked)
   if not enabled then note("not enabled - 'cs enable' first") return end
   if paused then note("paused - unpause first") return end
   if resting then note("resting (Seid low) - back in " .. math.max(0, rest_until - now) .. "s") return end
+  if asked and F.on then F.off() ; note("follow off - stepping on our own") end
   if asked then armed = true ; hold_until = 0 end   -- your say-so outranks the bot's own waiting
   if rest_below > 0 then
     local seid = get_seid()
@@ -2303,6 +2710,7 @@ local function cs_leave()
   if plan and plan.entry then table.insert(frontier, 1, plan.entry) end
   plan = nil
   auto = false
+  if F.on then F.off() end
   local path
   local r = ask_pathfinder({ to = { x = 0, y = 0, z = 0 } }, true)
   if r then path = r.found and (r.dirs or {}) or nil
@@ -2346,6 +2754,7 @@ local function reset()
   rooms = {}; frontier = {}
   taken = {}
   lost = nil                   -- a fresh map: nothing to look for on the old one
+  F.shelf, F.cands, F.last = nil, nil, nil   -- ...nor a shelved one to join
   wimpy_dir = nil              -- ...and a retreat nobody acted on
   contents_seen = false        -- ...and what we thought had described the room
   teleported = false           -- ...and a teleport nobody acted on
@@ -2522,6 +2931,7 @@ end
 local function cs_new_sea()
   if sea_entering then note("already swapping seas - hold on") return end
   if not paused then note("New Sea only works while paused (at the cask)") return end
+  if F.on then F.off() end     -- a sea of our own: nobody to follow in it
   -- the game's `unsetsea` only works once the sea is 60 min old; refuse until then so
   -- we never fire the sequence early (which would leave you in the same sea). When there
   -- is no active timer we can't tell the age, so allow it and let the game decide.
@@ -2727,8 +3137,9 @@ cs_draw = function()
   -- watchdog tick, and replacing the panel at that rate would be wasteful and visibly
   -- twitchy for a picture that has not changed.
   if build_panel and (enabled ~= panel_on or auto ~= panel_auto or paused ~= panel_paused
-                      or loop ~= panel_loop or V3.on ~= V3.panel) then
+                      or loop ~= panel_loop or V3.on ~= V3.panel or F.on ~= F.panel) then
     panel_on, panel_auto, panel_paused, panel_loop, V3.panel = enabled, auto, paused, loop, V3.on
+    F.panel = F.on
     build_panel()
   end
 
@@ -2741,6 +3152,10 @@ cs_draw = function()
                               or "LOOP - cask found, new sea when the room is clear"
   elseif lost then          modetxt = "LOST - looking for this room on the saved map"
   elseif paused then        modetxt = "PAUSED - press Pause to continue"
+  elseif F.on then          modetxt = F.shelf
+                              and string.format("FOLLOWING - on a new piece (%d rooms), %d from before to join",
+                                    room_count(), F.shelf.n)
+                              or string.format("FOLLOWING - mapping as you are led (%d rooms)", F.steps)
   elseif resting then       modetxt = string.format("RESTING - Seid low, %ds left", math.max(0, rest_until - now))
   elseif fighting then      modetxt = "FIGHTING - resumes when clear"
   elseif plan then          modetxt = "WALKING..."
@@ -2883,6 +3298,11 @@ scrye.addPanel{
         { text = paused and "PAUSED" or "Pause", color = paused and HELD or nil,
           action = function() cs_pause_toggle() end },
     } },
+    -- Follow: led through someone else's sea, map it without sending or attacking anything
+    { type = "buttonrow", buttons = {
+        { text = F.on and "Follow ON" or "Follow", color = F.on and LIT or nil,
+          action = function() F.set(not F.on) end },
+    } },
     { type = "buttonrow", buttons = {
         { text = "Leave", action = function() cs_leave() end },
         { text = "Reset", action = function() cs_interface("reset") end },
@@ -2912,6 +3332,8 @@ function cs_interface(args)
     note("  cs enable|disable     parse rooms on/off (enable in your start room)")
     note("  cs step               walk to next unexplored room")
     note("  cs auto on|off        keep stepping, kill mobs on the way")
+    note("  cs follow on|off      led by someone else: map the rooms as you go, send nothing (now: "
+      .. (F.on and "on" or "off") .. ")")
     note("  cs leave              walk back to 0 0 0")
     note("  cs reset              wipe map        (map lives in the HUD panel)")
     note("  cs set/find <x> <y> <z>")
@@ -2933,6 +3355,10 @@ function cs_interface(args)
       .. (notify_on and "on" or "off") .. ")")
   elseif args == "view" or args:match("^view ") then
     V3.view(args:match("^view%s*(.*)$"))
+  elseif args == "follow on" or args == "follow off" then
+    F.set(args == "follow on")
+  elseif args == "follow" then
+    F.set(not F.on)
   elseif args == "loop on" or args == "loop off" then
     cs_set_loop(args == "loop on")
   elseif args == "loop" then
@@ -2980,6 +3406,7 @@ function cs_interface(args)
     end
   elseif args == "disable" then
     enabled = false; auto = false; lost = nil
+    if F.on then F.off() end
     scrye.emit("map.hold", scrye.json.encode({ on = false }))   -- release the automapper
     note("disabled")
   elseif args == "reset" then
@@ -2989,6 +3416,7 @@ function cs_interface(args)
   elseif args == "auto on" then
     if not enabled then scrye.emit("map.hold", scrye.json.encode({ on = true })) end
     enabled = true; auto = true; goal_found = false; blind_steps = 0
+    if F.on then F.off() ; note(string.format("follow off - taking over (%d rooms followed)", F.steps)) end
     note("auto-exploring (kill: " .. killname .. ", stops at: " .. goal .. ")")
     -- map the CURRENT room first (a reload wipes the map, so the frontier may be empty). The
     -- glance re-parses the room, seeds the frontier, arms us, and the next prompt starts stepping.
@@ -3129,6 +3557,17 @@ scrye.addTrigger{ pattern = [[^Suddenly you find yourself elsewhere]], regex = t
     if lost then lost.base, lost.dir = nil, nil end   -- thrown again: start the search over
   end }
 
+-- Following (2.7.0): what the MUD says about a move nobody here ordered. The wording of
+-- both is a GUESS at 3Scapes' own (no capture of a follow yet), which is why neither is
+-- needed: the direction is read off the room and its picture first, and these only help
+-- where that leaves two ways open. "You follow Akida north." is about you and trusted;
+-- "Akida leaves north." (or "..., following Akida.") may as well be somebody else walking
+-- off, and only breaks a tie. One word before "leaves": a player or a pet, not "A mutant".
+scrye.addTrigger{ pattern = [[^(?:>\s*)*You follow \S+ (\w+)\.?\s*$]], regex = true,
+  run = function(w1) F.saw_move(w1, true) end }
+scrye.addTrigger{ pattern = [[^(?:>\s*)*\S+ leaves (\w+)(?:\.|,)]], regex = true,
+  run = function(w1) F.saw_move(w1, false) end }
+
 -- The marker triggers are now the FALLBACK, not the source: they stand down for any room
 -- Room.Contents has already described. Keeping them means the markers can be switched off
 -- one at a time, and that a MUD or a character without GMCP still works.
@@ -3193,6 +3632,8 @@ scrye.onCommand(function(text)
   local first = tostring(text or ""):match("^%s*(%S+)")
   if not first then return end
   first = first:lower()
+  -- Following: a header you asked for yourself is the same room shown again, not an arrival.
+  if F.on and (first == "l" or first == "look" or first == "glance" or first == "gl") then F.looked = now end
   if DELTA[first] and not (plan and plan.awaiting) then
     -- The search walk's own step, seen coming back through here: already accounted for.
     if lost and lost.echo == SHORT_DIR[first] then lost.echo = nil ; return end

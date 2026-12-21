@@ -5,6 +5,11 @@
 -- The properties this fork exists to keep are at the bottom: it never asks the MUD to
 -- re-describe a room, and it never needs the '=S=' display markers to know where it is.
 --
+-- Equivalent mutant of following (2.7.0), documented rather than hunted:
+--   * F.header's mark_walked(): the exit we were led through is marked walked on the room
+--     we left, as for a step of our own - and the next Room.Info for that room says the same
+--     (to the server we walked it), so nothing the suite can build tells the two apart.
+--
 -- Equivalent mutants of 2.6.0, documented rather than hunted:
 --   * hold_tick's `if plan then cs_advance()`: a plan alive when a hold ends was made on
 --     Auto (a refusal and a timeout both drop the plan they interrupt), and on Auto
@@ -112,7 +117,7 @@ end
 -- ---- the client, as far as the plugin can tell ----
 local printed, sent, every_sent
 local gmcp_hooks, aliases, timers, repeats, triggers, command_hooks
-local prompt_hooks, idle_hooks, disconnect_hooks, emitted
+local prompt_hooks, idle_hooks, disconnect_hooks, emitted, event_hooks
 local store, state, vars, next_timer, panel
 
 local function fresh_client()
@@ -120,6 +125,7 @@ local function fresh_client()
   gmcp_hooks, aliases, timers, repeats, triggers = {}, {}, {}, {}, {}
   command_hooks, prompt_hooks, idle_hooks, disconnect_hooks = {}, {}, {}, {}
   emitted, store, state, vars = {}, {}, {}, {}
+  event_hooks = {}
   next_timer, panel = 0, nil
   scrye = {
     id = "3s-chaossea",
@@ -138,7 +144,7 @@ local function fresh_client()
     onPrompt = function(fn) prompt_hooks[#prompt_hooks + 1] = fn end,
     onIdle = function(fn) idle_hooks[#idle_hooks + 1] = fn end,
     onDisconnect = function(fn) disconnect_hooks[#disconnect_hooks + 1] = fn end,
-    on = function() end,
+    on = function(ev, fn) event_hooks[#event_hooks + 1] = { ev = ev, fn = fn } end,
     emit = function(k, v) emitted[#emitted + 1] = { k = k, v = v } end,
     addTrigger = function(t) triggers[#triggers + 1] = t end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
@@ -3196,7 +3202,490 @@ do
         "the header trigger takes a line the prompt ran into: " .. tostring(header_pat))
 end
 
+-- 81. FOLLOWING (2.7.0; Joakim, 17 Dec 2026: "if I'm following someone else around in a sea,
+--     that my plugin still maps the sea as we advance, so if I want to take over it's more
+--     ready and doesn't have to start from scratch"). Led by somebody else nothing is sent,
+--     so no arrival answers a step of ours: which way each one went is read off the room
+--     itself. (In a function: the file's main chunk is at Lua's limit of 200 locals.)
+;(function()
+  local STATUS = "plugin.3s-chaossea.status"
+  local function saved_pos()
+    disconnect()
+    local x, y, z = tostring(store.pos):match("^(-?%d+)|(-?%d+)|(-?%d+)$")
+    return tonumber(x), tonumber(y), tonumber(z)
+  end
+  local function at(x, y, z)
+    local px, py, pz = saved_pos()
+    return px == x and py == y and pz == (z or 0)
+  end
+  local function saved_rooms()
+    disconnect()
+    local t, n = {}, 0
+    for line in tostring(store.map or ""):gmatch("[^\n]+") do
+      local z, x, y, ex = line:match("^(-?%d+)|(-?%d+)|(-?%d+)|(.*)$")
+      local e = {}
+      for d in ex:gmatch("[^,]+") do e[#e + 1] = d end
+      table.sort(e)
+      t[z .. "|" .. x .. "|" .. y] = table.concat(e, ",")
+      n = n + 1
+    end
+    return t, n
+  end
+  local function trail_has(what)
+    clear(); csg("trail")
+    return said(what)
+  end
+  -- An arrival as the server sends it: a package whose payload has not changed is withheld
+  -- (`last`: what was sent last), the header always prints.
+  local last = {}
+  local function led_to(r, c, k)
+    local i, m = mz_info(r, c), mz_window(r, c, k or 2)
+    if i ~= last.info then room(i) end
+    if m ~= last.map then roommap(m) end
+    last.info, last.map = i, m
+    header(table.concat(mz_exits(r, c), ","))
+    prompt()
+  end
+  local function start_following(r, c, store_map, k)
+    fresh_client()
+    last = {}
+    if store_map then
+      local sx, sy = mz_xy(r, c)
+      store.map = store_map
+      store.pos = sx .. "|" .. sy .. "|0"
+    end
+    dofile(PLUGIN)
+    csg("enable")
+    led_to(r, c, k)                            -- the bot has seen the room we stand in...
+    csg("follow on")                           -- ...when Follow goes on
+  end
+  -- every room of the maze, depth first, backtracking: the steps a leader would take
+  local function tour(r, c)
+    local steps, seen = {}, { [r .. "," .. c] = true }
+    local back = { n = "s", s = "n", e = "w", w = "e", ne = "sw", sw = "ne", nw = "se", se = "nw" }
+    local function visit(rr, cc)
+      for _, d in ipairs(mz_exits(rr, cc)) do
+        local nr, nc = rr + MZ_STEP[d][1], cc + MZ_STEP[d][2]
+        if not seen[nr .. "," .. nc] then
+          seen[nr .. "," .. nc] = true
+          steps[#steps + 1] = d
+          visit(nr, nc)
+          steps[#steps + 1] = back[d]
+        end
+      end
+    end
+    visit(r, c)
+    return steps
+  end
+
+  -- the mode: said, shown, and passive
+  fresh_client(); dofile(PLUGIN)
+  csg("enable")
+  clear(); csg("follow on")
+  check(said("FOLLOWING"), "'cs follow on' says it is following")
+  check(tostring(state[STATUS]):find("FOLLOWING", 1, true) ~= nil, "...and the status line shows it")
+  check(find_button(panel, "Follow ON") ~= nil, "...and the Follow button is lit")
+  clear(); csg("")
+  check(said("cs follow on|off"), "the help lists 'cs follow'")
+  sent = {}
+  room(L3_NS); contents(MOB); arm(); header("n,s"); prompt(); prompt()
+  check(#sent == 0, "following, a listed monster is not attacked and no step is taken (" .. table.concat(sent, " ") .. ")")
+  csg("follow off")
+  check(find_button(panel, "Follow") ~= nil and not tostring(state[STATUS]):find("FOLLOWING", 1, true),
+        "'cs follow off' ends it")
+  fresh_client(); dofile(PLUGIN)
+  find_button(panel, "Follow").action()
+  check(find_button(panel, "Follow ON") ~= nil and said("FOLLOWING"), "the Follow button switches it on, and the bot with it")
+  local held = false
+  for _, e in ipairs(emitted) do if e.k == "map.hold" then held = true end end
+  check(held, "...holding the world mapper, as enabling does")
+
+  -- led through every room of the maze and back, at two depths of sight: the map that
+  -- results IS the maze, we are where we are, and nothing was ever sent
+  for _, k in ipairs({ 1, 2 }) do
+    local r, c = START_R, START_C
+    local sx, sy = mz_xy(r, c)
+    start_following(r, c, nil, k)
+    local steps = tour(r, c)
+    local astray = 0
+    for _, d in ipairs(steps) do
+      r, c = r + MZ_STEP[d][1], c + MZ_STEP[d][2]
+      led_to(r, c, k)
+      local tx, ty = mz_xy(r, c)
+      if not at(tx - sx, ty - sy) then astray = astray + 1 end
+    end
+    check(#steps > 80 and astray == 0, string.format("led %d steps through the maze (sight %d): where we are is right after every one (%d wrong)", #steps, k, astray))
+    local got, n = saved_rooms()
+    local all, bad = mz_rooms(), 0
+    for _, rc in ipairs(all) do
+      local x, y = mz_xy(rc[1], rc[2])
+      if got["0|" .. (x - sx) .. "|" .. (y - sy)] ~= table.concat(mz_exits(rc[1], rc[2]), ",") then bad = bad + 1 end
+    end
+    check(n == #all and bad == 0, string.format("...and the map is the maze: %d rooms of %d, %d with the wrong exits", n, #all, bad))
+    check(#every_sent == 0, "...with nothing sent to the MUD at any point (" .. table.concat(every_sent, " ") .. ")")
+  end
+
+  -- taking over: Auto goes on from the room we were led to, on the map made on the way
+  do
+    local r, c = START_R, START_C
+    start_following(r, c)
+    for _, d in ipairs({ "e", "e" }) do
+      if mz_ch(r + MZ_STEP[d][1] / 2, c + MZ_STEP[d][2] / 2) ~= " " then
+        r, c = r + MZ_STEP[d][1], c + MZ_STEP[d][2]
+        led_to(r, c)
+      end
+    end
+    local _, n = saved_rooms()
+    check(n >= 2, "(setup) a few rooms were mapped while led")
+    sent = {}; clear()
+    csg("auto on")
+    check(said("taking over"), "'cs auto on' while following says it takes over")
+    check(not tostring(state[STATUS]):find("FOLLOWING", 1, true), "...and the mode is off")
+    prompt()
+    local ok = false
+    for _, d in ipairs(mz_exits(r, c)) do if sent[1] == d then ok = true end end
+    check(#sent == 1 and ok, "...and the first step leaves through an exit of the room we stand in (" .. table.concat(sent, " ") .. ")")
+    local _, n2 = saved_rooms()
+    check(n2 == n, "...on the map made while following, not a fresh one")
+  end
+
+  -- a step you take yourself while being led is yours, and followed as typed
+  start_following(1, 1)                        -- exits e,s
+  cmd("s"); led_to(3, 1)
+  check(at(0, -1) and trail_has("followed s (you walked it)"), "a direction you type while following is the step taken")
+
+  -- 'look' prints the header again: the same room, not an arrival
+  start_following(3, 1)                        -- n,s
+  led_to(5, 1)                                 -- e,n : only one way back fits
+  check(at(0, -1), "(setup) led south")
+  cmd("look"); header("e,n"); prompt()
+  check(at(0, -1), "a header you asked for with 'look' is not taken for a step")
+
+  -- A CORRIDOR THAT LOOKS THE SAME FROM EVERY ROOM. GMCP withholds every package there, so
+  -- the header is all that comes: on, in the direction we were going.
+  local EW, E, W = '{ "e": 60494, "w": 60494 }', '{ "e": 60494 }', '{ "w": 60494 }'
+  local PIC_E   = themap('"        @-O-#    "')
+  local PIC_MID = themap('"    #-O-@-O-#    "')
+  local PIC_W   = themap('"    #-O-@        "')
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  room(layer3(E)); roommap(PIC_E); header("e"); prompt()        -- a dead end: the map starts here
+  room(layer3(EW)); roommap(PIC_MID); header("e,w"); prompt()   -- east, the only way
+  check(at(1, 0), "(setup) out of the dead end, east")
+  header("e,w"); prompt(); header("e,w"); prompt(); header("e,w"); prompt()
+  check(at(4, 0), "three headers with nothing else, in a corridor: three rooms on, the way we were going")
+  check(trail_has("straight on, assumed"), "...and the trail says that was assumed")
+  room(layer3(W)); roommap(PIC_W); header("w"); prompt()
+  check(at(5, 0), "...and the far end is where it should be")
+  local _, n = saved_rooms()
+  check(n == 6, "...six rooms mapped (" .. n .. ")")
+
+  -- the MUD's own words settle what the rooms cannot: started in mid-corridor, no way known
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  room(layer3(EW)); roommap(PIC_MID); header("e,w"); prompt()
+  check(fire_trigger("leaves (", "west"), "(there is a trigger for somebody leaving)")
+  header("e,w"); prompt()
+  check(at(-1, 0) and trail_has("followed w (seen leaving that way)"), "'Akida leaves west.' then the room again: we went west")
+  check(fire_trigger("You follow", "east"), "(there is a trigger for 'You follow ...')")
+  header("e,w"); prompt()
+  check(at(0, 0) and trail_has("followed e (the MUD said so)"), "'You follow Akida east.' is believed over 'straight on'")
+  fire_trigger("leaves (", "north"); header("e,w"); prompt()
+  check(at(1, 0), "somebody leaving a way the room does not have is no hint: straight on")
+  -- with the mode off the triggers do nothing
+  csg("follow off"); fire_trigger("leaves (", "west")
+  csg("follow on"); header("e,w"); prompt()
+  check(at(0, 0) and trail_has("no telling which way"), "a 'leaves' line from before Follow was on is not used: no telling, a new piece")
+
+  -- NO TELLING: in mid-corridor with nothing to go on, nothing is guessed - the rooms so far
+  -- are shelved and a new piece begun, and nothing wrong is written onto the old map
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  room(layer3(E)); roommap(PIC_E); header("e"); prompt()
+  room(layer3(EW)); roommap(PIC_MID); header("e,w"); prompt()
+  csg("follow off"); csg("follow on")           -- (forgets which way we were going)
+  clear(); header("e,w"); prompt()              -- an arrival: east or west?
+  check(said("could not tell which way") and said("the 2 rooms so far are kept"), "an arrival nothing can place is said, and the map so far kept")
+  check(at(0, 0) and tostring(state[STATUS]):find("new piece", 1, true) ~= nil, "...and a new piece is begun where we stand, the status saying so")
+  check(#every_sent == 0, "...still with nothing sent")
+
+  -- thrown across the maze while following, a full map saved: the old map is shelved, the
+  -- rooms we are led through next are mapped as a new piece, and once the bot knows where
+  -- it is the two are one map again - and we are where we truly are on it
+  do
+    local full = mz_store()
+    start_following(START_R, START_C, full)
+    local _, n0 = saved_rooms()
+    fire_trigger("Suddenly you find yourself", nil)
+    local r, c = 1, 1
+    clear(); led_to(r, c)
+    check(said("rooms so far are kept"), "thrown elsewhere while following: the map so far is shelved, not searched standing still")
+    check(not tostring(state[STATUS]):find("PAUSED", 1, true) and not tostring(state[STATUS]):find("LOST", 1, true),
+          "...and the bot is neither paused nor lost: it goes on mapping")
+    local joined_after = nil
+    local walk = { "s", "s", "e", "n", "e", "s", "s", "w", "w", "s", "s", "e" }
+    for i, d in ipairs(walk) do
+      if mz_ch(r + MZ_STEP[d][1] / 2, c + MZ_STEP[d][2] / 2) == " " then break end
+      r, c = r + MZ_STEP[d][1], c + MZ_STEP[d][2]
+      clear(); led_to(r, c)
+      if said("are joined to it") then joined_after = i break end
+    end
+    check(joined_after ~= nil, "led on, the bot recognises where it is on the old map and joins the piece to it" .. (joined_after and (" (after " .. joined_after .. " steps)") or ""))
+    local tx, ty = mz_xy(r, c)
+    check(at(tx, ty), "...standing where we truly are on it")
+    local got, n1 = saved_rooms()
+    local bad = 0
+    for _, rc in ipairs(mz_rooms()) do
+      local x, y = mz_xy(rc[1], rc[2])
+      if got["0|" .. x .. "|" .. y] ~= table.concat(mz_exits(rc[1], rc[2]), ",") then bad = bad + 1 end
+    end
+    check(n1 == n0 and bad == 0, string.format("...and the map is whole and unchanged: %d rooms (%d before), %d wrong", n1, n0, bad))
+  end
+
+  -- a room that is not the one the map has where the step led: not written over it
+  start_following(1, 1)                        -- e,s
+  led_to(1, 3)                                 -- e,w - stated, so the map's record of it is firm
+  led_to(1, 1)
+  check(at(0, 0), "(setup) led east and back")
+  clear()
+  cmd("e")                                     -- (you walk it: the way is not in question)
+  room(layer3('{ "e": 60494, "s": 60494, "w": 60494 }')); header("e,s,w"); prompt()
+  check(said("this is not the room the map has at [1 0 0]"), "a room that is not the map's at the place the step led is said")
+  do
+    local got, n = saved_rooms()
+    check(at(0, 0) and n == 1 and got["0|0|0"] == "e,s,w", "...and it starts a new piece instead of being written over the map's room")
+    check(said("the 2 rooms so far are kept"), "...the map so far kept to join")
+  end
+
+  -- down a layer: the layer's name is the direction
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  room(layer3('{ "d": 60494, "n": 60494 }')); arm(); header("d,n"); prompt()
+  room(layer4('{ "s": 60494, "u": 60494 }')); header("s,u"); prompt()
+  check(at(0, 0, -1) and trail_has("followed d (the layer changed)"), "led down a layer: followed down, whatever else the rooms share")
+
+  -- paused, nothing is followed; unpaused after rooms went by, the place is not assumed
+  -- (from the room we were paused in, e,s, the room below the next would be "the only way")
+  start_following(1, 1)
+  csg("pause")
+  led_to(3, 1)
+  check(at(0, 0), "paused while following: a room led through is not mapped")
+  csg("pause")
+  clear(); led_to(5, 1)
+  check(not trail_has("  followed "), "...and after it the next arrival is not counted from where we stood before")
+
+  -- BY THE MAP PICTURE. A corridor room to a corridor room, east or west: each thing the
+  -- two pictures and the two exit lists can say against a way, on its own.
+  local function corridor(was_rows, new_exits, new_rows)
+    fresh_client(); dofile(PLUGIN)
+    csg("enable"); csg("follow on")
+    room(layer3(EW)); roommap(themap(was_rows)); header("e,w"); prompt()
+    local parts = {}
+    for d in new_exits:gmatch("[^,]+") do parts[#parts + 1] = '"' .. d .. '": 60494' end
+    if new_exits ~= "e,w" then room(layer3("{ " .. table.concat(parts, ", ") .. " }")) end
+    if new_rows then roommap(themap(new_rows)) end
+    header(new_exits); prompt()
+  end
+  corridor('"          |      ", "      O-@-O      "', "e,w", '"            |    ", "        @-O-O    "')
+  check(trail_has("followed w (by the map picture)"), "the room east of us had a way north in the old picture, this room has none: we went west")
+  corridor('"      O-@-O      ", "          |      "', "e,w", '"        @-O-O    ", "            |    "')
+  check(trail_has("followed w (by the map picture)"), "...or a way south: west")
+  corridor('"      O-@-O      "', "e,w", '"      |          ", "      O-@-O      "')
+  check(trail_has("followed w (by the map picture)"), "the new picture gives the room west of us a way north, the room we left had none: we went west")
+  corridor('"      O-@-O      ", "                 ", "          O      "', "e,s,w")
+  check(trail_has("followed w (by the map picture)"), "the old picture drew no link south of the room east of us, this room has one: we went west")
+  corridor('"          O      ", "                 ", "      O-@-O      "', "e,n,w")
+  check(trail_has("followed w (by the map picture)"), "...nor north of it, and this room has a way north: west again")
+  corridor('"          O O O  ", "              |  ", "      O-@-O-O-O  "', "e,w",
+           '"        O O O    ", "            |    ", "    O-O-@-O-O    "')
+  check(trail_has("followed e (by the map picture)"), "two rooms away a link in one picture would be a gap in the other going west: we went east")
+
+  -- you looked, and a moment later were led on into a room with the same exits: its new
+  -- picture says it is an arrival all the same
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  room(layer3(EW)); roommap(themap('"          O O O  ", "              |  ", "      O-@-O-O-O  "')); header("e,w"); prompt()
+  cmd("look"); header("e,w"); prompt()
+  cmd("look")
+  roommap(themap('"        O O O    ", "            |    ", "    O-O-@-O-O    "')); header("e,w"); prompt()
+  check(at(1, 0), "a header with a new picture is an arrival even right after a 'look'")
+
+  -- a 'look' explains the header that answers it, not one six seconds later
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  room(layer3(E)); roommap(PIC_E); header("e"); prompt()
+  room(layer3(EW)); roommap(PIC_MID); header("e,w"); prompt()
+  cmd("look")
+  for _ = 1, 6 do tick() end
+  header("e,w"); prompt()
+  check(at(2, 0), "six seconds after a 'look', a header in the corridor is a room further on")
+
+  -- a Room.Info no header followed (nothing printed: not a room we were led into) is
+  -- forgotten, and does not make an arrival of the next 'look'
+  fresh_client(); dofile(PLUGIN)
+  csg("enable")
+  room(L3_NS); arm(); header("n,s"); prompt()
+  csg("follow on")
+  room(L3_NSE)
+  for _ = 1, 6 do tick() end
+  cmd("look"); header("e,n,s"); prompt()
+  check(at(0, 0) and not trail_has("no telling which way") and not trail_has("  followed "),
+        "a Room.Info with no header, then a 'look' seconds later: the same room, re-read")
+  local got = saved_rooms()
+  check(got["0|0|0"] == "n,s", "...and a room that has stated its exits is not rewritten by a header that differs")
+  -- (a room that has not is: the header of a 'look' is how the first room gets its exits)
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  cmd("look"); header("e,n,s"); prompt()
+  got = saved_rooms()
+  check(got["0|0|0"] == "e,n,s", "a 'look' in the first room writes its exits")
+  fresh_client(); dofile(PLUGIN)
+  csg("enable")
+  room(L3_NS); arm(); header("n,s"); prompt()
+  csg("follow on")
+  -- ...and the same for a picture that changed with no header after it
+  roommap(PIC_MID)
+  for _ = 1, 6 do tick() end
+  cmd("look"); header("e,n,s"); prompt()
+  check(at(0, 0) and not trail_has("no telling which way") and not trail_has("  followed "),
+        "a new picture with no header, then a 'look' seconds later: no arrival either")
+
+  -- somebody seen leaving, from a room the bot never saw: that is the way, if this room
+  -- has the way back
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  fire_trigger("leaves (", "west")
+  room(layer3(EW)); roommap(PIC_MID); header("e,w"); prompt()
+  check(at(-1, 0) and trail_has("followed w (seen leaving that way)"), "led out of a room the bot never saw, 'Akida leaves west.' is the way")
+  -- two people leaving two ways in the same moment say nothing
+  fresh_client(); dofile(PLUGIN)
+  csg("enable")
+  room(layer3(EW)); roommap(PIC_MID); header("e,w"); prompt()
+  csg("follow on")
+  fire_trigger("leaves (", "west"); fire_trigger("leaves (", "east")
+  header("e,w"); prompt()
+  check(not trail_has("  followed ") and trail_has("no telling which way"), "two 'leaves' lines, two ways: neither is taken for ours")
+
+  -- Follow switched on in a room the bot has not seen (a fresh start, a saved map): one
+  -- 'look' and the first step is placed from where the map says we are
+  do
+    local full = mz_store()
+    fresh_client(); last = {}
+    store.map = full ; store.pos = "0|0|0"
+    dofile(PLUGIN)
+    clear(); csg("enable"); csg("follow on")
+    check(said("'look' once"), "Follow on in a room the bot has not seen, with a map saved: it asks for a 'look'")
+    cmd("look"); header(table.concat(mz_exits(1, 1), ",")); prompt()
+    clear(); led_to(3, 1)
+    check(at(0, -1) and not said("rooms so far are kept"), "...and after it the first step led is placed on the saved map")
+  end
+
+  -- what the MUD said about a move is about THAT move: seconds later it explains nothing
+  fresh_client(); dofile(PLUGIN)
+  csg("enable"); csg("follow on")
+  room(layer3(EW)); roommap(PIC_MID); header("e,w"); prompt()
+  fire_trigger("You follow", "east"); fire_trigger("leaves (", "east")
+  for _ = 1, 4 do tick() end
+  header("e,w"); prompt()
+  check(not trail_has("  followed ") and trail_has("no telling which way"), "'You follow Akida east.' four seconds before a room is not about that room")
+
+  -- thrown onto a room the map knows at a glance: the piece is begun and joined in one go,
+  -- by the header - not found by the bot's own search a line earlier, on half the room
+  do
+    local full = mz_store()
+    start_following(1, 1, full)
+    fire_trigger("Suddenly you find yourself", nil)
+    clear(); led_to(START_R, START_C)
+    local tx, ty = mz_xy(START_R, START_C)
+    check(said("are joined to it") and at(tx, ty), "thrown onto a room one look places: shelved and joined at once, standing there")
+    check(not said("found it"), "...by following's own way, not the lost bot's search")
+  end
+
+  -- a piece is only joined on if every room of it is the room the old map has there
+  do
+    local r, c = START_R, START_C
+    start_following(r, c)
+    for _, d in ipairs(tour(r, c)) do r, c = r + MZ_STEP[d][1], c + MZ_STEP[d][2] ; led_to(r, c) end
+    fire_trigger("Suddenly you find yourself", nil)
+    r, c = 1, 1
+    led_to(r, c)
+    -- the second room of the piece is given an exit it does not have (true: n,s)
+    r, c = 3, 1
+    room(layer3('{ "n": 60494, "s": 60494, "w": 60494 }')); roommap(mz_window(r, c, 2)); header("n,s,w"); prompt()
+    last = {}
+    local joined = false
+    for _, d in ipairs({ "s", "e", "n", "e", "s", "s", "w", "w", "s", "s", "e" }) do
+      if mz_ch(r + MZ_STEP[d][1] / 2, c + MZ_STEP[d][2] / 2) == " " then break end
+      r, c = r + MZ_STEP[d][1], c + MZ_STEP[d][2]
+      clear(); led_to(r, c)
+      if said("are joined to it") then joined = true end
+    end
+    check(not joined, "a piece with a room that is not the old map's room there is not joined to it")
+    check(tostring(state[STATUS]):find("new piece", 1, true) ~= nil, "...and mapping goes on as the piece it is")
+  end
+
+  -- Step and Leave are the bot's own walking: they end the mode too
+  start_following(START_R, START_C)
+  clear(); csg("step")
+  check(said("follow off") and not tostring(state[STATUS]):find("FOLLOWING", 1, true), "'cs step' while following ends it")
+  start_following(START_R, START_C)
+  csg("disable")
+  check(find_button(panel, "Follow") ~= nil, "'cs disable' ends it")
+
+  -- the two lines' triggers allow trailing spaces and a prompt in front, like the rest
+  local n_follow, n_leave = 0, 0
+  for _, tg in ipairs(triggers) do
+    if tg.pattern:find("You follow", 1, true) then n_follow = n_follow + 1
+      check(tg.pattern:find("^(?:>\\s*)*", 1, true) == 1 and tg.pattern:sub(-4) == "\\s*$", "the 'You follow' trigger: " .. tg.pattern) end
+    if tg.pattern:find("leaves (", 1, true) then n_leave = n_leave + 1
+      check(tg.pattern:find("^(?:>\\s*)*", 1, true) == 1, "the 'leaves' trigger: " .. tg.pattern) end
+  end
+  check(n_follow == 1 and n_leave == 1, "one trigger each for 'You follow' and 'leaves'")
+end)()
+
 for _, c in ipairs(every_sent) do if c:find("glance", 1, true) then glanced = true end end
+-- The corpse goes to 3S Corpses FIRST, at the killing blow - the loot stays on the ground
+-- when the corpse is dealt with - and the post-kill delay and the next `kill` follow its
+-- `corpse.done`. With no such plugin (nobody answers `corpse.busy`) nothing waits.
+do
+  local function event(ev, data) for _, h in ipairs(event_hooks) do if h.ev == ev then h.fn(data, "3s-corpses") end end end
+  local function asked()
+    local n = 0
+    for _, e in ipairs(emitted) do if e.k == "corpse.kill" then n = n + 1 end end
+    return n
+  end
+  local function kills() local n = 0 ; for _, c in ipairs(sent) do if c == "kill mutant" then n = n + 1 end end ; return n end
+  local plain
+  local function a_kill(answering)
+    loop_at_cask(MOB_CASK)
+    combat(CC_HIT)
+    plain = scrye.emit
+    if answering then
+      scrye.emit = function(k, v)
+        plain(k, v)
+        if k == "corpse.kill" then event("corpse.busy", "{}") end
+      end
+    end
+    sent = {} ; emitted = {}
+    fire_trigger("killing blow", "a chaos mutant")
+    combat(CC_END)
+  end
+  a_kill(false)
+  check(asked() == 1 and kills() == 0, "corpse: 3S Corpses is told at the killing blow")
+  fire_timers()                                    -- kill_delay
+  check(kills() == 1, "corpse: with no answer the delay runs and the re-kill goes out")
+  -- it answers
+  a_kill(true)
+  fire_timers() ; fire_timers()
+  check(asked() == 1 and kills() == 0, "corpse: busy - neither the delay nor the re-kill starts")
+  event("corpse.done", '{ "did": "absorb" }')
+  fire_timers()                                    -- the poll sees it: kill_delay starts
+  check(kills() == 0, "corpse: done - the post-kill delay comes first")
+  fire_timers()
+  check(kills() == 1 and asked() == 1, "corpse: then the room is checked for another")
+  scrye.emit = plain
+end
+
 check(not glanced, "!glance is never sent, all suite long")
 
 print(string.format("\n%d passed, %d failed", pass, fail))
