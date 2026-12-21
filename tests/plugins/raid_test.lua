@@ -91,6 +91,8 @@ local function fresh_client()
   timers, repeats, next_id = {}, {}, 0
   scrye = {
     id = "3s-raid-gmcp",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
+    tape = (function() TAPES = TAPES or {} ; TAPES[#TAPES + 1] = {} ; return #TAPES end)(),
     print = function(x) printed[#printed + 1] = tostring(x) end,
     send = function(x)
       sent[#sent + 1] = tostring(x)
@@ -107,7 +109,15 @@ local function fresh_client()
       set = function(k, v) store[k] = tostring(v) end,
       delete = function(k) store[k] = nil end,
     },
-    onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
+    -- every message a hook is handed goes on this client's tape, for the drawn-panel replay at the end
+    onGmcp = function(pkg, fn)
+      local tape = TAPES[#TAPES]
+      gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = function(j)
+        local last = tape[#tape]
+        if not (last and last[1] == pkg and last[2] == j) then tape[#tape + 1] = { pkg, j } end
+        return fn(j)
+      end }
+    end,
     on = function(k, fn) bus_hooks[#bus_hooks + 1] = { k = k, fn = fn } end,
     emit = function() end,
     onLine = function(fn) line_hooks[#line_hooks + 1] = fn end,
@@ -330,6 +340,72 @@ check(st("heat"):find("Eiriksborg", 1, true) ~= nil and not st("heat"):find("Eir
 printed, sent = {}, {}
 alias("^araid targets$")
 check(said("Foreign: Paris, Lindisfarne, Hamwic, Ribe, Aachen") and said("foreign list from Guild.Fleet"), "targets: says the foreign list came from Guild.Fleet")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the fullest run of messages the
+-- suite fed (taped by the client above) is played again to the plugin loaded on a 1.26 host.
+do
+  local PRE = "plugin.3s-raid-gmcp."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  -- the older host, as the suite left it
+  local old_tabs, old_text, drawn_keys = #panel.tabs, count(panel, "text"), 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text >= 1 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps the text panel and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+
+  local best = {}
+  for _, t in ipairs(TAPES) do if #t > #best then best = t end end
+  local function replay(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(best) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end end
+    if fire_timers then fire_timers() end
+  end
+  replay(nil)
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+  replay("1.26")
+
+  check(#panel.tabs == old_tabs, "drawn: the same tabs (" .. #panel.tabs .. "/" .. old_tabs .. ")")
+  local stray = 0
+  for k, v in pairs(text) do if state[k] ~= v then stray = stray + 1 end end
+  check(stray == 0 and #best > 0, "drawn: every text page reads exactly as it does on an older host (" .. stray .. " differ)")
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  check(count(panel, "table") == 0 and count(panel, "text") == 0 and count(panel, "entries") == 5 and count(panel, "stats") == 1
+        and count(panel, "section") == 3 and count(panel, "input") == 5 and count(panel, "buttonrow") == 1,
+        "drawn: a heading, tiles and the town list on Raid; three headed lists on Raids; Settings as it was")
+  check(has_line("r.head", "(none)\tyour own target\toff\tdim"), "drawn: the target is the heading, the arm switch its badge (" .. shown("r.head") .. ")")
+  check(has_line("r.tiles", "Docked\t0 / 2\tdim"), "drawn: docked ships are a tile, grey when none is in (" .. shown("r.tiles") .. ")")
+  check(has_line("r.tiles", "Hold\t60s"), "drawn: the settings are tiles (" .. shown("r.tiles") .. ")")
+  check(has_line("r.heat", "# Home · auto pool"), "drawn: the pool that is picked from is marked on its heading (" .. shown("r.heat") .. ")")
+  check(tostring(state[PRE .. "r.heat"] or ""):find("@{accent,click=araid target Lodbrok's Hold}Lodbrok's Hold@{}\t@{success}calm@{}\t0", 1, true) ~= nil, "drawn: a town is still the link; calm is the note, its heat the figure (" .. shown("r.heat") .. ")")
+  check(tostring(state[PRE .. "r.heat"] or ""):find("@{accent,click=araid target Paris}Paris@{}\t\t-", 1, true) ~= nil, "drawn: a foreign town has no heat (" .. shown("r.heat") .. ")")
+  -- the raid log, verbatim from the 20 Sep capture as in 12 above
+  HOST_API = "1.26" ; fresh_client() ; dofile(PLUGIN)
+  gmcp("Guild.Fleet", '{ "full": 1, "pages": 3, "raidlog": [ { "ship": "Draken", "target": "Eiriksby", "thralls": 0, "lost": 0, "idx": 0, "daler": 849 }, { "ship": "Kronan", "target": "Lodbrok", "thralls": 0, "lost": 1, "idx": 1, "daler": 684 }, { "ship": "Svarten", "target": "Lejre", "thralls": 2, "lost": 0, "idx": 2, "daler": 659 } ], "guild": "viking", "page": 1 }')
+  gmcp("Guild.Fleet", '{ "full": 1, "pages": 3, "raidlog_goods": [ { "idx": 0, "amount": 116, "good": "cloth" }, { "idx": 0, "amount": 124, "good": "salted_fish" }, { "idx": 2, "amount": 93, "good": "mead" } ], "guild": "viking", "page": 2 }')
+  gmcp("Guild.Fleet", '{ "full": 1, "pages": 3, "ships": [ { "state": "docked", "name": "Regal", "id": 1 } ], "guild": "viking", "page": 3 }')
+  check(has_line("r.raidlog", "Eiriksby\tDraken · 116 cloth, 124 salted fish\t849"), "drawn: a raid: the town, the ship and what it brought, the daler as the figure (" .. shown("r.raidlog") .. ")")
+  check(has_line("r.raidlog", "Lodbrok\tKronan\t684"), "drawn: a raid that brought no goods (" .. shown("r.raidlog") .. ")")
+  check(has_line("r.raidtowns", "Eiriksby\t1 raid · avg 849\t849"), "drawn: by town, best paying first (" .. shown("r.raidtowns") .. ")")
+  check(has_line("r.raidships", "Svarten\t1 raid · avg 659\t659"), "drawn: by ship (" .. shown("r.raidships") .. ")")
+  local lw, tw
+  walk(panel, function(w) if w.bind == PRE .. "r.raidlog" then lw = w elseif w.bind == PRE .. "r.raidtowns" then tw = w end end)
+  check(lw and type(lw.onRowClick) == "function" and tw and type(tw.onRowClick) == "function", "drawn: the log and the town list carry the tables' clicks")
+  lw.onRowClick("x", 3)
+  check(st("target") == "Lejre" or tostring(state[PRE .. "r.head"]):find("^Lejre\t") ~= nil, "drawn: a click on the third raid targets its town (" .. shown("r.head") .. ")")
+  check(lines(state[PRE .. "r.raidlog"])[3]:find("^Lejre\t") ~= nil, "drawn: ...which is the third row here too")
+  HOST_API = nil
+end
 
 print(string.format("raid_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

@@ -49,6 +49,17 @@ local function note(s) scrye.print("@{#FD2083,bold}[raid]@{} " .. s) end
 -- town names come off the MUD: escape "@" so they can't be read as markup
 local function esc(s) return (tostring(s or ""):gsub("@", "@@")) end
 
+-- On a Scrye with plugin API 1.26 the panel is drawn: the target is a heading with the arm
+-- switch as its badge, the settings are tiles, and the towns and the raid log are striped
+-- lists. The plain states below are still written (an older Scrye shows them, and the row
+-- clicks go by their order); the drawn rows go beside them under r.*.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local function rtx(x) return (tostring(x or ""):gsub("[\t\r\n]", " "):gsub("@", "@@")) end
+
 local function trim(s) return (s or ""):gsub("^%s+", ""):gsub("%s+$", "") end
 
 -- ---------- Guild.* page assembler (shared snippet; docs/Plan-Viking-GMCP.md §3) ----------
@@ -346,6 +357,19 @@ local function publish()
       "pool %s - convoy %s - ships %s - keep %d - hold %ds - reserve %s",
       ar.pool, ar.convoy and "on" or "off", tostring(ar.ships), ar.keep,
       ar.hold or 60, ar.reserve ~= "" and ar.reserve or "none"))
+    if RICH then
+      scrye.setState(SP .. "r.head", rtx(tgt) .. "\t" .. (ar.auto_target and "the target is picked for you" or "your own target")
+        .. "\t" .. (ar.on and "armed" or "off") .. "\t" .. (ar.on and "warning" or "dim"))
+      scrye.setState(SP .. "r.tiles", table.concat({
+        "Docked\t" .. #avail .. " / " .. maxs .. "\t" .. (#avail > 0 and "success" or "dim"),
+        "Pool\t" .. rtx(ar.pool),
+        "Convoy\t" .. (ar.convoy and "on" or "off") .. "\t" .. (ar.convoy and "success" or "dim"),
+        "Ships\t" .. rtx(ar.ships),
+        "Keep\t" .. rtx(ar.keep),
+        "Hold\t" .. rtx(ar.hold or 60) .. "s",
+        "Reserve\t" .. rtx(ar.reserve ~= "" and ar.reserve or "none"),
+      }, "\n"))
+    end
     -- Per-town table, home (calmest first) then foreign — and it IS the target
     -- picker: each town name is a click link that runs 'araid target <town>' (the
     -- miniwindow's colour coding comes back as theme tokens: green calm pool, blue
@@ -354,6 +378,7 @@ local function publish()
     local map, order = heat_of()
     local foreign = foreign_towns()
     local hl = {}
+    local rh = {}      -- the same towns as rows for the drawn list
     local cur
     if ar.auto_target then
       cur = (ar.locked_target and ar.locked_target ~= "") and ar.locked_target
@@ -364,12 +389,16 @@ local function publish()
     local function town_row(t, heatcol, mark)
       -- pad by the RAW length (markup characters are not drawn), inside the link
       local padded = esc(t) .. string.rep(" ", math.max(0, 18 - #t))
+      -- drawn: the town is still the link, target / calm the note, the heat the figure
+      local word = mark:find("target", 1, true) and "@{info}target@{}" or (mark:find("calm", 1, true) and "@{success}calm@{}" or "")
+      rh[#rh + 1] = string.format("@{accent,click=araid target %s}%s@{}", t, esc(t)) .. "\t" .. word .. "\t" .. (heatcol:gsub("%s", ""))
       return string.format("@{accent,click=araid target %s}%s@{} %5s%s", t, padded, heatcol, mark)
     end
     local function section(title, is_pool)
       hl[#hl + 1] = string.format("%s%-18s %5s%s%s",
         is_pool and "@{warning,bold}" or "@{dim}", title, "Heat",
         is_pool and "  <- auto pool" or "", "@{}")
+      rh[#rh + 1] = "# " .. title .. (is_pool and " \u{00B7} auto pool" or "")
     end
     if #order == 0 and #foreign == 0 then
       hl[1] = "no target data yet"
@@ -406,6 +435,9 @@ local function publish()
       end
     end
     scrye.setState(SP .. "heat", table.concat(hl, "\n"))
+    if RICH then
+      scrye.setState(SP .. "r.heat", #rh > 0 and table.concat(rh, "\n") or "| @{dim}no target data yet@{}")
+    end
 
     -- The Raids tab (20 Sep): Guild.Fleet's raidlog - one record per raid (ship, target,
     -- daler, thralls, ships lost), the goods it brought joined by idx from raidlog_goods.
@@ -422,6 +454,7 @@ local function publish()
         end
       end
       local rows, total, thralls, lost = {}, 0, 0, 0
+      local rrows, rtowns, rships = {}, {}, {}     -- the three tables as drawn rows, in the same order
       local by_town, by_ship, towns, ships = {}, {}, {}, {}
       raidlog_rows = {}
       for _, r in ipairs(log) do
@@ -433,6 +466,8 @@ local function publish()
         raidlog_rows[#raidlog_rows + 1] = town
         rows[#rows + 1] = string.format("%s\t%s\t%d\t%s", esc(ship):sub(1, 10), esc(town):sub(1, 14), d,
           esc(table.concat(goods[tonumber(r.idx) or -1] or {}, ", ")))
+        local brought = table.concat(goods[tonumber(r.idx) or -1] or {}, ", ")
+        rrows[#rrows + 1] = rtx(town) .. "\t" .. rtx(ship) .. (brought ~= "" and (" \u{00B7} " .. rtx(brought)) or "") .. "\t" .. d
         if not by_town[town] then by_town[town] = { n = 0, d = 0 } ; towns[#towns + 1] = town end
         by_town[town].n = by_town[town].n + 1 ; by_town[town].d = by_town[town].d + d
         if not by_ship[ship] then by_ship[ship] = { n = 0, d = 0 } ; ships[#ships + 1] = ship end
@@ -456,13 +491,20 @@ local function publish()
       for _, t in ipairs(towns) do
         local e = by_town[t]
         trows[#trows + 1] = string.format("%s\t%d\t%d\t%d", esc(t):sub(1, 14), e.n, e.d // e.n, e.d)
+        rtowns[#rtowns + 1] = rtx(t) .. "\t" .. e.n .. (e.n == 1 and " raid" or " raids") .. " \u{00B7} avg " .. (e.d // e.n) .. "\t" .. e.d
       end
       for _, sh in ipairs(ships) do
         local e = by_ship[sh]
         srows[#srows + 1] = string.format("%s\t%d\t%d\t%d", esc(sh):sub(1, 12), e.n, e.d // e.n, e.d)
+        rships[#rships + 1] = rtx(sh) .. "\t" .. e.n .. (e.n == 1 and " raid" or " raids") .. " \u{00B7} avg " .. (e.d // e.n) .. "\t" .. e.d
       end
       scrye.setState(SP .. "raidtowns", #trows > 0 and table.concat(trows, "\n") or "\t\t\t")
       scrye.setState(SP .. "raidships", #srows > 0 and table.concat(srows, "\n") or "\t\t\t")
+      if RICH then
+        scrye.setState(SP .. "r.raidlog", table.concat(rrows, "\n"))
+        scrye.setState(SP .. "r.raidtowns", table.concat(rtowns, "\n"))
+        scrye.setState(SP .. "r.raidships", table.concat(rships, "\n"))
+      end
     end
 
     -- seed the panel's input fields with the current settings
@@ -639,7 +681,40 @@ end
 -- Static: built once, never rebuilt. The heat list is the target picker (each town
 -- name is a click link), so the panel has nothing to rebuild when the feed arrives —
 -- and the Settings inputs can never be re-seeded while you're typing in them.
-scrye.addPanel{
+-- The plain panel's widgets, re-dressed for a host that draws (see RICH at the top): the
+-- three values become a heading and tiles, the town text a list, and each table a heading
+-- over a striped list with the table's own click. Working on the spec keeps one panel.
+local function raid_dress(spec)
+  if not RICH then return spec end
+  local HEAD = { raidlog = { "Raid log", "click a raid to target its town" },
+                 raidtowns = { "By town", "best paying first" }, raidships = { "By ship", "" } }
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(#SP + 1) or ""
+      if w.type == "value" and key == "armed" then
+        out[#out + 1] = { type = "entries", bind = SP .. "r.head" }
+        out[#out + 1] = { type = "stats", bind = SP .. "r.tiles", style = "compact" }
+      elseif w.type == "value" and (key == "target" or key == "docked" or key == "status") then
+        -- in the heading and the tiles
+      elseif w.type == "text" and key == "heat" then
+        out[#out + 1] = { type = "entries", bind = SP .. "r.heat", style = "compact" }
+      elseif w.type == "table" and HEAD[key] then
+        scrye.setState(SP .. "r." .. key .. "_tip", HEAD[key][2])
+        out[#out + 1] = { type = "section", text = HEAD[key][1], bind = SP .. "r." .. key .. "_tip" }
+        out[#out + 1] = { type = "entries", bind = SP .. "r." .. key, style = "compact", onRowClick = w.onRowClick }
+      elseif w.type == "label" and (w.text == "by ship" or tostring(w.text):find("^by town")) then
+        -- said by the headings
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
+end
+
+scrye.addPanel(raid_dress{
   title = "Auto-Raid",
   width = 320,
   accent = "#E7574E",          -- signature: raid red (validated accent set)
@@ -687,7 +762,7 @@ scrye.addPanel{
         { type = "input", text = "Reserve ship ", bind = SP .. "v_reserve", onSubmit = function(t) ar_config("reserve " .. t) end },
     } },
   },
-}
+})
 
 scrye.addAlias{ pattern = "^araid$",         regex = true, run = function() ar_status() end }
 scrye.addAlias{ pattern = "^araid targets$", regex = true, run = function() ar_list_targets() end }

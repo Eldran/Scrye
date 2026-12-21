@@ -108,6 +108,7 @@ local function fresh_client()
   store, state, panel = {}, {}, nil
   scrye = {
     id = "3s-raid-gmcp",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(s) printed[#printed + 1] = tostring(s) end,
     send = function(s) sent[#sent + 1] = tostring(s) end,
     notify = function(s) notified[#notified + 1] = tostring(s) end,
