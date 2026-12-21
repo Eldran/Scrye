@@ -83,10 +83,12 @@ local function pctcol(v, good_high)
   return "success"
 end
 
+local meter_next   -- the numbers of the bar just written; the next add() makes a meter of them (drawn panel)
 -- "cur/max  (pct%)" with the percent coloured. max 0 or missing -> just the value
 local function ratio(cur, max, good_high)
   if not max or N(max) <= 0 then return esc(comma(cur)) end
   local pct = math.floor(N(cur) * 100 / N(max))
+  meter_next = { N(cur), N(max), pctcol(pct, good_high ~= false) }
   return esc(comma(cur) .. "/" .. comma(max) .. "  ") .. col(pctcol(pct, good_high ~= false), pct .. "%")
 end
 
@@ -113,12 +115,119 @@ local function schedule_flush()
   scrye.after(1, function() flush() end)
 end
 
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). flush() publishes a section's rows under r.<section> and its
+-- meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn ones.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 13
+local page
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
 local function mkadd(L)
-  return function(s)
+  return function(s, row)
     s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
     L[#L + 1] = s
   end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
 end
 
 -- ------------------------------------------------------------- Status tab
@@ -151,13 +260,16 @@ local function build_status()
   add("-- Condition --")
   if has(ST, "heat_pct") then
     local over = N(ST.overheating) > 0
+    meter_next = { N(ST.heat_pct), 100, pctcol(ST.heat_pct, false) }
     add("Heat         " .. col(pctcol(ST.heat_pct, false), N(ST.heat_pct) .. "%")
       .. (over and ("   " .. col("error", "OVERHEATING")) or ""))
   end
   if has(ST, "adrenaline_pct") then
+    meter_next = { N(ST.adrenaline_pct), 100, pctcol(ST.adrenaline_pct, true) }
     add("Adrenaline   " .. col(pctcol(ST.adrenaline_pct, true), N(ST.adrenaline_pct) .. "%"))
   end
   if has(ST, "painedit_pct") then
+    meter_next = { N(ST.painedit_pct), 100, pctcol(ST.painedit_pct, true) }
     add("Pain editor  " .. col(pctcol(ST.painedit_pct, true), N(ST.painedit_pct) .. "%"))
   end
   if has(ST, "stims") then
@@ -364,9 +476,16 @@ flush = function()
   flush_pending = false
   for sec in pairs(dirty) do
     local b = BUILDERS[sec]
-    if b then pcall(b) end
+    if b then
+      page = RICH and { rows = {}, meters = {} } or nil
+      pcall(b)
+      if page then rich_publish(sec) end
+      page = nil
+    end
   end
-  scrye.setState(P .. "summary", summary())
+  local sum = summary()
+  scrye.setState(P .. "summary", sum)
+  if RICH then rich_head(sum) end
   dirty = {}
 end
 
@@ -461,7 +580,7 @@ scrye.addAlias{ pattern = "^cyb$", regex = true, run = function()
 end }
 
 -- --------------------------------------------------------------- panel
-scrye.addPanel{
+scrye.addPanel(rich_dress{
   title = "Cyborg",
   width = 420,
   accent = "#3FD8C0",          -- signature: cybernetic teal
@@ -474,7 +593,7 @@ scrye.addPanel{
     { title = "Chassis",  widgets = { { type = "text", bind = P .. "chassis" } } },
     { title = "Combat",   widgets = { { type = "text", bind = P .. "combat" } } },
   },
-}
+})
 
 -- ------------------------------------------------------------------ init
 for _, s in ipairs({ "status", "implants", "chassis", "combat" }) do dirty[s] = true end
