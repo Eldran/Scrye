@@ -129,6 +129,7 @@ local function fresh_client()
   next_timer, panel = 0, nil
   scrye = {
     id = "3s-chaossea",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(s) printed[#printed + 1] = tostring(s) end,
     send = function(s) sent[#sent + 1] = tostring(s); every_sent[#every_sent + 1] = tostring(s) end,
     notify = function() end,
@@ -3687,6 +3688,50 @@ do
 end
 
 check(not glanced, "!glance is never sent, all suite long")
+
+-- ============================================================
+-- THE DRAWN STATUS (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host:
+-- two value lines lead the panel. On a 1.26 host they are a heading with the bot's state as
+-- a badge and a row of tiles; the map, the buttons and the other lines are untouched.
+do
+  local PRE = "plugin.3s-chaossea."
+  local function kinds()
+    local n = {}
+    for _, w in ipairs(panel.widgets) do n[w.type] = (n[w.type] or 0) + 1 end
+    return n
+  end
+  HOST_API = nil
+  fresh_client() ; dofile(PLUGIN) ; tick()
+  local old = kinds()
+  check(panel.widgets[1].type == "value" and panel.widgets[1].bind == PRE .. "status" and panel.widgets[2].bind == PRE .. "stats"
+        and state[PRE .. "r.head"] == nil and state[PRE .. "r.tiles"] == nil, "drawn: an older host keeps its two value lines and no drawn row is written")
+  local old_status, old_stats = state[PRE .. "status"], state[PRE .. "stats"]
+
+  HOST_API = "1.26"
+  fresh_client() ; dofile(PLUGIN) ; tick()
+  local new = kinds()
+  check(panel.widgets[1].type == "entries" and panel.widgets[1].bind == PRE .. "r.head" and panel.widgets[2].type == "stats"
+        and panel.widgets[2].bind == PRE .. "r.tiles" and panel.widgets[2].style == "compact", "drawn: a heading and a row of tiles lead the panel")
+  -- (a host this new also gets the 3D view's widget and its buttons - that is V3's doing, not this)
+  check(new.value == old.value - 2 and new.label == old.label and (new.buttonrow or 0) >= old.buttonrow
+        and (new.colorgrid or 0) + (new.scene3d or 0) == 1 and new.entries == 1 and new.stats == 1,
+        "drawn: the map, the legend, the hunt, sea and Sea # lines and every button stay")
+  check(state[PRE .. "status"] == old_status and state[PRE .. "stats"] == old_stats, "drawn: the plain status and counters are written as before")
+  check(state[PRE .. "r.head"] == "Off\tpress On in your start room\toff\tdim", "drawn: off is a heading with what to do under it and a grey badge (" .. tostring(state[PRE .. "r.head"]) .. ")")
+  local tiles = {}
+  for l in (tostring(state[PRE .. "r.tiles"]) .. "\n"):gmatch("([^\n]*)\n") do tiles[#tiles + 1] = l end
+  check(#tiles == 4 and tiles[1]:find("^Layer\t%-?%d+$") ~= nil and tiles[2]:find("^Rooms\t%d+$") ~= nil and tiles[3] == "Kills\t0\tdim" and tiles[4] == "Sea timer\tnone\tdim",
+        "drawn: layer, rooms, kills and the sea timer are tiles (" .. table.concat(tiles, " | ") .. ")")
+  -- armed and stepping: the badge follows the state, and the panel is rebuilt drawn
+  csg("enable") ; tick()
+  local head = tostring(state[PRE .. "r.head"])
+  check(head:find("\tready\tinfo$") ~= nil or head:find("\twalking\tinfo$") ~= nil or head:find("\tauto\tsuccess$") ~= nil,
+        "drawn: armed, the badge says ready, walking or auto (" .. head .. ")")
+  check(panel.widgets[1].type == "entries" and panel.widgets[2].type == "stats", "drawn: a panel rebuilt for the button colours is still drawn")
+  csg("pause") ; tick()
+  check(tostring(state[PRE .. "r.head"]) == "Paused\tpress Pause to continue\tpaused\twarning", "drawn: paused is an amber badge (" .. tostring(state[PRE .. "r.head"]) .. ")")
+  HOST_API = nil
+end
 
 print(string.format("\n%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
