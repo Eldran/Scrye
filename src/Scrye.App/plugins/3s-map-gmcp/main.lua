@@ -238,6 +238,70 @@ local HL = { typed = {}, last_hop = nil, MAX = 80, REPLANS = 5, SETTLE = 2,
              -- favourites' names (1.20.0): room -> your name for it; the room the Favs tab's
              -- name box names (aimed by a row's "Name..."), and the room it was last filled for
              favnames = {}, FAVNAME_MAX = 30, favname_aim = nil, favname_box_for = false }
+
+-- On a Scrye with plugin API 1.26 the five lists of the panel (maps, favourites, found
+-- rooms, ways off the map, places) are drawn as striped lists instead of tables. The table
+-- states are still written exactly as before - an older Scrye shows them, and a row's
+-- index is what the click and the right-click menu go by - and HL.dr.table() files each a
+-- second time, row for row in the same order, under r.<list>.
+-- (All of it hangs off HL: this file sits AT Lua's limit of 200 locals in a chunk, so there
+-- is no room for one more.)
+HL.dr = {}
+HL.dr.on = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+-- what a table's three cells become: title, note, badge, badge colour. "> " in front of a
+-- name is the you-are-here mark of the text table; drawn, the name takes the accent.
+function HL.dr.here(name)
+  local rest = name:match("^> (.*)$")
+  if rest then return "@{accent,bold}" .. rest .. "@{}", true end
+  return name, false
+end
+HL.dr.row = {
+  maplist   = function(f) local t = HL.dr.here(f[1]) ; return t, f[3], f[2], "" end,                       -- Map, Rooms, Borders
+  favlist   = function(f)                                                                             -- Name, Room, Map
+    local room, at = HL.dr.here(f[2])
+    if f[1] ~= "" then return f[1], room .. (f[3] ~= "" and (" \u{00B7} " .. f[3]) or ""), at and "here" or "", "accent" end
+    return room, f[3], at and "here" or "", "accent"
+  end,
+  findlist  = function(f) return f[1], f[2], f[3], "accent" end,                                      -- Room, Map, here
+  doorlist  = function(f) return f[1], "from " .. f[2] .. " \u{00B7} lands in " .. f[3], "", "" end,              -- To, From, Lands in
+  placelist = function(f) return f[1], f[2] .. (f[3] ~= "" and (" \u{00B7} " .. f[3]) or ""), "", "" end,         -- Place, Room, Map
+}
+function HL.dr.table(key)
+  if not HL.dr.on then return end
+  local out = {}
+  for l in (tostring(scrye.getState(P .. key) or "") .. "\n"):gmatch("([^\n]*)\n") do
+    if l ~= "" then
+      local f = {}
+      for c in (l .. "\t"):gmatch("(.-)\t") do f[#f + 1] = (c:gsub("[\r\n]", " "):gsub("@", "@@")) end
+      for i = #f + 1, 3 do f[i] = "" end
+      if f[2] == "" and f[3] == "" and (f[1]:sub(1, 1) == "(" or f[1]:sub(1, 3) == "...") then
+        out[#out + 1] = "@{dim}" .. f[1] .. "@{}"          -- "(none yet ...)": still a row, so the indexes agree
+      else
+        local title, note, badge, colour = HL.dr.row[key](f)
+        out[#out + 1] = title .. "\t" .. note .. "\t" .. badge .. "\t" .. (badge ~= "" and colour or "")
+      end
+    end
+  end
+  scrye.setState(P .. "r." .. key, table.concat(out, "\n"))
+end
+-- the panel's tables as lists, with the tables' own click and menu
+function HL.dr.dress(spec)
+  if not HL.dr.on then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    for i, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(#P + 1) or ""
+      if w.type == "table" and HL.dr.row[key] then
+        tab.widgets[i] = { type = "entries", bind = P .. "r." .. key, style = "compact", onRowClick = w.onRowClick, onRowMenu = w.onRowMenu }
+      end
+    end
+  end
+  return spec
+end
+
 -- Can this Scrye draw a scene3d widget? scrye.api arrived with it (plugin API 1.24); an
 -- older host has none, and gets the 2D map it always had.
 do
@@ -4034,7 +4098,7 @@ function HL.fast_cmd(rest)
   if walk and not walk.probe then note("  the walk in progress picks it up from its next step") end
 end
 
-scrye.addPanel{
+scrye.addPanel(HL.dr.dress{
   title = "3S Map (GMCP)",
   width = 280,
   tabs = {
@@ -4211,7 +4275,7 @@ scrye.addPanel{
         end },
     } },
   },
-}
+})
 scrye.setState(P .. "legend", legend_text())   -- static: the palette does not change at runtime
 if scrye.watch then scrye.watch(FARMER_RULES, function() draw() end) end   -- a rule set is a redraw
 if scrye.watch then scrye.watch(FARMER_ROUTE, function()                    -- so is the farmer's next leg,
@@ -4324,6 +4388,7 @@ refresh_maplist = function()
     end
   end
   scrye.setState(P .. "maplist", table.concat(rows, "\n"))
+  HL.dr.table("maplist")
   scrye.setState(P .. "mapname", standing)
   scrye.setState(P .. "mapshint",
     maplist_filter == "" and "click a map to walk there"
@@ -4367,6 +4432,7 @@ refresh_maplist = function()
       L.doors = { gen = HL.names_gen, list = doorlist, rows = rows }
     end
     scrye.setState(P .. "doorlist", #rows > 0 and table.concat(rows, "\n") or "(no way off this map is known)\t\t")
+    HL.dr.table("doorlist")
   end
 end
 
@@ -4391,6 +4457,7 @@ refresh_findlist = function(maps)
   end
   scrye.setState(P .. "findlist", #rows > 0 and table.concat(rows, "\n")
     or (find_text == "" and "(type part of a room name above)\t\t" or ("(nothing named like '" .. find_text .. "')\t\t")))
+  HL.dr.table("findlist")
   scrye.setState(P .. "findhint", HL.gap_for
     and string.format("the gap to %s: rooms to work from - click one to walk there ('mapg find' clears)", HL.gap_for)
     or find_text == "" and "find rooms by name - click one to walk there"
@@ -4419,6 +4486,7 @@ refresh_placelist = function(maps)
   end
   places = keep
   scrye.setState(P .. "placelist", #rows > 0 and table.concat(rows, "\n") or "(none yet - name the room you stand in above)\t\t")
+  HL.dr.table("placelist")
 end
 
 refresh_favlist = function(maps)
@@ -4451,6 +4519,7 @@ refresh_favlist = function(maps)
     end
   end
   scrye.setState(P .. "favlist", table.concat(rows, "\n"))
+  HL.dr.table("favlist")
   scrye.setState(P .. "favhint",
     #rows == 0 and "no favourites yet - stand in a room and press the button, or right-click one"
     or string.format("%d of %d saved - click one to walk there", #rows, FAV_CAP))

@@ -139,6 +139,7 @@ local function fresh_client(keep_store)
   if not keep_store then store = { fast = "0" } ; shared = {} end
   scrye = {
     id = "3s-map-gmcp",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(s) printed[#printed + 1] = tostring(s) end,
     send  = function(s)
       sent[#sent + 1] = tostring(s)
@@ -167,7 +168,7 @@ local function fresh_client(keep_store)
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addTrigger = function(t) triggers[#triggers + 1] = t end,
     addPanel = function(pn) panel = pn end,
-    setState = function(k, v) state[k] = v end,
+    setState = function(k, v) state[k] = v ; if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end end,
     getState = function(k) return state[k] end,
     watch = function(prefix, fn) watch_hooks[#watch_hooks + 1] = { prefix = prefix, fn = fn } end,
     after = function(secs, fn)
@@ -4716,6 +4717,82 @@ do
 end
 
 fresh_client() ; load_plugin()
+
+-- ============================================================
+-- THE DRAWN LISTS (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api) and saw five tables. On a 1.26 host they are striped lists with the same
+-- click and menu, filed row for row from the table states.
+do
+  local PRE = "plugin.3s-map-gmcp."
+  local KEYS = { "maplist", "favlist", "findlist", "doorlist", "placelist" }
+  local function kinds()
+    local n = {}
+    for _, t in ipairs(panel.tabs) do for _, w in ipairs(t.widgets) do n[w.type] = (n[w.type] or 0) + 1 end end
+    return n
+  end
+  local function widget(key)
+    for _, t in ipairs(panel.tabs) do for _, w in ipairs(t.widgets) do if w.bind == PRE .. key then return w end end end
+  end
+  local function rows(key)
+    local t = {}
+    for l in (tostring(state[PRE .. key] or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end
+    return t
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+  local function world()
+    line_world()
+    room('{ "num": 9, "name": "Far@gate", "area": "Elsewhere", "exits": { "w": 1 } }')
+    room('{ "num": 1, "name": "One",   "area": "Test", "exits": { "n": 2, "e": 9 } }')
+    mapg("fav") ; mapg("fav 3") ; mapg("favname #3 Tower")
+    mapg("place Camp") ; mapg("find T")
+    fire_timers()
+  end
+
+  HOST_API = nil
+  world()
+  local old = kinds()
+  local keys = 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) then keys = keys + 1 end end
+  check(old.table == 5 and not old.entries and keys == 0, "drawn: an older host keeps its five tables and no drawn row is written (" .. tostring(old.table) .. ", " .. keys .. ")")
+  local plain = {}
+  for _, k in ipairs(KEYS) do plain[k] = state[PRE .. k] end
+
+  HOST_API = "1.26"
+  world()
+  if os.getenv("DRAWN") then for _, k in ipairs(KEYS) do print(k, shown(k)) ; print("r." .. k, shown("r." .. k)) end end
+  local new = kinds()
+  check(not new.table and new.entries == 5 and new.input == old.input and new.buttonrow == old.buttonrow and new.text == old.text and new.label == old.label,
+        "drawn: the five tables are lists; every other widget is as it was")
+  for _, k in ipairs(KEYS) do
+    check(state[PRE .. k] == plain[k], "drawn: the table state of " .. k .. " is written exactly as on an older host")
+    check(#rows("r." .. k) == #rows(k) and #rows(k) >= 1, "drawn: " .. k .. " has a row for each of the table's, so an index means the same thing (" .. #rows("r." .. k) .. "/" .. #rows(k) .. ")")
+    local w = widget("r." .. k)
+    check(w and w.type == "entries" and w.style == "compact" and type(w.onRowClick) == "function" and type(w.onRowMenu) == "function",
+          "drawn: the " .. k .. " list carries the table's click and right-click menu")
+  end
+  check(rows("r.maplist")[2] == "@{accent,bold}Test@{}\tElsewhere\t4\t", "drawn: the map you stand on takes the accent instead of the arrow; its borders are the note, its rooms the figure (" .. shown("r.maplist") .. ")")
+  check(rows("r.maplist")[1] == "Elsewhere\tTest\t1\t", "drawn: another map (" .. shown("r.maplist") .. ")")
+  check(rows("r.favlist")[1] == "@{accent,bold}1 One@{}\tTest\there\taccent", "drawn: a favourite with no name of its own is its room; the one you stand in says here (" .. shown("r.favlist") .. ")")
+  check(rows("r.favlist")[2] == "Tower\t3 Three \u{00B7} Test\t\t", "drawn: a named favourite: its room and map are the note (" .. shown("r.favlist") .. ")")
+  check(rows("r.findlist")[1] == "9 Far@@gate\tElsewhere\t\t", "drawn: a found room; an @ in a room name is doubled, as a row needs (" .. shown("r.findlist") .. ")")
+  check(rows("r.doorlist")[1] == "Elsewhere\tfrom One e \u{00B7} lands in Far@@gate\t\t", "drawn: a way off the map: where from and where it lands (" .. shown("r.doorlist") .. ")")
+  check(rows("r.placelist")[1] == "Camp\t1 One \u{00B7} Test\t\t", "drawn: a place you named (" .. shown("r.placelist") .. ")")
+  mapg("favname #1 Home") ; fire_timers()
+  check(rows("r.favlist")[1] == "Home\t@{accent,bold}1 One@{} \u{00B7} Test\there\taccent",
+        "drawn: a named favourite you stand in still says here (" .. shown("r.favlist") .. ")")
+  -- a click on a drawn row is the table's click: favourite 2 is room 3
+  sent = {} ; clear()
+  widget("r.favlist").onRowClick("anything", 2)
+  check(#sent >= 1 or said("3"), "drawn: clicking the second favourite starts the walk to it (" .. table.concat(sent, "|") .. ")")
+  local menu = widget("r.maplist").onRowMenu("anything", 1)
+  check(type(menu) == "table" and #menu >= 3 and tostring(menu[1][2]):find("^mapg go ") ~= nil, "drawn: the right-click menu of a map row is the table's")
+  -- an empty list keeps its one placeholder row, dim, so the indexes still agree
+  HOST_API = "1.26" ; line_world() ; fire_timers()
+  check(state[PRE .. "r.placelist"] == "@{dim}(none yet - name the room you stand in above)@{}" and state[PRE .. "r.findlist"] == "@{dim}(type part of a room name above)@{}",
+        "drawn: an empty list says so in one dim row (" .. shown("r.placelist") .. ")")
+  check(state[PRE .. "r.favlist"] == "" and state[PRE .. "favlist"] == "", "drawn: no favourites, no rows")
+  HOST_API = nil
+end
 
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
