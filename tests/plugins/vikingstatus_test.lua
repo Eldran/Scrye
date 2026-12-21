@@ -114,6 +114,7 @@ local function fresh_client()
   timers, repeats, next_id = {}, {}, 0
   scrye = {
     id = "3s-viking-status-gmcp",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(x) printed[#printed + 1] = tostring(x) end,
     send = function(x)
       sent[#sent + 1] = tostring(x)
@@ -144,6 +145,7 @@ local function fresh_client()
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addPanel = function(pn) panel = pn end,
     setState = function(k, v)
+      if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end
       state[k] = v
       for _, w in ipairs(watch_hooks) do
         if k:sub(1, #w.prefix) == w.prefix then w.fn(v, k) end
@@ -2675,6 +2677,118 @@ do
   fire_timers()                                -- the tab redraws through its 1s flush
   check((st("builds"):match("[^\n]*Levy Grounds[^\n]*") or ""):find("MAX (T5)", 1, true) ~= nil,
     "levy grounds: shown with maxed buildings, it reads MAX (T5)")
+end
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the capture's own feed (feed_all)
+-- goes to the plugin loaded on an older host and then on a 1.26 host.
+do
+  local PRE = "plugin.3s-viking-status-gmcp."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  HOST_API = nil
+  fresh_client() ; dofile(PLUGIN) ; feed_all() ; fire_timers()
+  local old_tabs, old_text, old_inputs, old_buttons = #panel.tabs, count(panel, "text"), count(panel, "input"), count(panel, "button") + count(panel, "buttonrow")
+  local drawn_keys = 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text == 15 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps its fifteen text pages and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+
+  HOST_API = "1.26"
+  fresh_client() ; dofile(PLUGIN) ; feed_all() ; fire_timers()
+  if os.getenv("DRAWN") then for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  local stray = {}
+  for k, v in pairs(text) do if state[k] ~= v then stray[#stray + 1] = k:sub(#PRE + 1) end end
+  check(#stray == 0, "drawn: every text page and value reads exactly as it does on an older host (" .. table.concat(stray, ", ") .. ")")
+  check(#panel.tabs == old_tabs and count(panel, "text") == 0 and count(panel, "entries") == 15 and count(panel, "meters") == 15
+        and count(panel, "input") == old_inputs and count(panel, "button") + count(panel, "buttonrow") == old_buttons and count(panel, "barlist") == 1,
+        "drawn: the same tabs, every text page a list under its meters; inputs, buttons and the refinery bars untouched")
+  local unfed = {}
+  walk(panel, function(w) if (w.type == "entries" or w.type == "meters") and state[w.bind] == nil then unfed[#unfed + 1] = w.bind:sub(#PRE + 1) end end)
+  check(#unfed == 0, "drawn: every drawn widget has a state behind it (" .. table.concat(unfed, ", ") .. ")")
+  local sec
+  walk(panel, function(w, t) if w.type == "section" and t.title == "Trade" then sec = w end end)
+  check(sec and sec.text == "Trade" and sec.bind == PRE .. "status", "drawn: the market status line is the note on a Trade heading")
+  check(has_line("m.stats", "HP\t6312\t6333\t6312 / 6333\tsuccess\t"), "drawn: the four pools are meters (" .. shown("m.stats") .. ")")
+  check(has_line("m.stats", "Rad\t6964\t6964\t6964 / 6964\tsuccess\t"), "drawn: ...all four (" .. shown("m.stats") .. ")")
+  check(tostring(state[PRE .. "r.stats"] or ""):find("# Vitals", 1, true) == nil, "drawn: the Vitals heading, whose lines all became meters, is left out (" .. shown("r.stats") .. ")")
+  check(has_line("r.stats", "Daler\t\t943976\t"), "drawn: a pair line is two rows: the daler (" .. shown("r.stats") .. ")")
+  check(has_line("r.stats", "Sub\t\tBerserkr\t"), "drawn: ...and the subguild (" .. shown("r.stats") .. ")")
+  check(has_line("r.stats", "God\tfocus rite\tFreyja\t"), "drawn: the god with its focus as the note (" .. shown("r.stats") .. ")")
+  check(has_line("r.stats", "Threk\tchain 0 · depth 0\t0 / 9499\t"), "drawn: threk with chain and depth beside it (" .. shown("r.stats") .. ")")
+  check(has_line("r.stats", "Vitka\t\t68,498/?\t"), "drawn: a gxp track with no threshold is a figure, not a meter (" .. shown("r.stats") .. ")")
+  check(has_line("r.stats", "# Sigurdsson  GLvl 196"), "drawn: the lineage heading (" .. shown("r.stats") .. ")")
+  check(has_line("r.builds", "@{#B99EE9}T0>1 @{} Trading Post\t@{success}460d@{}\tready\tsuccess"), "drawn: a building you can start: its tier in the tier colour, the costs, a green ready (" .. shown("r.builds") .. ")")
+  check(has_line("r.builds", "@{#B99EE9}T0>1 @{} Fishery\t@{success}1,104d@{}  @{error,bold}10 timber@{}\tshort\terror"), "drawn: one you cannot pay for: the missing cost in red and a red short (" .. shown("r.builds") .. ")")
+  check(tostring(state[PRE .. "r.builds"]):find("\tneeds\tdim", 1, true) ~= nil, "drawn: a building waiting on another says needs")
+  check(has_line("r.city", "Kronan\t@{info}Nidaros@{}\t221m\twarning"), "drawn: a ship out: where to and when it is back (" .. shown("r.city") .. ")")
+  check(has_line("r.city", "@{dim}Vasa@{}\t\tdocked\tdim"), "drawn: a docked ship (" .. shown("r.city") .. ")")
+  check(has_line("r.city", "sell bread\tx228 · to Vestergotland\t22m\tinfo"), "drawn: a cart on the road (" .. shown("r.city") .. ")")
+  check(has_line("r.holds", "Lodbrok's Hold\tscore 53 · rep 6614\tAllied\tsuccess"), "drawn: a hold: score and reputation as the note, the standing as the badge (" .. shown("r.holds") .. ")")
+  check(has_line("r.holds", "Midgard\tscore - · rep 5305\t-\tdim"), "drawn: a hold with no standing (" .. shown("r.holds") .. ")")
+  check(tostring(state[PRE .. "r.holds"] or ""):find("Standing ", 1, true) == nil, "drawn: the holds table header is not drawn (" .. shown("r.holds") .. ")")
+  check(has_line("r.holds", "Garrison\t\t0/41\t"), "drawn: the war status pair is two rows (" .. shown("r.holds") .. ")")
+  check(has_line("r.people", "Thyra Ivarardottir\tveteran · city pool\t8/10/3/50\t"), "drawn: a hirdmadr of the guard (" .. shown("r.people") .. ")")
+  check(has_line("r.people", "| 5 Thyra    .   T3  -   .   "), "drawn: the bond grid stays lines of text (" .. shown("r.people") .. ")")
+  check(has_line("m.settlers", "Mood\t100\t100\t100 / 100\tsuccess\t"), "drawn: the mood of the settlers is a meter (" .. shown("m.settlers") .. ")")
+  check(has_line("r.settlers", "Net\t@{dim}a tick@{}\t+3207\tsuccess"), "drawn: the net income, green when positive (" .. shown("r.settlers") .. ")")
+  check(has_line("r.settlers", "Shipwrights Yard\t\tT3\t"), "drawn: a civic building with its tier (" .. shown("r.settlers") .. ")")
+  check(has_line("r.settlers", "livestock grain\t\t8\t"), "drawn: what the settlers consume, a row a good (" .. shown("r.settlers") .. ")")
+  check(tostring(state[PRE .. "r.settlers"] or ""):find("| @{dim}none", 1, true) == nil, "drawn: no stray none under a consumption list that has rows (" .. shown("r.settlers") .. ")")
+  check(has_line("r.staffing", "Mine\t@{dim}4 thralls@{}\tvacant\twarning"), "drawn: a vacant post with only thralls on it (" .. shown("r.staffing") .. ")")
+  check(has_line("r.feeds", "# GMCP packages"), "drawn: a page composed as plain text is filed from the text: its heading (" .. shown("r.feeds") .. ")")
+  check(tostring(state[PRE .. "r.feeds"]):find("\n| Guild.City ", 1, true) ~= nil, "drawn: ...and its other lines as lines of text")
+  check(has_line("r.report", "| No data - click Refresh (or type mkref)."), "drawn: the market report, before a refresh")
+  -- the warehouse and the herds, which feed_all does not carry: a small feed of each
+  gmcp("Guild.Warehouse", '{ "wstock": [ { "pct": 100, "amount": 466, "grade": "hardtack", "good": "bread" }, { "pct": 78, "amount": 251, "grade": "stale", "good": "fish" }, { "pct": 100, "amount": 200, "good": "fine_furs" } ], "full": 1, "pages": 2, "guild": "viking", "page": 1 }')
+  gmcp("Guild.Warehouse", '{ "wstock_cap": 8369, "full": 1, "pages": 2, "guild": "viking", "page": 2 }')
+  gmcp("Guild.Livestock", '{ "guild": "viking", "herds": [ { "bldg": "henhouse", "breed": "orust", "head": 32, "gen": 15, "trait": "purebred", "age_ticks": 52, "con": 58, "hard": 40, "vigor": 39, "fert": 57, "yield": 25, "quality": 43, "hv": 1 } ], "bqueue": [ { "slot": 1, "species": "pig", "qty": 1, "trait": "bountiful", "secs": 1820, "meat": "pork" } ], "lfeed": { "grain": 8, "water": 8, "head": 32 }, "lmarket_1": [ { "idx": 0, "species": "chicken", "breed": "landnam", "count": 3, "available": 3, "unit_price": 55, "price": 165, "con": 34, "hard": 31, "vigor": 29, "fert": 60, "yield": 24 } ] }')
+  fire_timers()
+  check(has_line("r.production", "bread\t@{dim}466 hardtack@{}\t466\t"), "drawn: a good in the warehouse: its grade as the note, how much as the figure (" .. shown("r.production") .. ")")
+  check(has_line("r.production", "fish\t@{warning}251 stale 78%@{}\t251\t"), "drawn: a stale grade is amber and carries its percent (" .. shown("r.production") .. ")")
+  check(tostring(state[PRE .. "r.production"]):find("\nfine furs\t@{success}q100%@{}\t200\t", 1, true) ~= nil, "drawn: a good with no grade shows its quality (" .. shown("r.production") .. ")")
+  local rl = tostring(state[PRE .. "r.livestock"])
+  check(rl:find("henhouse@{dim}  orust@{}\t32 head \u{00B7} gen 15 \u{00B7} ", 1, true) ~= nil and rl:find("@{success} \u{00B7} harvest@{}\t43%\twarning\n| @{dim}con 58  hrd 40  vig 39  fer 57  yld 25@{}", 1, true) ~= nil,
+        "drawn: a herd - head, generation, trait and age as the note, quality as the badge, its five figures on the line under it (" .. shown("r.livestock") .. ")")
+  check(rl:find("@{dim}slot 1  @{}pig x1\t", 1, true) ~= nil and rl:find("\tinfo\n", 1, true) ~= nil, "drawn: a breeding slot with its time left as the badge")
+  check(rl:find("@{accent,underline,menu=Lot 1: chicken landnam;Buy 1 for 55|vlivestock buy lodbrok 1 1;", 1, true) ~= nil
+        and rl:find("}chicken landnam@{}\tx3  ", 1, true) ~= nil and rl:find("@{success} 60@{}", 1, true) ~= nil and rl:find("\t55\t\n", 1, true) ~= nil,
+        "drawn: a market lot keeps its buy menu on the name; a figure that beats your best herd is green; the price of one is the figure")
+  check(not rl:find("Species  Breed", 1, true) and not rl:find("Building   Breed", 1, true), "drawn: neither table header is drawn")
+  check(not tostring(state[PRE .. "r.city"]):find("| Kronan", 1, true) and not tostring(state[PRE .. "r.city"]):find("\n| ", 1, true),
+        "drawn: the two-column ship lines of the text page are not drawn beside the ship rows (" .. shown("r.city") .. ")")
+  for _, key in ipairs({ "atlog", "feeds", "atstatus" }) do
+    local blank = false
+    for l in (tostring(state[PRE .. "r." .. key]) .. "\n"):gmatch("([^\n]*)\n") do if l == "| " or l == "|" then blank = true end end
+    check(not blank, "drawn: an empty line of a text page is not a row (" .. key .. ")")
+  end
+  -- a pool that has run low, what the city makes each tick, and the routes
+  gmcp("Guild.State", '{ "guild": "viking", "points": { "vitka": 100, "mvitka": 7152 } }')
+  for _, pkg in ipairs({ "Guild.City", "Guild.Trade" }) do
+    gmcp(pkg, '{ "guild": "viking", "production": { "timber": 5, "salted_fish": -3 }, "routes": [ { "village": "v1", "name": "Eiriksby", "road_name": "Kings Road", "fort_name": "No fort" }, { "village": "v2", "name": "Uppsala", "road_name": "No road", "fort_name": "Wall" }, { "village": "v3", "name": "Birka", "road_name": "No road", "fort_name": "No fort" } ] }')
+  end
+  gmcp("Guild.Warehouse", '{ "wstock": [ { "pct": 100, "amount": 300, "grade": "hard-cured", "good": "salted_fish" } ], "full": 1, "pages": 2, "guild": "viking", "page": 1 }')
+  gmcp("Guild.Warehouse", '{ "wstock_cap": 8369, "full": 1, "pages": 2, "guild": "viking", "page": 2 }')
+  fire_timers()
+  check(has_line("m.stats", "Seid\t100\t7152\t100 / 7152\terror\t"), "drawn: a pool that has run low is a red meter (" .. shown("m.stats") .. ")")
+  check(has_line("r.production", "Timber\t\t+5\tsuccess") and has_line("r.production", "Salted fish\t\t-3\terror"),
+        "drawn: what the city makes a tick is a green figure, what it drains a red one (" .. shown("r.production") .. ")")
+  check(has_line("r.production", "Eiriksby\t\troad\tsuccess") and has_line("r.production", "Uppsala\t\tfort\twarning") and has_line("r.production", "Birka\t\tnone\tdim"),
+        "drawn: a route: road green, fort alone amber, neither grey")
+  check(has_line("r.production", "salted fish\t@{dim}300 hard-cured@{}\t300\t"), "drawn: a graded good's name has its underscore as a space")
+  check(not tostring(state[PRE .. "r.production"]):find("\n| Salted fish", 1, true) and not tostring(state[PRE .. "r.production"]):find("\n| Timber", 1, true),
+        "drawn: the two-column production lines are not drawn beside the rows")
+  HOST_API = nil
 end
 
 print(string.format("vikingstatus_test: %d passed, %d failed", pass, fail))

@@ -386,14 +386,165 @@ local function mark_all()
 end
 
 -- ------------------------------------------------------ report builders
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). run_section() publishes a section's rows under r.<section> and
+-- its meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn
+-- ones. THIS plugin's pages have no label column (LABEL_W = 0): a line is a heading, a row
+-- passed by hand, or a line of text.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 0
+local page, meter_next
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
+local function mkadd(L)
+  return function(s, row)
+    s = tostring(s or "")
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
+    L[#L + 1] = s
+  end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
+end
+
+-- A page that was composed as plain text (the Trade tabs, Skills, Staffing, Feeds) is filed
+-- from the text: its "-- x --" lines become headings and every other line a line of text.
+local function text_rows(text, rows)
+  for l in (tostring(text or "") .. "\n"):gmatch("([^\n]*)\n") do
+    local head = l:match("^@{accent,bold}%-%- (.*) %-%-@{}$") or l:match("^%-%- (.*) %-%-$")
+    if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} "))
+    elseif l ~= "" then rows[#rows + 1] = "| " .. flat(l) end
+  end
+end
+-- ...and published under r.<key> when it is written (nothing on an older host)
+local function rich_text(key, text)
+  if not RICH then return end
+  local rows = {}
+  text_rows(text, rows)
+  scrye.setState(P .. "r." .. key, table.concat(rows, "\n"))
+  scrye.setState(P .. "m." .. key, "")
+end
+-- One section: build its text (the builder files rows through add() as it goes), write
+-- it, and publish the rows beside it. A builder that filed nothing is filed from its text.
+local function run_section(sec, build)
+  page = RICH and { rows = {}, meters = {} } or nil
+  local text = build()
+  scrye.setState(P .. sec, text)
+  if page then
+    if #page.rows == 0 and #page.meters == 0 then text_rows(text, page.rows) end
+    rich_publish(sec)
+  end
+  page = nil
+end
+
+-- Rows and meters a builder files past add(): a pair line ("Sub x   Daler y") is two rows.
+local function rpush(row) if page then page.rows[#page.rows + 1] = row end end
+local function mpush(label, cur, max, caption, colour)
+  if page then page.meters[#page.meters + 1] = flat(label) .. "\t" .. cur .. "\t" .. max .. "\t" .. flat(caption or "") .. "\t" .. (colour or "") .. "\t" end
+end
+-- a plain figure row: the label, the value at the right, an optional note between
+local function kv(label, value, note) return rrow(esc(label), note and esc(note) or "", esc(value)) end
+
 local function build_stats()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   add("-- Vitals --")
   do
     -- cur/max pools from Guild.State points (gline1's H/S/V/R, structured)
@@ -404,12 +555,22 @@ local function build_stats()
       return label .. " " .. col(pctcol(pct, 80, 40), v)
     end
     add(bar("HP", gv("HP")) .. "   " .. bar("Seid", gv("SEID"))
-      .. "   " .. bar("Vig", gv("VIG")) .. "   " .. bar("Rad", gv("RAD")))
+      .. "   " .. bar("Vig", gv("VIG")) .. "   " .. bar("Rad", gv("RAD")), false)
+    -- drawn: the four pools are meters over the list
+    for _, pl in ipairs({ { "HP", "HP" }, { "Seid", "SEID" }, { "Vig", "VIG" }, { "Rad", "RAD" } }) do
+      local v = gv(pl[2])
+      local cur, max = v:match("^(%d+)/(%d+)$")
+      if cur and tonumber(max) > 0 then
+        mpush(pl[1], cur, max, cur .. " / " .. max, pctcol(tonumber(cur) * 100 / tonumber(max), 80, 40))
+      else
+        rpush(kv(pl[1], v == "" and "?" or v))
+      end
+    end
   end
   add("")
   add("-- War --")
-  add(string.format("God %s > %s", q("GOD_POWER"), q("GOD_POWER_FOCUS")))   -- no countdown: expires_at is a wall-clock epoch the sandbox cannot anchor
-  add("Blot " .. q("BLOT"))
+  add(string.format("God %s > %s", q("GOD_POWER"), q("GOD_POWER_FOCUS")), kv("God", q("GOD_POWER"), "focus " .. q("GOD_POWER_FOCUS")))   -- no countdown: expires_at is a wall-clock epoch the sandbox cannot anchor
+  add("Blot " .. q("BLOT"), kv("Blot", q("BLOT")))
   do
     -- incoming raid (Guild.City raid block, server-side 28 Aug pm): who, how hard,
     -- and when. secs is a snapshot countdown; the line refreshes with the feed.
@@ -420,25 +581,32 @@ local function build_stats()
         and string.format("%dh%02dm", math.floor(secs / 3600), math.floor(secs % 3600 / 60))
         or (math.floor(secs / 60) .. "m")
       add(colb("error", string.format("RAID %s (%s) in %s",
-        (rd[2] and rd[2] ~= "") and rd[2] or "?", rd[1], eta)))
+        (rd[2] and rd[2] ~= "") and rd[2] or "?", rd[1], eta)),
+        rrow(colb("error", "Raid incoming"), esc(((rd[2] and rd[2] ~= "") and rd[2] or "?") .. " \u{00B7} " .. rd[1]), "in " .. eta, "error"))
     end
     -- a war host on its way (Guild.Kingdom war_incoming, Oct 2026): town|strength|days
     local wi = split(gv("KWAR"), "|")
     if wi[1] and wi[1] ~= "" then
       add(colb("error", string.format("WAR %s marches on you - strength %s, %s day%s left",
-        wi[1], wi[2] or "?", wi[3] or "?", wi[3] == "1" and "" or "s")))
+        wi[1], wi[2] or "?", wi[3] or "?", wi[3] == "1" and "" or "s")),
+        rrow(colb("error", "War host"), esc(wi[1] .. " \u{00B7} strength " .. (wi[2] or "?")),
+             (wi[3] or "?") .. " day" .. (wi[3] == "1" and "" or "s"), "error"))
     end
   end
   add("")
   add("-- " .. q("LIN") .. "  GLvl " .. q("GLVL") .. " --")
-  add(string.format("Sub %s   Daler %s", q("SUB"), q("DALER")))
-  add(string.format("Rank %s   Renown %s", q("RANK"), q("RENOWN")))
-  add(string.format("Missions: new %s reg %s   Tick %ss", q("VMNEW"), q("VMREG"), q("NEXTTICK")))
+  add(string.format("Sub %s   Daler %s", q("SUB"), q("DALER")), kv("Daler", q("DALER")))
+  rpush(kv("Sub", q("SUB")))
+  add(string.format("Rank %s   Renown %s", q("RANK"), q("RENOWN")), kv("Rank", q("RANK")))
+  rpush(kv("Renown", q("RENOWN")))
+  add(string.format("Missions: new %s reg %s   Tick %ss", q("VMNEW"), q("VMREG"), q("NEXTTICK")),
+      kv("Missions", q("VMNEW") .. " new \u{00B7} " .. q("VMREG") .. " regular"))
+  rpush(kv("Next tick", q("NEXTTICK") .. "s"))
   local dc = split(gv("DCYCLE"), "|")
   local dch = tonumber(dc[2]) and (math.floor(num(dc[2]) / 3600) .. "h left") or ""
-  add(string.format("Cycle %s   %s", dc[1] or "?", dch))
+  add(string.format("Cycle %s   %s", dc[1] or "?", dch), kv("Cycle", dc[1] or "?", dch))
   local stfx = clean(gv("STFX")):gsub("[%[%]]", "")
-  if stfx ~= "" then add("Effects: " .. stfx) end
+  if stfx ~= "" then add("Effects: " .. stfx, rrow("Effects", esc(stfx))) end
   do
     -- the four gxp tracks off Guild.State.gxp: cur/threshold coloured by how close
     -- the advance is (>=75% reads success, which covers a topped path like buandi's
@@ -466,25 +634,32 @@ local function build_stats()
         local line = string.format("%-7s", name) .. " "
           .. col(pctcol(pct, 75, 25), big(f[2]) .. "/" .. big(f[3]))
         if last > 0 then line = line .. "  " .. col("info", "+" .. last) end
-        add(line)
+        -- drawn: a track with a threshold is a meter, one without is a figure
+        if cur and max and max > 0 then
+          add(line, false)
+          mpush(name, cur, max, big(f[2]) .. " / " .. big(f[3]) .. (last > 0 and ("  +" .. last) or ""), pctcol(pct, 75, 25))
+        else
+          add(line, rrow(esc(name), last > 0 and col("info", "+" .. last) or "", esc(big(f[2]) .. "/" .. big(f[3]))))
+        end
       end
     end
   end
   add("")
   add("-- Combat --")
-  add("Fury " .. clean(gv("FURY")):sub(1, 12))
-  add(string.format("Threk %s / %s   Chain %s   Depth %s", q("THREK"), q("MTHREK"), q("CHAIN"), q("BSDEPTH")))
-  add("Rounds " .. q("RNDZ"))
-  add("Last fight " .. (last_fight > 0 and tostring(last_fight) or "-"))
-  add(string.format("Ledung %s / %s uses", q("LDNG"), q("MLDNG")))
+  add("Fury " .. clean(gv("FURY")):sub(1, 12), kv("Fury", (clean(gv("FURY")):sub(1, 12))))
+  add(string.format("Threk %s / %s   Chain %s   Depth %s", q("THREK"), q("MTHREK"), q("CHAIN"), q("BSDEPTH")),
+      kv("Threk", q("THREK") .. " / " .. q("MTHREK"), "chain " .. q("CHAIN") .. " \u{00B7} depth " .. q("BSDEPTH")))
+  add("Rounds " .. q("RNDZ"), kv("Rounds", q("RNDZ")))
+  add("Last fight " .. (last_fight > 0 and tostring(last_fight) or "-"), kv("Last fight", last_fight > 0 and tostring(last_fight) or "-"))
+  add(string.format("Ledung %s / %s uses", q("LDNG"), q("MLDNG")), kv("Ledung", q("LDNG") .. " / " .. q("MLDNG"), "uses"))
   add("")
   add("-- Patrol --")
   if gv("PATROL") == "" then
-    add("none on patrol")
+    add("none on patrol", "| @{dim}none on patrol@{}")
   else
     local p = split(gv("PATROL"), "|")
     local mins = tonumber(p[2]) and (math.floor(num(p[2]) / 60) .. "m left") or ""
-    add(string.format("Hirdmadrs %s   %s", p[1] or "?", mins))
+    add(string.format("Hirdmadrs %s   %s", p[1] or "?", mins), kv("Hirdmadrs", p[1] or "?", mins))
   end
   return table.concat(L, "\n")
 end
@@ -492,11 +667,7 @@ end
 local function build_city()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   add("-- Ships --")
   local ships = split(gv("SHIPS"), ";")
   if #ships == 0 then add("none")
@@ -519,8 +690,11 @@ local function build_city()
            .. col("warning", string.format("%4s", eta))
       end
       items[#items + 1] = { raw = raw, txt = out }
+      -- drawn: a ship a row - where it is bound and when it is back, or docked
+      if dest == "" and (mins or 0) == 0 then rpush(rrow(col("dim", f[1] or "?"), "", "docked", "dim"))
+      else rpush(rrow(esc(f[1] or "?"), col("info", dest), eta, "warning")) end
     end
-    two_col(items, 26, add)
+    two_col(items, 26, function(l) add(l, false) end)
   end
   add("")
   add("-- Carts --")
@@ -530,7 +704,8 @@ local function build_city()
     for i = 1, math.min(#carts, 5) do
       local f = split(carts[i], "|")
       local eta = f[4] and (math.floor(num(f[4]) / 60) .. "m") or "?"
-      add(string.format("%-4s %-10s -> %-16s %5s  x%s", f[1] or "?", f[2] or "?", f[3] or "?", eta, f[5] or "?"))
+      add(string.format("%-4s %-10s -> %-16s %5s  x%s", f[1] or "?", f[2] or "?", f[3] or "?", eta, f[5] or "?"),
+          rrow(esc((f[1] or "?") .. " " .. (f[2] or "?")), esc("x" .. (f[5] or "?") .. " \u{00B7} to " .. (f[3] or "?")), eta, "info"))
     end
   end
   -- Refinery -> a barlist (label | caption | value | max | refined | tooltip | stages):
@@ -885,11 +1060,7 @@ local planner_lines = {}
 local function build_builds()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
 
   local ok, rows, daler = pcall(compute)
   if not ok then rows, daler = {}, bnum(gv("DALER")) end
@@ -915,6 +1086,7 @@ local function build_builds()
   for _, r in ipairs(rows) do if show_max or r.cat ~= 4 then shown[#shown + 1] = r end end
 
   local plines = {}
+  local prows = {}     -- drawn: the building in its tier's colour, the costs as the note, its state as the badge
   for _, r in ipairs(shown) do
     local mark, body
     if r.cat == 4 then
@@ -939,12 +1111,18 @@ local function build_builds()
     local tc = tiercol(r.nextt <= 5 and r.nextt or r.cur)
     plines[#plines + 1] = string.format("%s %s @{%s}%s@{} %s",
       mark, padesc(r.b.name, 15), tc, padesc(tierstr, 5), body)
+    local word, wcol = "short", "error"
+    if r.cat == 4 then word, wcol = "max", "accent"
+    elseif r.cat == 3 then word, wcol = "building", "info"
+    elseif r.cat == 2 then word, wcol = "needs", "dim"
+    elseif r.buildable then word, wcol = "ready", "success" end
+    prows[#plines] = rrow("@{" .. tc .. "}" .. padesc(tierstr, 5) .. "@{} " .. esc(r.b.name), body, word, wcol)
   end
   planner_lines = plines
 
   if #plines == 0 then add("no buildings known yet - run 'build scan'")
   else
-    for _, l in ipairs(plines) do add(l) end
+    for i, l in ipairs(plines) do add(l, prows[i]) end
     if gv("WSTOCK"):find(";%a") == nil then   -- same goods-rows test the auto-trader guard uses
       add("")
       add(col("warning", "no stock data - resource costs shown as short ('vstock' scans the warehouse)"))
@@ -961,7 +1139,8 @@ local function build_builds()
       local rem = f[5] and (secs >= 3600
           and string.format("%dh %dm left", math.floor(secs / 3600), math.floor((secs % 3600) / 60))
           or (math.floor(secs / 60) .. "m left")) or "?"
-      add(string.format("constr: %-16s %s", f[1] or "?", rem))
+      if i == 1 then rpush("# Under construction") end
+      add(string.format("constr: %-16s %s", f[1] or "?", rem), rrow(esc(f[1] or "?"), "", esc(rem), "info"))
     end
   end
 
@@ -1104,7 +1283,7 @@ end
 -- print the planner to the output window (the tab is the primary view; this is for
 -- when the panel is closed or you want it in the scrollback)
 local function bp_print()
-  scrye.setState(P .. "builds", build_builds())
+  run_section("builds", build_builds)
   for _, l in ipairs(planner_lines) do bnote(l) end
   bnote("commands: build all | build refresh | build scan | build start <name>")
 end
@@ -1155,11 +1334,7 @@ end)
 local function build_production()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   add("-- Production / tick --")
   local prod = {}
   for pair in gv("PRODUCTION"):gmatch("[^,]+") do
@@ -1181,7 +1356,11 @@ local function build_production()
       return padesc(name, 12) .. " " .. col(e.a >= 0 and "success" or "error", amt) .. padding
     end
     for i = 1, rows do
-      add(pcell(prod[i], 28) .. " " .. pcell(prod[i + rows]))
+      add(pcell(prod[i], 28) .. " " .. pcell(prod[i + rows]), false)
+    end
+    -- drawn: one good a row, what it makes or drains each tick as a green or red figure
+    for _, e in ipairs(prod) do
+      rpush(rrow(esc((e.r:gsub("^%l", string.upper))), "", (e.a >= 0 and "+" or "") .. e.a, e.a >= 0 and "success" or "error"))
     end
   end
   add("")
@@ -1207,11 +1386,15 @@ local function build_production()
           sort = name,
           raw  = string.format("%-14s%s", name, mkraw),
           txt  = padesc(name, 14) .. mk,
+          -- drawn: the town, and what stands on its route as the badge
+          row  = rrow(esc(f[2]), "", (mkraw:gsub("[%[%]]", ""):gsub("%+", " + ")),
+                      (road and "success") or (fort and "warning") or "dim"),
         }
       end
     end
     table.sort(rlist, function(a, b) return a.sort < b.sort end)
-    two_col(rlist, 26, add)      -- 14 towns was 14 lines; now 7
+    two_col(rlist, 26, function(l) add(l, false) end)      -- 14 towns was 14 lines; now 7
+    for _, r in ipairs(rlist) do rpush(r.row) end
   end
   add("")
   -- warehouse with freshness
@@ -1272,14 +1455,17 @@ local function build_production()
           parts[#parts + 1] = col(tok, e.amt .. " " .. e.grade .. (low and (" " .. e.pct .. "%") or ""))
         end
         add(padesc(f.good:gsub("_", " "), 12) .. " " .. esc(string.format("%4d", g.amt))
-            .. "  " .. table.concat(parts, ", "))
+            .. "  " .. table.concat(parts, ", "),
+            -- drawn: the good, its grades as the note, how much there is as the figure
+            rrow(esc((f.good:gsub("_", " "))), table.concat(parts, ", "), esc(tostring(g.amt))))
       else
         local avgq = g.amt > 0 and math.floor(g.qsum / g.amt + 0.5) or 100
         local st = g.stale > 0
           and ("  " .. col(pctcol(g.minq, 95, 80), string.format("stale %d@%d%%", g.stale, g.minq)))
           or ""
         add(padesc(f.good:gsub("_", " "), 12) .. " " .. esc(string.format("%4d", g.amt)) .. "  "
-            .. col(pctcol(avgq, 95, 80), string.format("q%3d%%", avgq)) .. st)
+            .. col(pctcol(avgq, 95, 80), string.format("q%3d%%", avgq)) .. st,
+            rrow(esc((f.good:gsub("_", " "))), col(pctcol(avgq, 95, 80), "q" .. avgq .. "%") .. st, esc(tostring(g.amt))))
       end
     end
   end
@@ -1337,6 +1523,14 @@ local function build_staffing()
   for _, id in ipairs(rows) do
     local r = at[id]
     local thr = r.thralls > 0 and ("  " .. col("dim", r.thralls .. " thralls")) or ""
+    -- drawn: the post, who works it (and what it still wants) as the note, staffed or vacant as the badge
+    local bits = {}
+    if #r.staff > 0 and id ~= "~" then bits[#bits + 1] = esc(table.concat(r.staff, ", ")) end
+    if #r.wanted > 0 then bits[#bits + 1] = col("warning", "wants " .. table.concat(r.wanted, ", ")) end
+    if r.thralls > 0 then bits[#bits + 1] = col("dim", r.thralls .. " thralls") end
+    if id == "~" then rpush(rrow(col("dim", "Unassigned"), esc(table.concat(r.staff, ", "))))
+    elseif #r.staff > 0 then rpush(rrow(esc(pretty_bldg(id)), table.concat(bits, " \u{00B7} "), "staffed", "success"))
+    else rpush(rrow(esc(pretty_bldg(id)), table.concat(bits, " \u{00B7} "), "vacant", "warning")) end
     if id == "~" then
       -- three to a line, the rest under them: a long list ran off the side of the panel
       for i = 1, #r.staff, 3 do
@@ -1359,14 +1553,11 @@ end
 local function build_people()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   add("-- Forces --")
-  add(string.format("Thralls %s   Followers %s", q("THRALLS"), q("THRALL_FOLLOWER"):sub(1, 30)))
-  add(string.format("Garrison %s", q("GARRISON")))
+  add(string.format("Thralls %s   Followers %s", q("THRALLS"), q("THRALL_FOLLOWER"):sub(1, 30)), kv("Thralls", q("THRALLS")))
+  rpush(kv("Followers", (q("THRALL_FOLLOWER"):sub(1, 30))))
+  add(string.format("Garrison %s", q("GARRISON")), kv("Garrison", q("GARRISON")))
   add("")
   add("-- Hird Guard " .. (gv("HIRDCAP") ~= "" and ("(" .. gv("HIRDCAP") .. ") ") or "") .. "--")
   local hird = split(gv("HIRD"), ";")
@@ -1385,7 +1576,9 @@ local function build_people()
     end
     for _, r in ipairs(rows) do
       local status = (r.status ~= "" and r.status ~= "personal_guard") and ("  " .. r.status:gsub("_", " ")) or ""
-      add((string.format("%-" .. nw .. "s  %-" .. sw .. "s  %s%s", r.name, r.stats, r.age, status):gsub("%s+$", "")))
+      add((string.format("%-" .. nw .. "s  %-" .. sw .. "s  %s%s", r.name, r.stats, r.age, status):gsub("%s+$", "")),
+          -- drawn: the name, age and status as the note, the four figures as they stand in the feed
+          rrow(esc(r.name), esc((r.age .. status:gsub("^  ", " \u{00B7} ")):gsub("^ \u{00B7} ", "")), esc(r.stats)))
     end
   end
   add("")
@@ -1428,13 +1621,10 @@ end
 local function build_settlers()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   add("-- Settlement --")
-  add(string.format("Blot %s   Sproj %s", q("BLOT"):sub(1, 14), (gv("SPROJ") ~= "" and gv("SPROJ")) or "-"))
+  add(string.format("Blot %s   Sproj %s", q("BLOT"):sub(1, 14), (gv("SPROJ") ~= "" and gv("SPROJ")) or "-"), kv("Blot", q("BLOT")))
+  rpush(kv("Project", (gv("SPROJ") ~= "" and gv("SPROJ")) or "-"))
   add("")
   -- fed from Guild.Settlement's settlerx/settlers blocks (the SEVENTS tick-report
   -- text this section used to parse has no GMCP equivalent - the numbers do, richer)
@@ -1444,24 +1634,29 @@ local function build_settlers()
       .. "   Mood " .. col(mood and pctcol(mood, 70, 40) or "dim",
                            mood and (mood .. "/100") or "?")
       .. "   Sentiment " .. col(sentiment and (sentiment >= 0 and "success" or "error") or "dim",
-                                gv("SSENT") ~= "" and gv("SSENT") or "?"))
+                                gv("SSENT") ~= "" and gv("SSENT") or "?"),
+      kv("Population", pop ~= "" and pop or "?"))
+  -- drawn: mood is a meter, sentiment a figure in its colour
+  if mood then mpush("Mood", mood, 100, mood .. " / 100", pctcol(mood, 70, 40)) else rpush(kv("Mood", "?")) end
+  rpush(rrow("Sentiment", "", esc(gv("SSENT") ~= "" and gv("SSENT") or "?"), sentiment and (sentiment >= 0 and "success" or "error") or ""))
   if gv("SWATER") ~= "" then
-    add("Water reserve " .. esc(gv("SWATER")))
+    add("Water reserve " .. esc(gv("SWATER")), kv("Water reserve", gv("SWATER")))
   end
   add("")
   add("-- Economy --")
   local tax, upkeep, net = tonumber(gv("STAX")), tonumber(gv("SUPK")), tonumber(gv("SNET"))
   if tax then
-    add(string.format("Income  +%d d/tick (tax)", tax))
+    add(string.format("Income  +%d d/tick (tax)", tax), rrow("Income", col("dim", "tax, a tick"), "+" .. tax, "success"))
   end
   if upkeep then
     add(string.format("Upkeep  %d d/tick%s", upkeep,
-      net and string.format("   Net %s%d", net >= 0 and "+" or "", net) or ""))
+      net and string.format("   Net %s%d", net >= 0 and "+" or "", net) or ""), rrow("Upkeep", col("dim", "a tick"), tostring(upkeep)))
+    if net then rpush(rrow("Net", col("dim", "a tick"), (net >= 0 and "+" or "") .. net, net >= 0 and "success" or "error")) end
   end
   local nextt = tonumber(gv("NEXTTICK"))
   if nextt then
     local h, m = math.floor(nextt / 3600), math.floor((nextt % 3600) / 60)
-    add("Next tick in " .. (h > 0 and (h .. "h " .. m .. "min") or (m .. "min")))
+    add("Next tick in " .. (h > 0 and (h .. "h " .. m .. "min") or (m .. "min")), kv("Next tick", h > 0 and (h .. "h " .. m .. "min") or (m .. "min")))
   end
   add("")
   add("-- Civic --")
@@ -1475,7 +1670,11 @@ local function build_settlers()
     table.sort(civ)
     local rows = math.ceil(#civ / 2)
     for i = 1, rows do
-      add(string.format("%-22s %s", civ[i] or "", civ[i + rows] or ""))
+      add(string.format("%-22s %s", civ[i] or "", civ[i + rows] or ""), false)
+    end
+    for _, c in ipairs(civ) do
+      local nm, lv = c:match("^(.-) (T%d+)$")
+      rpush(rrow(esc(nm or c), "", esc(lv or "")))
     end
   end
   add("")
@@ -1483,24 +1682,20 @@ local function build_settlers()
   local cons = {}
   for entry in gv("SCONSUME"):gmatch("[^;]+") do
     local res, amt = entry:match("^(.-):(%-?%d+)$")
-    if res then cons[#cons + 1] = res .. " " .. amt end
+    if res then cons[#cons + 1] = res .. " " .. amt ; rpush(rrow(esc((res:gsub("_", " "))), "", esc(amt))) end
   end
-  add(#cons > 0 and table.concat(cons, "   ") or "none")
+  if #cons > 0 then add(table.concat(cons, "   "), false) else add("none", "| @{dim}none@{}") end
   return table.concat(L, "\n")
 end
 
 local function build_holds()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   add("-- Holds: standing & reputation --")
   local vrep = parse_idx_table(gv("VREP"))
   local stand = parse_idx_table(gv("STANDINGS"))
-  add(string.format("%-16s %-10s %6s %6s", "Hold", "Standing", "Score", "Rep"))
+  add(string.format("%-16s %-10s %6s %6s", "Hold", "Standing", "Score", "Rep"), false)
   for i = 0, 20 do
     local v, s = vrep[i], stand[i]
     if v or s then
@@ -1508,15 +1703,20 @@ local function build_holds()
       local standing = (s and s[4]) or "-"
       add(padesc(name:sub(1, 16), 16) .. " "
           .. col(standcol(standing), string.format("%-10s", standing))
-          .. esc(string.format(" %6s %6s", (s and s[3]) or "-", (v and v[3]) or "-")))
+          .. esc(string.format(" %6s %6s", (s and s[3]) or "-", (v and v[3]) or "-")),
+          -- drawn: the hold, its score and reputation as the note, the standing as the badge
+          rrow(esc(name), esc("score " .. ((s and s[3]) or "-") .. " \u{00B7} rep " .. ((v and v[3]) or "-")),
+               standing, standing ~= "-" and standcol(standing) or "dim"))
     end
   end
   add("")
   add("-- War status --")
-  add("Blot " .. q("BLOT") .. "   Garrison " .. q("GARRISON"))
+  add("Blot " .. q("BLOT") .. "   Garrison " .. q("GARRISON"), kv("Blot", q("BLOT")))
+  rpush(kv("Garrison", q("GARRISON")))
   local varang = gv("VARANG")
   add(string.format("Monuments %s   Varangians %s", q("MONUMENTS"),
-    (varang == "^" or varang == "") and "none" or varang))
+    (varang == "^" or varang == "") and "none" or varang), kv("Monuments", q("MONUMENTS")))
+  rpush(kv("Varangians", (varang == "^" or varang == "") and "none" or varang))
   return table.concat(L, "\n")
 end
 
@@ -1558,11 +1758,7 @@ do
 
   build_livestock = function()
     local L = {}
-    local function add(x)
-      x = tostring(x or "")
-      if x:find("^%-%- ") and x:find(" %-%-$") then x = "@{accent,bold}" .. x .. "@{}" end
-      L[#L + 1] = x
-    end
+    local add = mkadd(L)
     local herds = type(LS.herds) == "table" and LS.herds or nil
     if not herds and type(LS.bqueue) ~= "table" and type(LS.lfeed) ~= "table" then
       add("waiting for Guild.Livestock...")
@@ -1599,7 +1795,7 @@ do
     end
     if herds and #herds > 0 then
       add(col("dim", string.format("%-10s %-16s %4s %3s  %-10s %4s  %3s %3s %3s %3s %3s %4s",
-        "Building", "Breed", "Head", "Gen", "Trait", "Age", "Con", "Hrd", "Vig", "Fer", "Yld", "Qual")))
+        "Building", "Breed", "Head", "Gen", "Trait", "Age", "Con", "Hrd", "Vig", "Fer", "Yld", "Qual")), false)
       table.sort(herds, function(a, b) return tostring(a.bldg) < tostring(b.bldg) end)
       for _, h in ipairs(herds) do
         local q = tonumber(h.quality) or 0
@@ -1610,7 +1806,14 @@ do
           .. col(pctcol(q, 60, 35), string.format("%3d%%", q))
         if tonumber(h.hv) == 1 then line = line .. "  " .. col("success", "harvest") end
         if tonumber(h.sterile) == 1 then line = line .. "  " .. col("error", "STERILE") end
-        add(line)
+        -- drawn: the building and its breed, head / generation / trait / age as the note, quality
+        -- as the badge; the five figures on a line of their own under it
+        add(line, rrow(esc(nice(h.bldg)) .. col("dim", "  " .. nice(h.breed)),
+          esc(S(h.head) .. " head \u{00B7} gen " .. S(h.gen) .. " \u{00B7} " .. trait(h.trait) .. " \u{00B7} " .. S(h.age_ticks) .. "t")
+            .. (tonumber(h.hv) == 1 and col("success", " \u{00B7} harvest") or "")
+            .. (tonumber(h.sterile) == 1 and col("error", " \u{00B7} STERILE") or ""),
+          q .. "%", pctcol(q, 60, 35)))
+        rpush("| " .. col("dim", string.format("con %s  hrd %s  vig %s  fer %s  yld %s", S(h.con), S(h.hard), S(h.vigor), S(h.fert), S(h.yield))))
       end
     end
 
@@ -1626,7 +1829,9 @@ do
       table.sort(bq, function(a, b) return (tonumber(a.slot) or 0) < (tonumber(b.slot) or 0) end)
       for _, b in ipairs(bq) do
         add(esc(string.format("slot %s  %s x%s  %-10s  ", S(b.slot), nice(b.species), S(b.qty), trait(b.trait)))
-          .. col("info", eta(b.secs)) .. col("dim", "  (" .. nice(b.meat) .. ")"))
+          .. col("info", eta(b.secs)) .. col("dim", "  (" .. nice(b.meat) .. ")"),
+          rrow(col("dim", "slot " .. S(b.slot) .. "  ") .. esc(nice(b.species) .. " x" .. S(b.qty)),
+               esc(trait(b.trait)) .. col("dim", " \u{00B7} " .. nice(b.meat)), eta(b.secs), "info"))
       end
     end
 
@@ -1668,7 +1873,8 @@ do
       -- "left/lot" when some are gone. A lot without them (older lineages' markets) works
       -- the unit price out of price/count and shows count alone.
       add(col("dim", string.format("%-8s %-16s %5s  %-9s %5s %6s  %3s %3s %3s %3s %3s",
-        "Species", "Breed", "Qty", "Trait", "Each", "Lot", "Con", "Hrd", "Vig", "Fer", "Yld")))
+        "Species", "Breed", "Qty", "Trait", "Each", "Lot", "Con", "Hrd", "Vig", "Fer", "Yld")),
+        "| " .. col("dim", "the figures: con  hrd  vig  fer  yld; the price is for one"))
       table.sort(lots, function(a, b) return (tonumber(a.idx) or 0) < (tonumber(b.idx) or 0) end)
       local town = HOLDCITY[lin] and HOLDCITY[lin]:match("^(%a+)")
       town = town and town:lower()
@@ -1693,7 +1899,15 @@ do
           .. esc(string.format(" %5s %6s  ", each and S(each) or "", S(l.price)))
           .. versus(l.con, b and b.con) .. " " .. versus(l.hard, b and b.hard) .. " "
           .. versus(l.vigor, b and b.vigor) .. " " .. versus(l.fert, b and b.fert) .. " "
-          .. versus(l.yield, b and b.yield))
+          .. versus(l.yield, b and b.yield),
+          -- drawn: the lot (its buy menu on the name), how many and the trait with the five
+          -- figures as the note, the price of one as the figure
+          rrow(spec and ("@{accent,underline," .. spec .. "}" .. esc(nice(l.species) .. " " .. nice(l.breed)) .. "@{}")
+                     or esc(nice(l.species) .. " " .. nice(l.breed)),
+               esc("x" .. qty .. (trait(l.trait) ~= "-" and (" \u{00B7} " .. trait(l.trait)) or "") .. "  ")
+                 .. versus(l.con, b and b.con) .. versus(l.hard, b and b.hard) .. versus(l.vigor, b and b.vigor)
+                 .. versus(l.fert, b and b.fert) .. versus(l.yield, b and b.yield),
+               esc(each and S(each) or S(l.price))))
       end
       if next(best) then add(col("dim", "green: better than your best herd of that species")) end
       if town then add(col("dim", "right-click an underlined lot to buy")) end
@@ -1822,17 +2036,17 @@ end
 
 -- ------------------------------------------------------------ the flush
 local BUILDERS = {
-  stats      = function() scrye.setState(P .. "stats", build_stats()) end,
-  city       = function() scrye.setState(P .. "city", build_city()) end,
-  builds     = function() scrye.setState(P .. "builds", build_builds()) end,
-  production = function() scrye.setState(P .. "production", build_production()) end,
-  people     = function() scrye.setState(P .. "people", build_people()) end,
-  staffing   = function() scrye.setState(P .. "staffing", build_staffing()) end,
-  settlers   = function() scrye.setState(P .. "settlers", build_settlers()) end,
-  holds      = function() scrye.setState(P .. "holds", build_holds()) end,
-  livestock  = function() scrye.setState(P .. "livestock", build_livestock()) end,
+  stats      = function() run_section("stats", build_stats) end,
+  city       = function() run_section("city", build_city) end,
+  builds     = function() run_section("builds", build_builds) end,
+  production = function() run_section("production", build_production) end,
+  people     = function() run_section("people", build_people) end,
+  staffing   = function() run_section("staffing", build_staffing) end,
+  settlers   = function() run_section("settlers", build_settlers) end,
+  holds      = function() run_section("holds", build_holds) end,
+  livestock  = function() run_section("livestock", build_livestock) end,
   plan       = build_plan,
-  feeds      = function() scrye.setState(P .. "feeds", build_feeds()) end,
+  feeds      = function() run_section("feeds", build_feeds) end,
 }
 
 flush = function()
@@ -2695,6 +2909,7 @@ local function mk_render(status)
     lines[#lines + 1] = "@{dim}click a good to hold it (@{}@{warning}held@{}@{dim} = never auto-traded) - click a town to send Units@{}"
   end
   scrye.setState(P .. "report", table.concat(lines, "\n"))
+  rich_text("report", table.concat(lines, "\n"))
   if publish_dispatch then publish_dispatch() end
 end
 
@@ -3834,6 +4049,7 @@ at_draw = function()
     L[#L+1] = string.format("cartyard: next cart in ~%ds", math.floor(at_yard_until - now_s))
   end
   scrye.setState(P .. "atstatus", table.concat(L, "\n"))
+  rich_text("atstatus", table.concat(L, "\n"))
 
   scrye.setState(P .. "v_keep",    tostring(at.keep))
   scrye.setState(P .. "v_stock",   tostring(at.stock))
@@ -3872,6 +4088,7 @@ at_draw = function()
   if #s.recent == 0 then lg[#lg+1] = "(no auto-trades yet)"
   else for i = #s.recent, math.max(1, #s.recent - 25), -1 do lg[#lg+1] = s.recent[i] end end
   scrye.setState(P .. "atlog", table.concat(lg, "\n"))
+  rich_text("atlog", table.concat(lg, "\n"))
 end
 
 local function at_status()
@@ -4063,6 +4280,7 @@ publish_dispatch = function()
     labels[1] = "@{dim}nothing worth sending - Refresh to update@{}"
   end
   scrye.setState(P .. "carts", table.concat(labels, "\n"))
+  rich_text("carts", table.concat(labels, "\n"))
 end
 
 local MK_USAGE = "usage: mkdispatch buy|sell [qty] <good> <town>   (qty defaults to the Units setting)"
@@ -4721,7 +4939,7 @@ render = function()
   local alertstate = "alerts " .. (alert and "ON" or "off")
   if not dknown then alertstate = alertstate .. "   (no daler feed - vsk feed)" end
 
-  if rows_s ~= last_rows then scrye.setState(P .. "swrows", rows_s); last_rows = rows_s end
+  if rows_s ~= last_rows then scrye.setState(P .. "swrows", rows_s); rich_text("swrows", rows_s); last_rows = rows_s end
   if summary ~= last_summary then scrye.setState(P .. "swsummary", summary); last_summary = summary end
   if alertstate ~= last_alertstate then scrye.setState(P .. "swalertstate", alertstate); last_alertstate = alertstate end
 
@@ -4948,7 +5166,7 @@ return { tab = skills_tab, on_feed = function() render() end }
 end)()
 sw_on_feed = SW.on_feed
 
-scrye.addPanel{
+scrye.addPanel(rich_dress{
   title = "Viking Status",
   width = 560,
   accent = "#6288E1",          -- signature: viking steel-blue (validated accent set)
@@ -5040,7 +5258,7 @@ scrye.addPanel{
         { type = "text", bind = P .. "feeds" },
     } },
   },
-}
+})
 end
 build_panel()
 
