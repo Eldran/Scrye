@@ -71,12 +71,22 @@ local function fresh_client()
   state, panel, timers, next_id = {}, nil, {}, 0
   scrye = {
     id = "3s-juggernaut",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
+    tape = (function() TAPES = TAPES or {} ; TAPES[#TAPES + 1] = {} ; return #TAPES end)(),
     print = function(x) printed[#printed + 1] = tostring(x) end,
     json = { decode = decode },
-    onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
+    -- every message a hook is handed goes on this client's tape, for the drawn-panel replay at the end
+    onGmcp = function(pkg, fn)
+      local tape = TAPES[#TAPES]
+      gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = function(j)
+        local last = tape[#tape]
+        if not (last and last[1] == pkg and last[2] == j) then tape[#tape + 1] = { pkg, j } end
+        return fn(j)
+      end }
+    end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addPanel = function(pn) panel = pn end,
-    setState = function(k, v) state[k] = v end,
+    setState = function(k, v) state[k] = v ; if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end end,
     getState = function(k) return state[k] end,
     after = function(d, fn) next_id = next_id + 1; timers[next_id] = fn; return next_id end,
     every = function() return 0 end,
@@ -237,6 +247,70 @@ gmcp("Guild.State", STATE_FULL); fire_timers()
 printed = {}
 for _, a in ipairs(aliases) do if a.pattern == "^jug$" then a.run() end end
 check(said("[jugg]") and said("Heat"), "jug: prints the status page")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the fullest run of messages the
+-- suite fed (taped by the client above) is played again to the plugin loaded on a 1.26 host.
+do
+  local PRE = "plugin.3s-juggernaut."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  -- the older host, as the suite left it
+  local old_tabs, old_text, drawn_keys = #panel.tabs, count(panel, "text"), 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text >= 1 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps the text panel and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+
+  local best = {}
+  for _, t in ipairs(TAPES) do if #t > #best then best = t end end
+  local function replay(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(best) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end end
+    if fire_timers then fire_timers() end
+  end
+  replay(nil)
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+  replay("1.26")
+
+  check(#panel.tabs == old_tabs, "drawn: the same tabs (" .. #panel.tabs .. "/" .. old_tabs .. ")")
+  local stray = 0
+  for k, v in pairs(text) do if state[k] ~= v then stray = stray + 1 end end
+  check(stray == 0 and #best > 0, "drawn: every text page reads exactly as it does on an older host (" .. stray .. " differ)")
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  -- every text page became a meter list over a striped list, and the summary a heading
+  local pages = 0
+  walk(panel, function(w, t)
+    if w.type == "text" and tostring(w.bind):find(PRE, 1, true) == 1 and not tostring(w.bind):find(PRE .. "r.", 1, true) then pages = pages + 1 end
+  end)
+  check(pages == 0 and count(panel, "entries") == 6 and count(panel, "meters") == 5 and count(panel, "gauge") == 0,
+        "drawn: no text page is left - 6 lists, 5 meter lists (" .. count(panel, "entries") .. "/" .. count(panel, "meters") .. ")")
+  for _, t in ipairs(panel.tabs) do
+    local m, e
+    for _, w in ipairs(t.widgets) do
+      if w.type == "meters" then m = w elseif w.type == "entries" and w.style == "compact" then e = w end
+    end
+    check(m and e and m.bind:gsub("%.m%.", ".r.") == e.bind, "drawn: tab " .. t.title .. " has its meters over its list")
+  end
+  check(has_line("m.status", "Suit\t84.052443645769\t100\tsalamander  level 63  84.05%\tsuccess\t"), "drawn: the suit line is a meter, the ten-cell bar gone from its caption (" .. shown("m.status") .. ")")
+  check(has_line("r.suits", "@{accent,bold}salamander@{}\tworn · level 63 · valour 2\t84.01%\tsuccess"), "drawn: the worn suit in the accent, its progress as the badge (" .. shown("r.suits") .. ")")
+  check(has_line("r.suits", "gnome\tlevel 65\t63.14%\twarning"), "drawn: a suit without valour says nothing of it (" .. shown("r.suits") .. ")")
+  check(has_line("r.loadout", "kick\t@{success}next 17,968@{}\t20/80\terror"), "drawn: a skill: what the next level costs (green when affordable), have/max as the badge (" .. shown("r.loadout") .. ")")
+  check(has_line("r.loadout", "missile weapons\t@{success}max@{}\t7/7\tsuccess"), "drawn: a maxed tech says max (" .. shown("r.loadout") .. ")")
+  check(has_line("r.session", "Kills\tin 2h 2m · 3.9/h · 875 rounds\t8\t"), "drawn: the login tally is a row with the kills as its figure (" .. shown("r.session") .. ")")
+  check(has_line("r.session", "A Huge Fire Elemental\t137 rounds · 7,970 dmg\t79,190\t"), "drawn: a casualty is a row, whatever the length of its name (" .. shown("r.session") .. ")")
+  check(has_line("r.clan", "> building\tWheeled Tank 14%"), "drawn: a sub-row under the depot (" .. shown("r.clan") .. ")")
+  HOST_API = nil
+end
 
 print(string.format("juggernaut_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

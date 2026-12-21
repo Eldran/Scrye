@@ -80,9 +80,11 @@ local function count_of(cur, max)
   return col(c, comma(cur) .. "/" .. comma(max))
 end
 
+local meter_next   -- the numbers of the bar just written; the next add() makes a meter of them (drawn panel)
 -- a ten-cell bar for a percent
 local function bar(pct, good_high)
   local n = math.max(0, math.min(10, math.floor(N(pct) / 10 + 0.5)))
+  meter_next = { N(pct), 100, pctcol(pct, good_high) }
   return col(pctcol(pct, good_high), string.rep("#", n)) .. col("dim", string.rep(".", 10 - n))
 end
 
@@ -104,12 +106,119 @@ local function schedule_flush()
   scrye.after(1, function() flush() end)
 end
 
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). flush() publishes a section's rows under r.<section> and its
+-- meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn ones.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 13
+local page
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
 local function mkadd(L)
-  return function(s)
+  return function(s, row)
     s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
     L[#L + 1] = s
   end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
 end
 
 -- the suit worn: Guild.Suits' `current` names it; Guild.Info's current_suit and the
@@ -202,20 +311,27 @@ local function build_suits()
     return S(a.name) < S(b.name)
   end)
   add("-- Suits --")
-  add(col("dim", string.format("  %-12s %5s  %-10s %8s  %s", "Suit", "Level", "", "Next", "Valour")))
+  add(col("dim", string.format("  %-12s %5s  %-10s %8s  %s", "Suit", "Level", "", "Next", "Valour")), false)
   for _, s in ipairs(suits) do
     local worn = N(s.current) > 0 or (name and s.name == name)
     local valour = N(s.has_valour) > 0 and S(s.valour) or col("dim", "-")
     add((worn and col("accent", ">") or " ") .. " "
       .. (worn and col("accent", string.format("%-12s", nice(s.name))) or padesc(nice(s.name), 12))
       .. esc(string.format(" %5s  ", S(s.level))) .. bar(s.gxp_pct, true)
-      .. esc(string.format(" %7.2f%%  ", N(s.gxp_pct))) .. valour)
+      .. esc(string.format(" %7.2f%%  ", N(s.gxp_pct))) .. valour,
+      -- drawn: the suit (the worn one in the accent), its level and valour, the way to the next level as the badge
+      rrow(worn and ("@{accent,bold}" .. esc(nice(s.name)) .. "@{}") or esc(nice(s.name)),
+           (worn and "worn \u{00B7} " or "") .. "level " .. esc(S(s.level))
+             .. (N(s.has_valour) > 0 and (" \u{00B7} valour " .. esc(S(s.valour))) or ""),
+           string.format("%.2f%%", N(s.gxp_pct)), pctcol(s.gxp_pct, true)))
   end
   add("")
-  add(col("dim", "> the suit you wear   Next: guild xp toward the next level"))
+  add(col("dim", "> the suit you wear   Next: guild xp toward the next level"),
+      "| " .. col("dim", "the figure is guild xp toward the suit's next level"))
   if has(INFO, "suit_kills") then
     add("")
-    add("Kills in this suit  " .. esc(comma(INFO.suit_kills)) .. col("dim", "   (all suits " .. comma(INFO.kills) .. ")"))
+    add("Kills in this suit  " .. esc(comma(INFO.suit_kills)) .. col("dim", "   (all suits " .. comma(INFO.kills) .. ")"),
+        rrow("Kills in this suit", col("dim", "all suits " .. comma(INFO.kills)), esc(comma(INFO.suit_kills))))
   end
   scrye.setState(P .. "suits", table.concat(L, "\n"))
 end
@@ -236,7 +352,10 @@ local function build_loadout()
       local ammo = S(m.ammo_type) ~= "" and (esc("   " .. comma(m.ammo) .. " ") .. col("dim", S(m.ammo_type)))
                    or (N(m.ammo) > 0 and esc("   " .. comma(m.ammo)) or "")
       add(esc(string.format("%2s ", S(m.slot))) .. (on and padesc(S(m.weapon), 22) or col("dim", string.format("%-22s", S(m.weapon) .. " (off)")))
-        .. ammo)
+        .. ammo,
+        rrow(col("dim", S(m.slot) .. "  ") .. (on and esc(S(m.weapon)) or col("dim", S(m.weapon))),
+             (N(m.ammo) > 0 or S(m.ammo_type) ~= "") and (esc(comma(m.ammo)) .. (S(m.ammo_type) ~= "" and col("dim", " " .. S(m.ammo_type)) or "")) or "",
+             on and "" or "off", on and "" or "dim"))
     end
     if has(CHASSIS, "mounts_available") then
       add(col("dim", comma(CHASSIS.mounts_available) .. " mount(s) free"))
@@ -260,7 +379,10 @@ local function build_loadout()
       local afford = has(SKILLS, "skill_points") and N(sk.cost) > 0 and N(SKILLS.skill_points) >= N(sk.cost)
       add(padesc(nice(sk.name), 18) .. bar(pct, true) .. esc(string.format(" %3s/%-3s ", S(sk.value), S(sk.max)))
         .. (N(sk.value) >= N(sk.max) and N(sk.max) > 0 and col("success", "max")
-            or col(afford and "success" or "dim", "next " .. comma(sk.cost))))
+            or col(afford and "success" or "dim", "next " .. comma(sk.cost))),
+        rrow(esc(nice(sk.name)),
+             N(sk.value) >= N(sk.max) and N(sk.max) > 0 and col("success", "max") or col(afford and "success" or "dim", "next " .. comma(sk.cost)),
+             esc(S(sk.value) .. "/" .. S(sk.max)), pctcol(pct, true)))
     end
   end
 
@@ -275,7 +397,9 @@ local function build_loadout()
       if N(t.max) > 0 then
         local pct = N(t.value) * 100 / N(t.max)
         add(padesc(nice(t.name), 20) .. bar(pct, true) .. esc(string.format(" %2s/%-2s", S(t.value), S(t.max)))
-          .. (N(t.value) >= N(t.max) and ("  " .. col("success", "max")) or ""))
+          .. (N(t.value) >= N(t.max) and ("  " .. col("success", "max")) or ""),
+          rrow(esc(nice(t.name)), N(t.value) >= N(t.max) and col("success", "max") or "",
+               esc(S(t.value) .. "/" .. S(t.max)), pctcol(pct, true)))
       end
     end
     if has(TECH, "credits") then add(col("dim", comma(TECH.credits) .. " credits to spend")) end
@@ -301,7 +425,8 @@ local function build_session()
   add("-- This login --")
   if next(lg) then
     add(esc(string.format("Kills %s in %s   %s   %s rounds", comma(lg.kills), fmt_span(lg.seconds),
-      rate(lg.kills, lg.seconds), comma(lg.rounds))))
+      rate(lg.kills, lg.seconds), comma(lg.rounds))),
+      rrow("Kills", esc("in " .. fmt_span(lg.seconds) .. " \u{00B7} " .. rate(lg.kills, lg.seconds) .. " \u{00B7} " .. comma(lg.rounds) .. " rounds"), esc(comma(lg.kills))))
     -- "class" is the server's number for how big a kill was; shown as it comes
     if has(lg, "best_kill") then
       add("Best         " .. esc(S(lg.best_kill)) .. col("dim", "  class " .. comma(lg.best_kill_class)
@@ -325,13 +450,15 @@ local function build_session()
     add("")
     add("-- Since reset --")
     add(esc(string.format("Kills %s in %s   %s   %s rounds", comma(rs.kills), fmt_span(rs.seconds),
-      rate(rs.kills, rs.seconds), comma(rs.rounds))))
+      rate(rs.kills, rs.seconds), comma(rs.rounds))),
+      rrow("Kills", esc("in " .. fmt_span(rs.seconds) .. " \u{00B7} " .. rate(rs.kills, rs.seconds) .. " \u{00B7} " .. comma(rs.rounds) .. " rounds"), esc(comma(rs.kills))))
   end
   if next(lt) then
     add("")
     add("-- Lifetime --")
     add(esc(string.format("%s combat rounds   %s in combat   %s%% of the time",
-      comma(lt.combat_rounds), fmt_span(lt.combat_time), S(lt.combat_pct))))
+      comma(lt.combat_rounds), fmt_span(lt.combat_time), S(lt.combat_pct))),
+      rrow("Combat rounds", esc(fmt_span(lt.combat_time) .. " in combat \u{00B7} " .. S(lt.combat_pct) .. "% of the time"), esc(comma(lt.combat_rounds))))
   end
 
   local cas = {}
@@ -339,10 +466,12 @@ local function build_session()
   if #cas > 0 then
     add("")
     add("-- Kills this login --")
-    add(col("dim", string.format("%-24s %6s %7s %9s", "Mob", "Rounds", "Damage", "Class")))
+    add(col("dim", string.format("%-24s %6s %7s %9s", "Mob", "Rounds", "Damage", "Class")),
+        "| " .. col("dim", "rounds, damage, and the class as the figure"))
     for i = #cas, 1, -1 do       -- newest first: the server lists them in the order they fell
       local c = cas[i]
-      add(padesc(S(c.name):sub(1, 24), 24) .. esc(string.format(" %6s %7s %9s", comma(c.rounds), comma(c.damage), comma(c.class))))
+      add(padesc(S(c.name):sub(1, 24), 24) .. esc(string.format(" %6s %7s %9s", comma(c.rounds), comma(c.damage), comma(c.class))),
+          rrow(esc(S(c.name)), esc(comma(c.rounds) .. " rounds \u{00B7} " .. comma(c.damage) .. " dmg"), esc(comma(c.class))))
     end
   end
   scrye.setState(P .. "session", table.concat(L, "\n"))
@@ -416,9 +545,16 @@ flush = function()
   flush_pending = false
   for sec in pairs(dirty) do
     local b = BUILDERS[sec]
-    if b then pcall(b) end
+    if b then
+      page = RICH and { rows = {}, meters = {} } or nil
+      pcall(b)
+      if page then rich_publish(sec) end
+      page = nil
+    end
   end
-  scrye.setState(P .. "summary", summary())
+  local sum = summary()
+  scrye.setState(P .. "summary", sum)
+  if RICH then rich_head(sum) end
   dirty = {}
 end
 
@@ -512,7 +648,7 @@ scrye.addAlias{ pattern = "^jug$", regex = true, run = function()
 end }
 
 -- --------------------------------------------------------------- panel
-scrye.addPanel{
+scrye.addPanel(rich_dress{
   title = "Juggernaut",
   width = 440,
   accent = "#D08A3A",          -- signature: hot armour
@@ -526,7 +662,7 @@ scrye.addPanel{
     { title = "Session", widgets = { { type = "text", bind = P .. "session" } } },
     { title = "Clan",    widgets = { { type = "text", bind = P .. "clan" } } },
   },
-}
+})
 
 -- ------------------------------------------------------------------ init
 for s in pairs(BUILDERS) do dirty[s] = true end
