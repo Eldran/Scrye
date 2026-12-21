@@ -157,6 +157,55 @@
                                                 ToolTip.Tip="Connect this world again, keeping its scrollback (.reconnect)" />
                                         <ToggleButton DockPanel.Dock="Right" Content="Debugger"
                                                       IsChecked="{Binding ShowDebugger}" Margin="4,0,0,0" />
+                                        <!-- The Panes menu, built like the Idle one: docked right BEFORE the toggle so it sits
+                                             just right of it. Its rows are the optional panes plugins offer
+                                             (plugin.<id>.panes - a Tells pane, a Party pane), each with an on/off button. -->
+                                        <Button DockPanel.Dock="Right" Content="▾" Padding="4,0" Margin="0,0,0,0"
+                                                AutomationProperties.Name="Pane options"
+                                                ToolTip.Tip="Pane options: give tells or party chat a pane of their own">
+                                            <Button.Flyout>
+                                                <Flyout Placement="TopEdgeAlignedRight">
+                                                    <StackPanel Width="300" Spacing="6">
+                                                        <TextBlock Text="Panes" FontWeight="SemiBold" Foreground="{DynamicResource ScryeAccent}" />
+                                                        <CheckBox Content="Show the panes" IsChecked="{Binding ShowPanes}" />
+                                                        <TextBlock Text="A pane of its own" Margin="0,6,0,0" FontWeight="SemiBold" />
+                                                        <TextBlock Text="No loaded plugin offers one."
+                                                                   IsVisible="{Binding NoPaneOptions}"
+                                                                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource ScryeTextDim}" />
+                                                        <ItemsControl ItemsSource="{Binding PaneOptions}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate x:DataType="vm:PaneOption">
+                                                                    <DockPanel Margin="0,2,0,0">
+                                                                        <Button DockPanel.Dock="Right" Content="on"
+                                                                                Command="{Binding Toggle}"
+                                                                                IsVisible="{Binding IsOn}"
+                                                                                Foreground="{DynamicResource ScryeSuccess}"
+                                                                                Padding="8,1" MinWidth="40"
+                                                                                HorizontalContentAlignment="Center"
+                                                                                VerticalAlignment="Center" Margin="4,0,0,0"
+                                                                                ToolTip.Tip="Click to turn off" />
+                                                                        <Button DockPanel.Dock="Right" Content="off"
+                                                                                Command="{Binding Toggle}"
+                                                                                IsVisible="{Binding IsOff}"
+                                                                                Foreground="{DynamicResource ScryeTextDim}"
+                                                                                Padding="8,1" MinWidth="40"
+                                                                                HorizontalContentAlignment="Center"
+                                                                                VerticalAlignment="Center" Margin="4,0,0,0"
+                                                                                ToolTip.Tip="Click to turn on" />
+                                                                        <StackPanel VerticalAlignment="Center">
+                                                                            <TextBlock Text="{Binding Label}" />
+                                                                            <TextBlock Text="{Binding Detail}" IsVisible="{Binding HasDetail}"
+                                                                                       TextWrapping="Wrap" FontSize="11"
+                                                                                       Foreground="{DynamicResource ScryeTextDim}" />
+                                                                        </StackPanel>
+                                                                    </DockPanel>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
                                         <ToggleButton DockPanel.Dock="Right" Content="Panes"
                                                       IsChecked="{Binding ShowPanes}" Margin="4,0,0,0"
                                                       ToolTip.Tip="Capture panes: output routed by triggers (capture to pane)" />
@@ -215,6 +264,44 @@
                                                       IsChecked="{Binding IdleGuardEnabled}" Margin="4,0,0,0"
                                                       AutomationProperties.Name="Idle guard"
                                                       ToolTip.Tip="{Binding IdleGuardTip}" />
+                                        <!-- The Anti-idle menu, built like the Idle one beside it. -->
+                                        <Button DockPanel.Dock="Right" Content="▾" Padding="4,0" Margin="0,0,0,0"
+                                                AutomationProperties.Name="Anti-idle settings"
+                                                ToolTip.Tip="Anti-idle settings: how often Enter is sent, and when it stands down">
+                                            <Button.Flyout>
+                                                <Flyout Placement="TopEdgeAlignedRight">
+                                                    <StackPanel Width="320" Spacing="6">
+                                                        <TextBlock Text="Anti-idle" FontWeight="SemiBold" Foreground="{DynamicResource ScryeAccent}" />
+                                                        <TextBlock Text="Presses Enter for you when nothing has gone to the MUD for a while, so the game does not count you as idle - in a party, say, where you rarely type."
+                                                                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource ScryeTextDim}" />
+                                                        <CheckBox Content="On" IsChecked="{Binding AntiIdleEnabled}" />
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <TextBlock Text="Send Enter after" VerticalAlignment="Center" />
+                                                            <NumericUpDown Value="{Binding AntiIdleMinutes}" Minimum="0.5" Maximum="30" Increment="0.5"
+                                                                           FormatString="0.#" Width="110" />
+                                                            <TextBlock Text="quiet minutes" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <CheckBox Content="Stand down when I have done nothing for a while" IsChecked="{Binding AntiIdleAwayOn}" Margin="0,6,0,0"
+                                                                  ToolTip.Tip="With this on, the anti-idle stops sending once you have done nothing yourself for the time below, and starts again when you are back. With it off it keeps going until you switch it off." />
+                                                        <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding AntiIdleAwayOn}">
+                                                            <TextBlock Text="After" VerticalAlignment="Center" />
+                                                            <NumericUpDown Value="{Binding AntiIdleAwayMinutes}" Minimum="10" Maximum="60" Increment="5"
+                                                                           FormatString="0" Width="110" />
+                                                            <TextBlock Text="minutes with nothing from you" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <TextBlock Text="What counts as you is the Idle menu's list. A command from a plugin or a trigger restarts the quiet time, but never counts as you."
+                                                                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource ScryeTextDim}" />
+                                                        <Border Background="{DynamicResource ScryeInsetBg}" CornerRadius="4" Padding="6" Margin="0,4,0,0">
+                                                            <TextBlock Text="{Binding AntiIdleStatus}" TextWrapping="Wrap" FontSize="11" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                        <ToggleButton DockPanel.Dock="Right" Content="Anti-idle"
+                                                      IsChecked="{Binding AntiIdleEnabled}" Margin="4,0,0,0"
+                                                      AutomationProperties.Name="Anti-idle"
+                                                      ToolTip.Tip="{Binding AntiIdleTip}" />
                                         <ToggleButton DockPanel.Dock="Right" Content="🔊 TTS"
                                                       IsChecked="{Binding TtsEnabled}" Margin="4,0,0,0"
                                                       IsVisible="{Binding TtsSupported}"

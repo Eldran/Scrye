@@ -198,6 +198,15 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// the same one-second tick that runs timers.</summary>
     public IdleGuard IdleGuard { get; } = new();
 
+    /// <summary>The idle guard's opposite: presses Enter for you when nothing has gone to the MUD
+    /// for a while, so the game does not count you as idle. Settings come from the profile; the
+    /// session drives it from the same one-second tick.</summary>
+    public AntiIdle AntiIdle { get; } = new();
+
+    /// <summary>The anti-idle sent an Enter, stood down, or started again - for a display of
+    /// its status. Raised on the session loop.</summary>
+    public event Action? AntiIdleChanged;
+
     public MudSession(WorldProfile profile)
     {
         Profile = profile;
@@ -654,7 +663,15 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     private void NoteActivity(IdleSource source, string detail)
     {
         bool wasFired = IdleGuard.HasFired;
-        if (IdleGuard.NoteActivity(source, detail, DateTimeOffset.Now) && wasFired) ResumeAfterIdle();
+        bool counted = IdleGuard.NoteActivity(source, detail, DateTimeOffset.Now);
+        if (counted && wasFired) ResumeAfterIdle();
+        // The same evidence of presence feeds the anti-idle's away clock: one definition of
+        // "you", chosen in one place (IdleGuard.Sources).
+        if (counted && AntiIdle.NoteYou())
+        {
+            Echo("[anti-idle] you are back - running again");
+            AntiIdleChanged?.Invoke();
+        }
         IdleActivityNoted?.Invoke();
     }
 
@@ -728,6 +745,33 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         }
     }
 
+    /// <summary>
+    /// Advance the anti-idle and act on what it decided: an Enter for the MUD, or the news that
+    /// it has stood down. Only while connected - a closed socket has no idle timer to reset, and
+    /// a new connection starts both clocks again (so the first Enter is a whole interval after
+    /// the login, never in the middle of it).
+    ///
+    /// <para>The Enter goes out as raw bytes rather than as a command: it is not in the
+    /// transcript, plugins' <c>scrye.onCommand</c> does not hear it, and it is not you - it
+    /// never touches the idle guard, and the guard holding plugins does not hold it.</para>
+    /// </summary>
+    private void TickAntiIdle(bool connected)
+    {
+        if (!connected) { AntiIdle.Reset(); return; }
+        switch (AntiIdle.Tick(1.0))
+        {
+            case AntiIdleSignal.Send:
+                _mailbox.Writer.TryWrite(new SessionMessage.SendBytes(_encoding.GetBytes("\r\n")));
+                AntiIdleChanged?.Invoke();
+                break;
+            case AntiIdleSignal.StoodDown:
+                Echo($"[anti-idle] nothing from you for {IdleGuard.Describe(AntiIdle.AwaySeconds)}"
+                     + " - standing down until you are back");
+                AntiIdleChanged?.Invoke();
+                break;
+        }
+    }
+
     private bool _idleSuspended;
     private int _heldPluginSends;
 
@@ -787,6 +831,9 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         IdleGuard.Enabled = eff.IdleGuardEnabled;
         IdleGuard.Sources = eff.IdleGuardSources;
         IdleGuard.HoldPlugins = eff.IdleGuardHoldPlugins;
+        AntiIdle.Seconds = eff.AntiIdleSeconds;
+        AntiIdle.AwayMinutes = eff.AntiIdleAwayMinutes;
+        AntiIdle.Enabled = eff.AntiIdleEnabled;
         foreach (var t in eff.Triggers) _automation.AddTrigger(t);
         foreach (var a in eff.Aliases) _automation.AddAlias(a);
         foreach (var tm in eff.Timers) _automation.AddTimer(tm);
@@ -912,6 +959,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
                     case SessionMessage.SendText s:
                         _events.Emit(SessionEventKind.Sent, s.Text);
                         CommandSent?.Invoke(s.Text);
+                        AntiIdle.NoteSent();   // the MUD's idle timer has just been reset; so is ours
                         await SendRawAsync(_encoding.GetBytes(s.Text + "\r\n"), ct).ConfigureAwait(false);
                         break;
                     case SessionMessage.ConnectionStateChanged cs:
@@ -932,6 +980,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
                         {
                             _tickCarry -= 1.0;
                             TickIdleGuard();
+                            TickAntiIdle(State == ConnectionState.Connected);
                             _automation.Tick(1.0, this);
                             _sequences.Tick(1.0);
                             GmcpTick();
@@ -1153,9 +1202,13 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// <summary>
     /// <c>Comm.Channel.Text</c> → the same <see cref="ChannelMessage"/> event MIP chat raises,
     /// so chat panes, plugin <c>onChannel</c> hooks, and cross-world relay all keep working on
-    /// a world that speaks GMCP. The payload's <c>text</c> arrives display-ready
-    /// ("Rictor: Interesting"); <c>talker</c>/<c>prefix</c> are metadata and not re-composed
-    /// into it. 3Scapes verifiably runs MIP and GMCP TOGETHER on one session (live test,
+    /// a world that speaks GMCP. The payload's <c>text</c> is the line WITHOUT the banner the
+    /// game prints in front of it; the banner rides beside it in <c>prefix</c>
+    /// ("-~* Crafting *~-", "[PARTY]", "[Corp Notify] Kimura", "Brynhild &lt;Gossip&gt;:").
+    /// Since 20 Dec 2026 the bridge puts the prefix back in front, so a channel line reaches
+    /// plugins as the game printed it - the banner is how a player knows the channel
+    /// ("[PARTY]"), where <c>channel</c> is only its command ("ptell"). A tell keeps its own
+    /// shape ("Name: text" / "To Name: text"); its prefix ("Sermi tells you:") is not used. 3Scapes verifiably runs MIP and GMCP TOGETHER on one session (live test,
     /// 29 Aug 2026) — both feeds carry every chat line — so when MIP data has been seen this
     /// method yields to the MIP path rather than deliver each line twice. MIP wins the tie
     /// because it is the negotiated, per-character feed the user opted into; GMCP chat is the
@@ -1190,6 +1243,10 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
             // (a name that happens to occur mid-word would suppress the prefix), accepted:
             // the failure mode is a missing name, never a mangled line.
             string talker = Str(root, "talker");
+            // The banner the game prints before the line. Not part of `text`, and until
+            // 20 Dec 2026 dropped here - so the chat pane could only tag a line with the
+            // channel's command ("[ptell]") and never with its name ("[PARTY]").
+            string prefix = Str(root, "prefix").Trim();
             // A tell YOU sent: the payload says so (`outgoing: 1`, `targets: [...]`, talker =
             // you). Naming yourself as the speaker is technically right and useless - what a
             // reader wants is who it went TO. Composed as "To <name>: text", the exact shape the
@@ -1208,11 +1265,19 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
                         names.Add(e.GetString()!);
                 targets = string.Join(", ", names);
             }
+            // A tell is told by its channel or by being yours; its prefix is a sentence
+            // ("Sermi tells you:"), not a banner, and the shapes below already say who.
+            bool isTell = outgoing || channel.Equals("tell", StringComparison.OrdinalIgnoreCase);
             if (targets.Length > 0)
                 text = MipProcessor.OutgoingTellPrefix + targets + ": " + text;
             else if (talker.Length > 0
-                && text.IndexOf(talker, StringComparison.OrdinalIgnoreCase) < 0)
+                && text.IndexOf(talker, StringComparison.OrdinalIgnoreCase) < 0
+                // a prefix that already names the talker ("[Corp Notify] Kimura") is about to
+                // be put in front - naming them again would read "Kimura Kimura: ..."
+                && (isTell || prefix.IndexOf(talker, StringComparison.OrdinalIgnoreCase) < 0))
                 text = talker + ": " + text;
+            // the line as the game printed it: banner, then the text
+            if (!isTell && prefix.Length > 0) text = prefix + " " + text;
             // LDMud escapes each UTF-8 byte of a player's text as its own character; undo it
             ChannelMessage?.Invoke(channel, Mojibake.Repair(text));
         }
@@ -1435,6 +1500,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
                 _sawGoAhead = false;                          // a different server may not use GA
                 if (Profile.EnableMip) ResetMipForConnect();   // re-arm the handshake on (re)connect
                 _frontDoor = new ConnectGate();             // a "press Enter" line before the login
+                AntiIdle.Reset();                           // both clocks start with the connection
                 // arm auto-login for this (re)connect when the profile carries a username
                 _autoLogin = Profile.Username.Length > 0
                     ? new AutoLogin(Profile.Username, Profile.Password)

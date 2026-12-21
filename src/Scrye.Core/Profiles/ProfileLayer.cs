@@ -75,6 +75,19 @@ public sealed class ProfileLayer
     /// dropped) until you are back. Null inherits, then defaults to on.</summary>
     public bool? IdleGuardHoldPlugins { get; set; }
 
+    /// <summary>Press Enter for you when nothing has gone to the MUD for
+    /// <see cref="AntiIdleSeconds"/>, so the game does not count you as idle. Null inherits; see
+    /// <see cref="Scrye.Core.Session.AntiIdle"/>. Off unless asked for.</summary>
+    public bool? AntiIdle { get; set; }
+
+    /// <summary>The anti-idle's interval in seconds, clamped to 30..1800. Null inherits, then
+    /// defaults to 180.</summary>
+    public int? AntiIdleSeconds { get; set; }
+
+    /// <summary>Minutes with nothing from you before the anti-idle stands down until you are
+    /// back: 0 is never, anything else is clamped to 10..60. Null inherits, then defaults to 0.</summary>
+    public int? AntiIdleAwayMinutes { get; set; }
+
     /// <summary>Start a transcript automatically on connect. Null inherits; see
     /// <see cref="Scrye.Core.Model.WorldProfile.AutoLog"/>. Set it on a Character layer to log
     /// that character's sessions only.</summary>

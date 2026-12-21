@@ -143,6 +143,51 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    /// <summary>The Panes menu's rows: optional panes the loaded plugins offer (a Tells pane,
+    /// a Party pane), each with an on/off button. See <see cref="PaneOption"/>.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<PaneOption> PaneOptions { get; } = new();
+    public bool HasPaneOptions => PaneOptions.Count > 0;
+    public bool NoPaneOptions => PaneOptions.Count == 0;
+
+    /// <summary>Re-read every <c>plugin.&lt;id&gt;.panes</c> value. Runs ON the session loop (the
+    /// state store is single-threaded there); the rows are applied on the UI thread.</summary>
+    private void RefreshPaneOptions()
+    {
+        var rows = new List<(string Label, string Detail, bool On, string Command)>();
+        foreach (var kv in _session.GameState.Snapshot())
+        {
+            const string prefix = "plugin.";
+            const string suffix = ".panes";
+            if (!kv.Key.StartsWith(prefix, StringComparison.Ordinal) ||
+                !kv.Key.EndsWith(suffix, StringComparison.Ordinal)) continue;
+            string id = kv.Key[prefix.Length..^suffix.Length];
+            if (id.Length == 0 || id.Contains('.')) continue;       // exactly plugin.<id>.panes
+            foreach (string raw in kv.Value.Text.Split('\n'))
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string[] f = raw.Split('\t');
+                string label = f[0].Trim();
+                string detail = f.Length > 1 ? f[1].Trim() : "";
+                string state = f.Length > 2 ? f[2].Trim() : "";
+                string command = f.Length > 3 ? f[3].Trim() : "";
+                bool on = state.Equals("on", StringComparison.OrdinalIgnoreCase);
+                bool off = state.Equals("off", StringComparison.OrdinalIgnoreCase);
+                if (label.Length == 0 || command.Length == 0 || !(on || off)) continue;
+                rows.Add((label, detail, on, command));
+            }
+        }
+        Dispatcher.UIThread.Post(() =>
+        {
+            PaneOptions.Clear();
+            foreach ((string label, string detail, bool on, string command) in rows)
+                PaneOptions.Add(new PaneOption(label, detail, on, new RelayCommand(
+                    // run the way a panel link runs: the plugin's own alias takes it
+                    () => HandleCommandLink(command, prompt: false, IdleSource.PanelLink))));
+            OnPropertyChanged(nameof(HasPaneOptions));
+            OnPropertyChanged(nameof(NoPaneOptions));
+        });
+    }
+
     private bool _showPanes;
     /// <summary>The "Panes" toggle: shows or hides the pane zones above and below the output.
     /// Auto-opens when the first pane docks there and closes when the last one leaves; each
@@ -653,6 +698,10 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     /// for the session.</summary>
     public Action<bool, int, IdleSource, bool>? PersistIdleGuard { get; set; }
 
+    /// <summary>Persist the anti-idle's settings (on, interval in seconds, away limit in minutes
+    /// with 0 for none) to the connected node's profile layer. Null for a quick-connect world.</summary>
+    public Action<bool, int, int>? PersistAntiIdle { get; set; }
+
     /// <summary>Write a parsed MUSHclient import into this world's own profile layer.
     /// Set by the shell, which owns the profile store; null on a quick-connect tab, which has
     /// no layer to write to. Returns false if the save failed (it has already toasted).</summary>
@@ -969,6 +1018,16 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         _session.LineDisplayFilter = _plugins.ProcessLine;    // gag/rewrite + triggers + prompt hook
         _session.InputFilter = _plugins.ProcessInput;         // plugin aliases (a match consumes input)
         _session.GmcpReceived += (pkg, json) => _plugins.DispatchGmcp(pkg, json);
+        // The Panes menu: follow every plugin.<id>.panes value. Registered on the loop, which
+        // owns the state store; a plugin publishes its rows at load and again on each change.
+        _session.Post(() =>
+        {
+            _session.GameState.Watch("plugin", (path, _) =>
+            {
+                if (path.EndsWith(".panes", StringComparison.Ordinal)) RefreshPaneOptions();
+            });
+            RefreshPaneOptions();
+        });
         _session.ChannelMessage += (ch, msg) =>
         {
             _plugins.DispatchChannel(ch, msg);                        // MIP chat → scrye.onChannel
@@ -991,7 +1050,10 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
             UpdateIdleBar();   // the movable countdown bar (loop thread, which owns state and panels)
             if (_session.IdleGuard.Enabled)
                 Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(IdleStatus)));
+            if (_session.AntiIdle.Enabled)
+                Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(AntiIdleStatus)));
         };
+        _session.AntiIdleChanged += () => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(AntiIdleStatus)));
         _session.CommandSent += _plugins.DispatchCommand;     // every outgoing command → scrye.onCommand (1.6)
         // scrye.emit lands back on the manager, which fans it out to every plugin's scrye.on
         // handlers (1.6). Set after the manager exists; both run on the session loop.
@@ -1134,6 +1196,181 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
                 ? $"idle guard on — automation stops after {IdleGuard.Describe(_session.IdleGuard.Seconds)} with nothing from you"
                 : "idle guard off");
         }
+    }
+
+    // ---- the anti-idle ---------------------------------------------------------------
+    // The idle guard's opposite, with the same shape in the bottom bar: a toggle and an arrow
+    // for its settings. It presses Enter when nothing has gone to the MUD for a while, so the
+    // game does not count you as idle; with the away limit ticked it stands down once you have
+    // done nothing yourself for that long, and starts again when you are back.
+
+    /// <summary>The anti-idle, as a bottom-bar toggle.</summary>
+    public bool AntiIdleEnabled
+    {
+        get => _session.AntiIdle.Enabled;
+        set
+        {
+            if (_session.AntiIdle.Enabled == value) return;
+            _session.AntiIdle.Enabled = value;
+            AntiIdleChangedHere();
+            AppendSystem(value ? "anti-idle on — " + AntiIdleSummary() : "anti-idle off");
+        }
+    }
+
+    /// <summary>The interval in minutes, 0.5 to 30 (the anti-idle clamps to 30-1800 s).</summary>
+    public decimal? AntiIdleMinutes
+    {
+        get => Math.Round(_session.AntiIdle.Seconds / 60m, 1);
+        set
+        {
+            if (value is not { } m) return;
+            int secs = Math.Clamp((int)Math.Round(m * 60m), AntiIdle.MinSeconds, AntiIdle.MaxSeconds);
+            if (secs == _session.AntiIdle.Seconds) return;
+            _session.AntiIdle.Seconds = secs;
+            AntiIdleChangedHere();
+        }
+    }
+
+    // The away limit the number box shows while the tick is off, so unticking and ticking
+    // again gives back the number you had.
+    private int _antiIdleAwayChoice = 30;
+
+    /// <summary>Whether the away limit is in use.</summary>
+    public bool AntiIdleAwayOn
+    {
+        get => _session.AntiIdle.AwayMinutes > 0;
+        set
+        {
+            if (value == (_session.AntiIdle.AwayMinutes > 0)) return;
+            if (!value) _antiIdleAwayChoice = _session.AntiIdle.AwayMinutes;
+            _session.AntiIdle.AwayMinutes = value ? _antiIdleAwayChoice : 0;
+            AntiIdleChangedHere();
+        }
+    }
+
+    /// <summary>The away limit in minutes, 10 to 60. Shown (and kept) while the tick is off.</summary>
+    public decimal? AntiIdleAwayMinutes
+    {
+        get => _session.AntiIdle.AwayMinutes > 0 ? _session.AntiIdle.AwayMinutes : _antiIdleAwayChoice;
+        set
+        {
+            if (value is not { } m) return;
+            int mins = Math.Clamp((int)Math.Round(m), AntiIdle.MinAwayMinutes, AntiIdle.MaxAwayMinutes);
+            _antiIdleAwayChoice = mins;
+            if (_session.AntiIdle.AwayMinutes == 0 || _session.AntiIdle.AwayMinutes == mins) return;
+            _session.AntiIdle.AwayMinutes = mins;
+            AntiIdleChangedHere();
+        }
+    }
+
+    /// <summary>"Enter every 3m of silence, standing down after 30m with nothing from you".</summary>
+    private string AntiIdleSummary()
+    {
+        AntiIdle a = _session.AntiIdle;
+        return $"Enter is sent after {IdleGuard.Describe(a.Seconds)} with nothing going to the MUD"
+            + (a.AwayMinutes > 0
+                ? $"; it stands down after {a.AwayMinutes}m with nothing from you"
+                : "; no away limit");
+    }
+
+    public string AntiIdleTip =>
+        "Anti-idle: " + AntiIdleSummary() + ". Click to switch it on or off; the arrow opens its settings.";
+
+    /// <summary>The menu's status: off, counting down to the next Enter, or standing down.</summary>
+    public string AntiIdleStatus
+    {
+        get
+        {
+            AntiIdle a = _session.AntiIdle;
+            if (!a.Enabled) return "Off.";
+            if (_session.State != ConnectionState.Connected) return "On - waiting for a connection.";
+            if (a.StoodDown)
+                return $"Standing down: nothing from you for {a.AwayMinutes}m. It starts again when you do something.";
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"On: next Enter in {IdleGuard.Describe(a.SecondsToNext)} unless something is sent first.");
+            if (a.AwayMinutes > 0)
+                sb.Append($"\nStands down in {IdleGuard.Describe(a.AwaySecondsRemaining)} unless you do something.");
+            sb.Append($"\nSent so far: {a.SentCount}");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>After any change to the anti-idle's settings: refresh what shows them, and save.</summary>
+    private void AntiIdleChangedHere()
+    {
+        OnPropertyChanged(nameof(AntiIdleEnabled));
+        OnPropertyChanged(nameof(AntiIdleMinutes));
+        OnPropertyChanged(nameof(AntiIdleAwayOn));
+        OnPropertyChanged(nameof(AntiIdleAwayMinutes));
+        OnPropertyChanged(nameof(AntiIdleTip));
+        OnPropertyChanged(nameof(AntiIdleStatus));
+        AntiIdle a = _session.AntiIdle;
+        PersistAntiIdle?.Invoke(a.Enabled, a.Seconds, a.AwayMinutes);
+    }
+
+    /// <summary>
+    /// <c>.antiidle</c> — read or change the anti-idle for this world: <c>on</c> / <c>off</c>,
+    /// an interval (<c>180</c>, <c>3m</c>), and the away limit (<c>away 30</c>, <c>away off</c>).
+    /// </summary>
+    private void HandleAntiIdleCommand(string arg)
+    {
+        AntiIdle a = _session.AntiIdle;
+        arg = arg.Trim().ToLowerInvariant();
+
+        if (arg.Length == 0)
+        {
+            AppendSystem(a.Enabled ? "anti-idle on — " + AntiIdleSummary()
+                                   : "anti-idle off (" + AntiIdleSummary() + ")");
+            if (a.Enabled) foreach (string line in AntiIdleStatus.Split('\n')) AppendSystem(line);
+            return;
+        }
+
+        if (arg is "on" or "off")
+        {
+            a.Enabled = arg == "on";
+            AntiIdleChangedHere();
+            AppendSystem(a.Enabled ? "anti-idle on — " + AntiIdleSummary() : "anti-idle off");
+            return;
+        }
+
+        if (arg.StartsWith("away", StringComparison.Ordinal))
+        {
+            string v = arg[4..].Trim();
+            if (v is "off" or "0" or "none")
+            {
+                a.AwayMinutes = 0;
+                AntiIdleChangedHere();
+                AppendSystem("anti-idle: no away limit - it keeps going until you switch it off");
+                return;
+            }
+            if (int.TryParse(v.TrimEnd('m'), out int mins) && mins > 0)
+            {
+                a.AwayMinutes = mins;
+                _antiIdleAwayChoice = a.AwayMinutes;
+                AntiIdleChangedHere();
+                AppendSystem($"anti-idle: stands down after {a.AwayMinutes}m with nothing from you"
+                    + (mins != a.AwayMinutes
+                        ? $" (clamped to {AntiIdle.MinAwayMinutes}-{AntiIdle.MaxAwayMinutes}m)" : ""));
+                return;
+            }
+            AppendSystem("usage: .antiidle away <minutes> | .antiidle away off");
+            return;
+        }
+
+        // "3m" and "180" both read naturally for an interval of this size
+        int mult = arg.EndsWith('m') ? 60 : 1;
+        if (int.TryParse(arg.TrimEnd('m', 's'), out int n) && n > 0)
+        {
+            a.Seconds = n * mult;
+            a.Enabled = true;
+            AntiIdleChangedHere();
+            AppendSystem("anti-idle on — " + AntiIdleSummary()
+                + (n * mult != a.Seconds ? $" (clamped to {AntiIdle.MinSeconds}-{AntiIdle.MaxSeconds}s)" : ""));
+            return;
+        }
+
+        AppendSystem("usage: .antiidle | .antiidle on | .antiidle off | .antiidle <seconds> | .antiidle <n>m"
+            + " | .antiidle away <minutes> | .antiidle away off");
     }
 
     // ---- reboot countdown (Mud.Status) -----------------------------------------
@@ -1722,6 +1959,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
                 BroadcastFromHere(arg);
                 return true;
             case ".idle": HandleIdleCommand(arg); return true;
+            case ".antiidle": HandleAntiIdleCommand(arg); return true;
             case ".tts": HandleTtsCommand(arg); return true;
             case ".companion": HandleCompanionCommand(arg); return true;
             case ".mip": HandleMipCommand(arg); return true;

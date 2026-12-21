@@ -35,6 +35,16 @@ public sealed class EffectiveProfile
 
     /// <summary>Whether the idle guard's firing also holds every plugin.</summary>
     public bool IdleGuardHoldPlugins { get; init; } = true;
+
+    /// <summary>Whether the anti-idle runs. See <see cref="Scrye.Core.Session.AntiIdle"/>.</summary>
+    public bool AntiIdleEnabled { get; init; }
+
+    /// <summary>How long nothing may go to the MUD before the anti-idle presses Enter, in
+    /// seconds; it clamps this to its own bounds.</summary>
+    public int AntiIdleSeconds { get; init; } = Scrye.Core.Session.AntiIdle.DefaultSeconds;
+
+    /// <summary>Minutes with nothing from you before the anti-idle stands down; 0 is no limit.</summary>
+    public int AntiIdleAwayMinutes { get; init; }
     public string? Username { get; init; }
     public string? PasswordRef { get; init; }
 }

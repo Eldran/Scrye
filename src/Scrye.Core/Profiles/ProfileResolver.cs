@@ -26,6 +26,9 @@ public static class ProfileResolver
         int idleSeconds = Scrye.Core.Session.IdleGuard.DefaultSeconds;
         Scrye.Core.Session.IdleSource idleSources = Scrye.Core.Session.IdleSource.All;
         bool idleHold = true;
+        bool antiIdle = false;                                        // off unless a layer asks
+        int antiIdleSeconds = Scrye.Core.Session.AntiIdle.DefaultSeconds;
+        int antiIdleAway = 0;
         string displayName = "";
 
         var triggers = new Dictionary<string, TriggerDef>(StringComparer.Ordinal);
@@ -61,6 +64,9 @@ public static class ProfileResolver
             if (layer.IdleGuardSeconds is not null) idleSeconds = layer.IdleGuardSeconds.Value;
             if (Scrye.Core.Session.IdleSources.Parse(layer.IdleGuardSources) is { } src) idleSources = src;
             if (layer.IdleGuardHoldPlugins is not null) idleHold = layer.IdleGuardHoldPlugins.Value;
+            if (layer.AntiIdle is not null) antiIdle = layer.AntiIdle.Value;
+            if (layer.AntiIdleSeconds is not null) antiIdleSeconds = layer.AntiIdleSeconds.Value;
+            if (layer.AntiIdleAwayMinutes is not null) antiIdleAway = layer.AntiIdleAwayMinutes.Value;
             if (layer.RelayChannels is not null) world.RelayChannels = layer.RelayChannels;
             if (layer.AutoLog is not null) world.AutoLog = layer.AutoLog.Value;
             if (layer.AutoLogFormat is not null) world.AutoLogFormat = layer.AutoLogFormat;
@@ -113,6 +119,9 @@ public static class ProfileResolver
             IdleGuardSeconds = idleSeconds,
             IdleGuardSources = idleSources,
             IdleGuardHoldPlugins = idleHold,
+            AntiIdleEnabled = antiIdle,
+            AntiIdleSeconds = antiIdleSeconds,
+            AntiIdleAwayMinutes = antiIdleAway,
             FontFamily = font,
             FontSize = fontSize,
             Theme = theme,

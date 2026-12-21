@@ -136,7 +136,38 @@ public class GmcpTests
 
         (string ch, string msg) = Assert.Single(got);
         Assert.Equal("vik", ch);
-        Assert.Equal("Rictor: Interesting", msg);
+        Assert.Equal("-~* Viking *~- Rictor: Interesting", msg);   // the banner rides in front (20 Dec 2026)
+    }
+
+    [Theory]
+    // 20 Dec 2026: the chat pane tagged party chat "[ptell]" - the channel's command - because
+    // the banner the game prints ("[PARTY]") arrives beside the text, in `prefix`, and was
+    // dropped. The bridge now hands on the line as the game printed it.
+    [InlineData("{ \"text\": \"testing\", \"talker\": \"Biffen\", \"prefix\": \"[PARTY]\", \"channel\": \"ptell\" }",
+                "ptell", "[PARTY] Biffen: testing")]                       // bare text: the talker is named, after the banner
+    [InlineData("{ \"text\": \"Biffen: testing\", \"talker\": \"Biffen\", \"prefix\": \"[PARTY]\", \"channel\": \"ptell\" }",
+                "ptell", "[PARTY] Biffen: testing")]                       // text already names them
+    [InlineData("{ \"text\": \"has reconnected.\", \"talker\": \"Kimura\", \"prefix\": \"[Corp Notify] Kimura\", \"channel\": \"ctell\" }",
+                "ctell", "[Corp Notify] Kimura has reconnected.")]         // the prefix names them: not named twice
+    [InlineData("{ \"text\": \"Sermi: there we go.\", \"talker\": \"Sermi\", \"prefix\": \"-~* Crafting *~-\", \"channel\": \"crtell\" }",
+                "crtell", "-~* Crafting *~- Sermi: there we go.")]
+    [InlineData("{ \"text\": \"Keyser steps through a vortex.\", \"talker\": \"Keyser\", \"prefix\": \"[ENTER]\", \"channel\": \"chat el\" }",
+                "chat el", "[ENTER] Keyser steps through a vortex.")]
+    [InlineData("{ \"text\": \"hi\", \"talker\": \"Sermi\", \"prefix\": \"Sermi tells you:\", \"channel\": \"tell\" }",
+                "tell", "Sermi: hi")]                                      // a tell keeps its shape; its prefix is not a banner
+    [InlineData("{ \"text\": \"yes?\", \"prefix\": \"You tell Sermi:\", \"outgoing\": 1, \"talker\": \"Lobo\", \"targets\": [ \"Sermi\" ], \"channel\": \"tell\" }",
+                "tell", "To Sermi: yes?")]
+    [InlineData("{ \"text\": \"waves.\", \"talker\": \"Sermi\", \"prefix\": \"   \", \"channel\": \"soul\" }",
+                "soul", "Sermi: waves.")]                                  // a blank prefix is no prefix
+    public void Gmcp_chat_puts_the_games_banner_back_in_front(string payload, string channel, string line)
+    {
+        MudSession s = Connected(out TelnetLayer telnet, out _);
+        var got = new List<(string Ch, string Msg)>();
+        s.ChannelMessage += (ch, msg) => got.Add((ch, msg));
+
+        telnet.Process(Sub("Comm.Channel.Text " + payload));
+
+        Assert.Equal((channel, line), Assert.Single(got));
     }
 
     [Fact]
@@ -203,7 +234,7 @@ public class GmcpTests
         telnet.Process(Sub("Comm.Channel.Text { \"text\": \"anonymous whisper\", \"channel\": \"soul\" }"));
 
         Assert.Equal(4, got.Count);
-        Assert.Equal(("gossip", "Brynhild: yep"), got[0]);                 // named
+        Assert.Equal(("gossip", "Brynhild <Gossip>: yep"), got[0]);        // named - by its prefix, put back in front
         Assert.Equal(("vik", "Rictor: neigh"), got[1]);                    // already named
         Assert.Equal(("vnotify", "The Norns cut the thread. Bjorndraugr fades from the hall."),
                      got[2]);                                              // narrative untouched

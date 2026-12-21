@@ -886,6 +886,23 @@ public sealed class MainWindowViewModel : ViewModelBase
             RaiseToast("Idle guard", "Couldn't save the idle guard settings (see logs).");
     }
 
+    /// <summary>Write the anti-idle's settings into the connected node's own layer, as the
+    /// idle guard's are.</summary>
+    private void PersistAntiIdle(ProfileRef r, bool on, int seconds, int awayMinutes)
+    {
+        if (!Services.CrashLog.Guard("PersistAntiIdle", () =>
+            {
+                ProfileLayer layer = OwnLayer(r);
+                if (layer.AntiIdle == on && layer.AntiIdleSeconds == seconds
+                    && layer.AntiIdleAwayMinutes == awayMinutes) return;
+                layer.AntiIdle = on;
+                layer.AntiIdleSeconds = seconds;
+                layer.AntiIdleAwayMinutes = awayMinutes;
+                SaveOwnLayer(r, layer);
+            }))
+            RaiseToast("Anti-idle", "Couldn't save the anti-idle settings (see logs).");
+    }
+
     private void PersistTriggerNotify(ProfileRef r, TriggerDef def, bool notify)
     {
         if (!Services.CrashLog.Guard("PersistTriggerNotify", () => SaveTriggerNotify(r, def, notify)))
@@ -987,6 +1004,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             vm.PersistPluginEnable = (id, enabled) => PersistPluginEnable(r, id, enabled);
             vm.PersistTriggerNotify = (def, notify) => PersistTriggerNotify(r, def, notify);
             vm.PersistIdleGuard = (on, secs, sources, hold) => PersistIdleGuard(r, on, secs, sources, hold);
+            vm.PersistAntiIdle = (on, secs, away) => PersistAntiIdle(r, on, secs, away);
             vm.ImportRules = import => ImportRules(r, import);
             vm.CompanionControl = Companion;   // lets `.companion` start/stop the server
             Worlds.Add(vm);
