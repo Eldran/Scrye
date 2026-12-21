@@ -4105,5 +4105,79 @@ do
   store["me"] = nil
 end
 
+-- NN. The corpse goes to 3S Corpses FIRST, straight after the kill - the loot stays on the
+--     ground when the corpse is dealt with - and the breath, the after-kill commands and the
+--     hunt follow its `corpse.done`. With no such plugin (nobody answers `corpse.busy`)
+--     nothing waits.
+do
+  local plain
+  local function a_kill(answering)
+    fresh_client() ; load_plugin()
+    explore()
+    farm("after get all from corpse")
+    farm("start")
+    contents(BLOB)
+    sent = {} ; prompt()
+    plain = scrye.emit
+    if answering then
+      scrye.emit = function(ev, data)
+        plain(ev, data)
+        if ev == "corpse.kill" then emit("corpse.busy", "{}", "3s-corpses") end
+      end
+    end
+    sent = {} ; emitted = {}
+    state["enemy.name"] = "abhorrence"
+    fire_trigger("dealt the killing blow", "You", "You")
+    state["enemy.name"] = nil
+    contents(EMPTY)
+  end
+  local function asked()
+    local n = 0
+    for _, e in ipairs(emitted) do if e.ev == "corpse.kill" then n = n + 1 end end
+    return n
+  end
+  local function looted() for _, c in ipairs(sent) do if c == "get all from corpse" then return true end end return false end
+  local function moved() return looted() and #sent > 1 end   -- anything after the looting command is the hunt going on
+  -- nobody answers
+  a_kill(false)
+  check(asked() == 1 and not looted(), "corpse: 3S Corpses is told at the kill, before any looting")
+  fire_timers()                                      -- the breath
+  check(looted(), "corpse: no answer, no wait - the breath runs and the after-kill command goes out")
+  fire_timers()
+  check(moved(), "corpse: and the hunt goes on (" .. table.concat(sent, "|") .. ")")
+  -- 3S Corpses answers: busy at once, done later
+  a_kill(true)
+  check(asked() == 1, "corpse: asked")
+  fire_timers() ; fire_timers() ; tick() ; fire_timers()
+  check(not looted() and #sent == 0, "corpse: busy - no looting, no move, while the corpse is worked (" .. table.concat(sent, "|") .. ")")
+  emit("corpse.done", '{ "did": "wrap" }', "3s-corpses")
+  fire_timers()                                      -- the poll sees it: the breath starts
+  check(not looted(), "corpse: done - the breath comes first")
+  fire_timers()                                      -- the breath ends
+  check(sent[1] == "get all from corpse", "corpse: then the after-kill command, for the loot left on the ground")
+  fire_timers()
+  check(moved() and asked() == 1, "corpse: then the hunt goes on, asked once for the one kill (" .. table.concat(sent, "|") .. ")")
+  -- a plugin that never says done cannot stop the run
+  a_kill(true)
+  for _ = 1, 5 do tick() ; fire_timers() end
+  check(not looted(), "corpse: five seconds without an answer is still a wait")
+  for _ = 1, 9 do tick() ; fire_timers() end
+  fire_timers() ; fire_timers()
+  check(moved(), "corpse: after twelve seconds the run goes on regardless (" .. table.concat(sent, "|") .. ")")
+  -- stopped: nothing is asked
+  fresh_client() ; load_plugin()
+  explore()
+  farm("start")
+  contents(BLOB)
+  prompt()
+  farm("stop")
+  emitted = {}
+  state["enemy.name"] = "abhorrence"
+  fire_trigger("dealt the killing blow", "You", "You")
+  state["enemy.name"] = nil
+  fire_timers()
+  check(asked() == 0, "corpse: a stopped farmer hands nothing over")
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

@@ -2363,6 +2363,31 @@ end
 -- The patrol's own consequences of a kill it opened: the fight's time, its counters, the
 -- breath, the after-chain, the next target. Runs once per kill, from whichever report
 -- recognised it as yours first.
+-- ---------- the corpse ----------
+-- 3S Corpses, when it is loaded and switched on, decides what the corpse gets (coffin,
+-- preserved, the follower, absorbed). It goes FIRST, straight after a kill of ours: the
+-- loot stays on the ground when the corpse is dealt with (Joakim, 19 Dec 2026), so the
+-- breath and the after-kill commands follow it. It is told `corpse.kill`; it answers
+-- `corpse.busy` on the spot when it takes the corpse, and `corpse.done` when it has
+-- finished - a few seconds at most, since it waits on the counts. The breath starts
+-- after that. No answer (the plugin is not there, or is off) is no wait.
+local CORPSE = { busy = false }
+local CORPSE_WAIT = 12          -- seconds, then on regardless: a plugin that never answers must not stop the run
+scrye.on("corpse.busy", function() CORPSE.busy = true end)
+scrye.on("corpse.done", function() CORPSE.busy = false end)
+local function corpse_handoff(fn)
+  CORPSE.busy = false
+  scrye.emit("corpse.kill", '{ "bot": "3s-farmer" }')
+  if not CORPSE.busy then return fn() end
+  local give_up = now + CORPSE_WAIT
+  local function poll()
+    if not CORPSE.busy or now >= give_up then CORPSE.busy = false ; return fn() end
+    B.breath_until = math.max(B.breath_until, now + 1)     -- waiting on purpose, as in the breath
+    scrye.after(0.5, poll)
+  end
+  poll()
+end
+
 local function own_kill(e, victim)
   if e then
     local secs = math.max(0, now - (B.hunt_at or now))
@@ -2376,15 +2401,19 @@ local function own_kill(e, victim)
   last_kill_at = now
   draw()
   local victim_name = (B.target and B.target.name) or tostring(victim or "")
-  breathe(function()
-    -- your own looting triggers went first, during the breath; the commands you asked
-    -- for go now, in order, before the roster is consulted for the next mob - unless
-    -- this mob is on the area's no-loot list ('farm noloot <name>')
-    if S.on and not no_loot(victim_name) then
-      for _, cmd in ipairs(C.after) do scrye.send(cmd) end
-    end
-    resume_hunt()
-  end)
+  local function after_corpse()
+    breathe(function()
+      -- your own looting triggers went first, during the breath; the commands you asked
+      -- for go now, in order, before the roster is consulted for the next mob - unless
+      -- this mob is on the area's no-loot list ('farm noloot <name>')
+      if S.on and not no_loot(victim_name) then
+        for _, cmd in ipairs(C.after) do scrye.send(cmd) end
+      end
+      resume_hunt()
+    end)
+  end
+  -- the corpse first (3S Corpses, if it is there), then the breath and the looting
+  if S.on then corpse_handoff(after_corpse) else after_corpse() end
 end
 
 -- A kill seen here takes that mob off the roster at once (Joakim, 6 Oct 2026: after a kill
