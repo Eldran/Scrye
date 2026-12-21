@@ -125,12 +125,119 @@ local function schedule_flush()
 end
 
 -- ------------------------------------------------------ report builders
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). flush() publishes a section's rows under r.<section> and its
+-- meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn ones.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 13
+local page, meter_next
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
 local function mkadd(L)
-  return function(s)
+  return function(s, row)
     s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
     L[#L + 1] = s
   end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
 end
 
 -- --------------------------------------------------------------- Hird tab
@@ -143,7 +250,13 @@ local function build_hird()
     add(string.format("Hird %s/%s   Garrison %s/%s   Stationed %s   City pool %s   On duty %s%s",
       S(gn.hird_count), S(gn.hird_cap), S(gn.garrisoned), S(gn.garrison_cap),
       S(gn.stationed), S(gn.city_pool), S(gn.on_duty),
-      N(gn.wounded) > 0 and ("   " .. col("error", "wounded " .. S(gn.wounded))) or ""))
+      N(gn.wounded) > 0 and ("   " .. col("error", "wounded " .. S(gn.wounded))) or ""),
+      -- drawn: the counts are rows of their own
+      rrow("Hird", N(gn.wounded) > 0 and col("error", "wounded " .. S(gn.wounded)) or "", esc(S(gn.hird_count) .. "/" .. S(gn.hird_cap))))
+    if page then
+      page.rows[#page.rows + 1] = rrow("Garrison", esc("stationed " .. S(gn.stationed)), esc(S(gn.garrisoned) .. "/" .. S(gn.garrison_cap)))
+      page.rows[#page.rows + 1] = rrow("City pool", esc("on duty " .. S(gn.on_duty)), esc(S(gn.city_pool)))
+    end
   else
     -- The server stopped sending the `gneeds` counts (Goran's capture, 9 Dec 2026: the
     -- roster arrives - hird_page, hird_total, staff, thralls - with no gneeds in it), and
@@ -182,7 +295,7 @@ local function build_hird()
       return S(a.name) < S(b.name)
     end)
     add(string.format("@{dim}%-22s %3s %-8s %5s %3s %-10s %s@{}",
-      "Name", "Lvl", "Age", "A/D", "Loy", "Status", "Mode"))
+      "Name", "Lvl", "Age", "A/D", "Loy", "Status", "Mode"), "# Roster")
     for _, h in ipairs(rows) do
       local champ = N(h.champ) > 0 and "@{warning,bold}*@{}" or " "
       local status = S(h.status):gsub("_", " ")
@@ -190,10 +303,16 @@ local function build_hird()
         .. esc(string.format("%3s %-8s %2s/%-2s ", S(h.level), S(h.age), S(h.atk), S(h.def)))
         .. col(loyalcol(h.loyalty), string.format("%3s", S(h.loyalty))) .. " "
         .. col(status == "wounded" and "error" or "text", string.format("%-10s", status)) .. " "
-        .. esc(S(h.mode)))
+        .. esc(S(h.mode)),
+        -- drawn: the name (a champion starred), level, age, attack/defence, status and mode
+        -- as the note, loyalty as the badge in its colour
+        rrow((N(h.champ) > 0 and "@{warning,bold}* @{}" or "") .. esc(S(h.name)),
+             esc("L" .. S(h.level) .. " \u{00B7} " .. S(h.age) .. " \u{00B7} " .. S(h.atk) .. "/" .. S(h.def) .. " \u{00B7} ")
+               .. col(status == "wounded" and "error" or "dim", status) .. (S(h.mode) ~= "" and esc(" \u{00B7} " .. S(h.mode)) or ""),
+             "loyal " .. esc(S(h.loyalty)), loyalcol(h.loyalty)))
     end
     add("")
-    add("@{dim}* champion   sorted most-loyal first@{}")
+    add("@{dim}* champion   sorted most-loyal first@{}", "| @{dim}* champion " .. "\u{00B7}" .. " sorted most-loyal first " .. "\u{00B7}" .. " the figure is loyalty@{}")
   end
   -- bond matrix (ids -> first names via the roster)
   local bonds = T(ROSTER, "bonds")
@@ -246,7 +365,8 @@ local function build_recruit()
     end)
     for _, r in ipairs(rows) do
       add(string.format("%-18s %-8s %s",
-        titlecase(S(r.target)):sub(1, 18), S(r.stat), titlecase(S(r.trait))))
+        titlecase(S(r.target)):sub(1, 18), S(r.stat), titlecase(S(r.trait))),
+        rrow(esc(titlecase(S(r.target))), esc(titlecase(S(r.trait))), esc(S(r.stat))))
     end
   end
   -- the finds hall rode Guild.Roster until October 2026, Guild.Warehouse since
@@ -295,8 +415,15 @@ local function build_thralls()
   if total == nil and #rows == 0 then
     add("waiting for Guild.Roster...")
   else
-    add("Total " .. S(total))
+    add("Total " .. S(total), rrow("Total", "", esc(S(total))))
     add("")
+    if page then
+      -- drawn: a building a row, most thralls first (the text page sets them in two columns)
+      local byn = {}
+      for _, r in ipairs(rows) do byn[#byn + 1] = r end
+      table.sort(byn, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.bldg < b.bldg end)
+      for _, r in ipairs(byn) do page.rows[#page.rows + 1] = rrow(esc(titlecase(r.bldg)), "", esc(tostring(r.n))) end
+    end
     table.sort(rows, function(a, b)
       if a.n ~= b.n then return a.n > b.n end
       return a.bldg < b.bldg
@@ -306,7 +433,7 @@ local function build_thralls()
       local a, b = rows[i], rows[i + half]
       local left = string.format("%-18s %2d", titlecase(a.bldg):sub(1, 18), a.n)
       local right = b and string.format("   %-18s %2d", titlecase(b.bldg):sub(1, 18), b.n) or ""
-      add(esc(left .. right))
+      add(esc(left .. right), false)
     end
   end
   local f = T(ROSTER, "thrall_follower")
@@ -339,11 +466,12 @@ local function build_grudges()
     if N(a.secs) ~= N(b.secs) then return N(a.secs) < N(b.secs) end
     return S(a.town) < S(b.town)
   end)
-  add(string.format("@{dim}%-18s %10s@{}", "Town", "cools in"))
+  add(string.format("@{dim}%-18s %10s@{}", "Town", "cools in"), false)
   for _, g in ipairs(rows) do
     local span = fmt_span(g.secs)
     local tok = N(g.secs) < 21600 and "warning" or "error"   -- under 6h: nearly ready
-    add(padesc(S(g.town):sub(1, 18), 18) .. " " .. col(tok, string.format("%10s", span)))
+    add(padesc(S(g.town):sub(1, 18), 18) .. " " .. col(tok, string.format("%10s", span)),
+        rrow(esc(S(g.town)), col("dim", "cools in"), esc(span), tok))
   end
   add("")
   add("@{dim}towns not listed carry no grudge - ready to raid@{}")
@@ -368,7 +496,8 @@ local function build_kingdom()
       local own = N(v.own) > 0 and "@{info,bold}<- yours@{}" or ""
       add(padesc(S(v.name):sub(1, 14), 14) .. " "
         .. col(standcol(v.label), string.format("%-9s", S(v.label)))
-        .. esc(string.format(" %4s  ", S(v.score))) .. own)
+        .. esc(string.format(" %4s  ", S(v.score))) .. own,
+        rrow(esc(S(v.name)) .. (N(v.own) > 0 and "  @{info,bold}yours@{}" or ""), esc(S(v.score)), esc(S(v.label)), standcol(v.label)))
     end
   end
   local vr = T(KINGDOM, "vrep")
@@ -383,7 +512,8 @@ local function build_kingdom()
       local pct = span > 0 and math.floor((N(v.rep) - N(v.start_at)) * 100 / span) or 0
       pct = math.max(0, math.min(100, pct))
       add(string.format("%-14s R%s  %5s/%s  %3d%% to next",
-        S(v.name):sub(1, 14), S(v.rank), S(v.rep), S(v.next_at), pct))
+        S(v.name):sub(1, 14), S(v.rank), S(v.rep), S(v.next_at), pct),
+        rrow(esc(S(v.name)), esc(S(v.rep) .. "/" .. S(v.next_at) .. " \u{00B7} " .. pct .. "% to next"), esc("R" .. S(v.rank))))
     end
   end
   local dp = T(KINGDOM, "diplo")
@@ -392,7 +522,8 @@ local function build_kingdom()
     add("-- Diplomacy --")
     for _, d in ipairs(dp) do
       local side = S(d.side) == "you" and col("success", "with you") or col("error", "against you")
-      add(padesc(S(d.name):sub(1, 14), 14) .. " " .. esc(string.format("%4s  ", S(d.standing))) .. side)
+      add(padesc(S(d.name):sub(1, 14), 14) .. " " .. esc(string.format("%4s  ", S(d.standing))) .. side,
+          rrow(esc(S(d.name)), esc(S(d.standing)), S(d.side) == "you" and "with you" or "against you", S(d.side) == "you" and "success" or "error"))
     end
   end
   return table.concat(L, "\n")
@@ -407,13 +538,17 @@ local function build_dynasty()
     add("waiting for Guild.Kingdom...")
     return table.concat(L, "\n")
   end
-  add(string.format("House %s   of %s", S(KINGDOM.dynasty_house), S(KINGDOM.dynasty_realm)))
+  add(string.format("House %s   of %s", S(KINGDOM.dynasty_house), S(KINGDOM.dynasty_realm)),
+      rrow("House", esc("of " .. S(KINGDOM.dynasty_realm)), esc(S(KINGDOM.dynasty_house))))
   add(string.format("Living %s / %s%s", S(KINGDOM.dynasty_living), S(KINGDOM.dynasty_cap),
-    S(KINGDOM.dynasty_heir) ~= "" and ("   heir: " .. S(KINGDOM.dynasty_heir)) or "   " .. col("warning", "no heir named")))
+    S(KINGDOM.dynasty_heir) ~= "" and ("   heir: " .. S(KINGDOM.dynasty_heir)) or "   " .. col("warning", "no heir named")),
+      rrow("Living", S(KINGDOM.dynasty_heir) ~= "" and esc("heir: " .. S(KINGDOM.dynasty_heir)) or col("warning", "no heir named"),
+           esc(S(KINGDOM.dynasty_living) .. " / " .. S(KINGDOM.dynasty_cap))))
   local sp = T(KINGDOM, "dynasty_spouse")
   if S(sp.name) ~= "" then
     add(string.format("Spouse %s of house %s (rank %s, age %s)",
-      S(sp.name), S(sp.house), S(sp.rank), S(sp.age)))
+      S(sp.name), S(sp.house), S(sp.rank), S(sp.age)),
+      rrow("Spouse", esc("house " .. S(sp.house) .. " \u{00B7} rank " .. S(sp.rank) .. " \u{00B7} age " .. S(sp.age)), esc(S(sp.name))))
   end
   local ch = T(KINGDOM, "dynasty_children")
   add("")
@@ -423,7 +558,8 @@ local function build_dynasty()
     for _, c in ipairs(ch) do
       if type(c) == "table" then
         add(string.format("%-16s age %s%s", S(c.name):sub(1, 16), S(c.age),
-          S(c.schooling) ~= "" and ("  schooling: " .. S(c.schooling)) or ""))
+          S(c.schooling) ~= "" and ("  schooling: " .. S(c.schooling)) or ""),
+          rrow(esc(S(c.name)), S(c.schooling) ~= "" and esc("schooling: " .. S(c.schooling)) or "", esc("age " .. S(c.age))))
       else
         add(S(c))
       end
@@ -436,7 +572,8 @@ local function build_dynasty()
     for _, c in ipairs(sc) do
       if type(c) == "table" then
         add(string.format("%-16s %s%s", S(c.name):sub(1, 16), S(c.stat or c.school),
-          N(c.secs) > 0 and ("  " .. fmt_span(c.secs) .. " left") or ""))
+          N(c.secs) > 0 and ("  " .. fmt_span(c.secs) .. " left") or ""),
+          rrow(esc(S(c.name)), esc(S(c.stat or c.school)), N(c.secs) > 0 and esc(fmt_span(c.secs) .. " left") or ""))
       else
         add(S(c))
       end
@@ -534,7 +671,12 @@ flush = function()
   flush_pending = false
   for sec in pairs(dirty) do
     local b = BUILDERS[sec]
-    if b then pcall(b) end
+    if b then
+      page = RICH and { rows = {}, meters = {} } or nil
+      pcall(b)
+      if page then rich_publish(sec) end
+      page = nil
+    end
   end
   dirty = {}
 end
@@ -657,7 +799,7 @@ scrye.addAlias{ pattern = "^vgrudge$", regex = true, run = function()
 end }
 
 -- --------------------------------------------------------------- panel
-scrye.addPanel{
+scrye.addPanel(rich_dress{
   title = "Viking Kingdom",
   width = 460,
   accent = "#B99EE9",          -- signature: dynasty violet (validated accent set)
@@ -670,7 +812,7 @@ scrye.addPanel{
     { title = "Dynasty", widgets = { { type = "text", bind = P .. "dynasty" } } },
     { title = "War",     widgets = { { type = "text", bind = P .. "war" } } },
   },
-}
+})
 
 -- ------------------------------------------------------------------ init
 for _, s in ipairs(ROSTER_TABS)  do dirty[s] = true end
