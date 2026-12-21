@@ -87,12 +87,22 @@ local function fresh_client(keep_store)
   if not keep_store then store = {} end
   scrye = {
     id = "3s-mage",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
+    tape = (function() TAPES = TAPES or {} ; TAPES[#TAPES + 1] = {} ; return #TAPES end)(),
     print = function(x) printed[#printed + 1] = tostring(x) end,
     json = { decode = decode },
-    onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
+    -- every message a hook is handed goes on this client's tape, for the drawn-panel replay at the end
+    onGmcp = function(pkg, fn)
+      local tape = TAPES[#TAPES]
+      gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = function(j)
+        local last = tape[#tape]
+        if not (last and last[1] == pkg and last[2] == j) then tape[#tape + 1] = { pkg, j } end
+        return fn(j)
+      end }
+    end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addPanel = function(pn) panel = pn end,
-    setState = function(k, v) state[k] = v end,
+    setState = function(k, v) state[k] = v ; if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end end,
     getState = function(k) return state[k] end,
     after = function(d, fn) next_id = next_id + 1; timers[next_id] = fn; return next_id end,
     every = function() return 0 end,
@@ -384,6 +394,72 @@ gmcp("Guild.State", ST_D2); fire_timers()
 check(st("umbra") == "19590" and st("umbra_max") == "", "a delta before any full is shown for what it is: umbra, no max")
 gmcp("Guild.State", ST_FULL); fire_timers()
 check(st("umbra_max") == "19725", "...and the full fills it in")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the fullest run of messages the
+-- suite fed (taped by the client above) is played again to the plugin loaded on a 1.26 host.
+do
+  local PRE = "plugin.3s-mage."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  -- the older host, as the suite left it
+  local old_tabs, old_text, drawn_keys = #panel.tabs, count(panel, "text"), 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text >= 1 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps the text panel and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+
+  local best = {}
+  for _, t in ipairs(TAPES) do if #t > #best then best = t end end
+  local function replay(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(best) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end end
+    if fire_timers then fire_timers() end
+  end
+  replay(nil)
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+  replay("1.26")
+
+  check(#panel.tabs == old_tabs, "drawn: the same tabs (" .. #panel.tabs .. "/" .. old_tabs .. ")")
+  local stray = 0
+  for k, v in pairs(text) do if state[k] ~= v then stray = stray + 1 end end
+  check(stray == 0 and #best > 0, "drawn: every text page reads exactly as it does on an older host (" .. stray .. " differ)")
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  -- every text page became a meter list over a striped list, and the summary a heading
+  local pages = 0
+  walk(panel, function(w, t)
+    if w.type == "text" and tostring(w.bind):find(PRE, 1, true) == 1 and not tostring(w.bind):find(PRE .. "r.", 1, true) then pages = pages + 1 end
+  end)
+  check(pages == 0 and count(panel, "entries") == 7 and count(panel, "meters") == 6 and count(panel, "gauge") == 0,
+        "drawn: no text page is left - 7 lists, 6 meter lists (" .. count(panel, "entries") .. "/" .. count(panel, "meters") .. ")")
+  for _, t in ipairs(panel.tabs) do
+    local m, e
+    for _, w in ipairs(t.widgets) do
+      if w.type == "meters" then m = w elseif w.type == "entries" and w.style == "compact" then e = w end
+    end
+    check(m and e and m.bind:gsub("%.m%.", ".r.") == e.bind, "drawn: tab " .. t.title .. " has its meters over its list")
+  end
+  check(has_line("m.status", "Umbra\t9763\t19725\t9,763/19,725  49%\twarning\t"), "drawn: the pools are meters (and the two gauges are gone) (" .. shown("m.status") .. ")")
+  check(has_line("r.spells", "@{dim}  7  @{}spell wind\t@{info}Taken to new levels@{}\t2@{dim} (3)@{}\t"), "drawn: a spell: level and name, focus standing as the note, cost (and base) as the figure (" .. shown("r.spells") .. ")")
+  check(has_line("r.spells", "@{dim}sunspear test@{}\t@{dim}not learned@{}\toffline\terror"), "drawn: an unlearned, offline spell (" .. shown("r.spells") .. ")")
+  check(has_line("r.focus", "shoal\tRedesigned · 1,447,433\t-48%\twarning"), "drawn: a focus: standing and points, the cost reduction as the badge (" .. shown("r.focus") .. ")")
+  check(has_line("r.skills", "> @{dim}scope@{}\t@{dim}50/50@{}\tmax\tdim"), "drawn: a skill under its parent is a sub-row (" .. shown("r.skills") .. ")")
+  check(tostring(state[PRE .. "r.config"] or ""):find("@{dim} 2  @{}cast shroud of storms\tend of round, failed · shroud\t", 1, true) ~= nil, "drawn: a contingency: the action, when and on what (" .. shown("r.config") .. ")")
+  local sec
+  walk(panel, function(w, t) if w.type == "section" and t.title == "Spells" then sec = w end end)
+  check(sec and sec.text == "Spells" and sec.bind == PRE .. "spells_head" and count(panel, "buttonrow") == 1,
+        "drawn: the spell count is the note on a Spells heading, and the category buttons stay")
+  HOST_API = nil
+end
 
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

@@ -83,9 +83,11 @@ local function pctcol(v, good_high)
   return "success"
 end
 
+local meter_next   -- the numbers of the bar just written; the next add() makes a meter of them (drawn panel)
 local function ratio(cur, max, good_high)
   if not max or N(max) <= 0 then return esc(comma(cur)) end
   local pct = math.floor(N(cur) * 100 / N(max))
+  meter_next = { N(cur), N(max), pctcol(pct, good_high ~= false) }
   return esc(comma(cur) .. "/" .. comma(max) .. "  ") .. col(pctcol(pct, good_high ~= false), pct .. "%")
 end
 
@@ -110,12 +112,119 @@ local function schedule_flush()
   scrye.after(1, function() flush() end)
 end
 
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). flush() publishes a section's rows under r.<section> and its
+-- meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn ones.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 15
+local page
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
 local function mkadd(L)
-  return function(s)
+  return function(s, row)
     s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
     L[#L + 1] = s
   end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
 end
 
 -- Fields the capture shows but does not explain. Printed under the feed's own
@@ -285,7 +394,7 @@ local function build_spells()
     scrye.setState(P .. "spells_head", "")
     return
   end
-  local rows, learned, total = {}, 0, 0
+  local rows, drawn, learned, total = {}, {}, 0, 0
   for _, sp in ipairs(all) do
     if S(sp.category) == shown_cat then
       total = total + 1
@@ -302,12 +411,21 @@ local function build_spells()
       if N(sp.learned) == 0 then line = col("dim", S(sp.name) .. "  (not learned)") end
       if N(sp.online) == 0 then line = line .. col("error", "   offline") end
       rows[#rows + 1] = line
+      -- drawn: the spell with its level in front, its focus standing as the note, the cost as the figure
+      if N(sp.learned) == 0 then
+        drawn[#rows] = rrow(col("dim", S(sp.name)), col("dim", "not learned"), N(sp.online) == 0 and "offline" or "", "error")
+      else
+        drawn[#rows] = rrow(col("dim", string.format("%3d  ", N(sp.level))) .. esc(S(sp.name)),
+          (S(sp.focus_label) ~= "" and col("info", S(sp.focus_label)) or "")
+            .. (N(sp.online) == 0 and col("error", (S(sp.focus_label) ~= "" and " \u{00B7} " or "") .. "offline") or ""),
+          cost)
+      end
     end
   end
   scrye.setState(P .. "spells_head", string.format("%s: %d spell(s), %d learned",
     CAT_OF[shown_cat] or shown_cat, total, learned))
-  add(col("dim", "lvl  name                        cost (base)  focus"))
-  for _, r in ipairs(rows) do add(r) end
+  add(col("dim", "lvl  name                        cost (base)  focus"), false)
+  for i, r in ipairs(rows) do add(r, drawn[i]) end
   if #rows == 0 then add(col("dim", "nothing in this category")) end
   scrye.setState(P .. "spells", table.concat(L, "\n"))
 end
@@ -330,11 +448,14 @@ local function build_focus()
   local sorted = {}
   for _, f in ipairs(list) do sorted[#sorted + 1] = f end
   table.sort(sorted, function(a, b) return N(a.points) > N(b.points) end)
-  add(col("dim", "spell                   standing              points      cost -"))
+  add(col("dim", "spell                   standing              points      cost -"),
+      "| " .. col("dim", "standing and points, and how much the focus takes off the cost"))
   for _, f in ipairs(sorted) do
     add(padesc(S(f.spell), 24) .. padesc(S(f.standing), 22)
       .. string.rep(" ", math.max(0, 9 - #comma(f.points))) .. esc(comma(f.points))
-      .. "   " .. col(pctcol(f.cost_reduction_pct, true), N(f.cost_reduction_pct) .. "%"))
+      .. "   " .. col(pctcol(f.cost_reduction_pct, true), N(f.cost_reduction_pct) .. "%"),
+      rrow(esc(S(f.spell)), esc(S(f.standing) .. " \u{00B7} " .. comma(f.points)),
+           "-" .. N(f.cost_reduction_pct) .. "%", pctcol(f.cost_reduction_pct, true)))
   end
   if #sorted == 0 then add(col("dim", "no spells focused")) end
   scrye.setState(P .. "focus", table.concat(L, "\n"))
@@ -357,7 +478,7 @@ local function build_skills()
     add("Gxp available  " .. esc(comma(SKILLS.gxp_available)))
     add("")
   end
-  add(col("dim", "skill               have/max    next cost"))
+  add(col("dim", "skill               have/max    next cost"), false)
   local byparent = {}
   local roots = {}
   for _, s in ipairs(list) do
@@ -376,7 +497,12 @@ local function build_skills()
     else
       line = line .. esc(comma(s.next_cost))
     end
-    add(line)
+    -- drawn: a skill under its parent is a sub-row; have/max as the note, the next cost as the figure
+    local drawn
+    if N(s.at_max) > 0 then drawn = rrow(col("dim", S(s.name)), col("dim", have), "max", "dim")
+    elseif N(s.affordable) > 0 then drawn = rrow(esc(S(s.name)), esc(have), comma(s.next_cost), "success")
+    else drawn = rrow(esc(S(s.name)), esc(have), esc(comma(s.next_cost))) end
+    add(line, (depth > 0 and "> " or "") .. drawn)
     for _, c in ipairs(byparent[S(s.name)] or {}) do row(c, depth + 1) end
   end
   for _, s in ipairs(roots) do row(s, 0) end
@@ -422,11 +548,14 @@ local function build_config()
     local sorted = {}
     for _, c in ipairs(cont) do sorted[#sorted + 1] = c end
     table.sort(sorted, function(a, b) return N(a.priority) < N(b.priority) end)
-    add(col("dim", "pri  when                  trigger          action"))
+    add(col("dim", "pri  when                  trigger          action"), false)
     for _, c in ipairs(sorted) do
       local when = S(c.when) .. (S(c.direction) ~= "" and (", " .. S(c.direction)) or "")
       if N(c.threshold) > 0 then when = when .. " " .. comma(c.threshold) end
-      add(string.format("%3d  ", N(c.priority)) .. padesc(when, 22) .. padesc(S(c.trigger_label), 17) .. esc(S(c.action)))
+      add(string.format("%3d  ", N(c.priority)) .. padesc(when, 22) .. padesc(S(c.trigger_label), 17) .. esc(S(c.action)),
+          -- drawn: what is sent, with its priority in front; when and on what as the note
+          rrow(col("dim", string.format("%2d  ", N(c.priority))) .. esc(S(c.action)),
+               esc(when .. " \u{00B7} " .. S(c.trigger_label))))
     end
   end
   scrye.setState(P .. "config", table.concat(L, "\n"))
@@ -518,9 +647,16 @@ flush = function()
   flush_pending = false
   for sec in pairs(dirty) do
     local b = BUILDERS[sec]
-    if b then pcall(b) end
+    if b then
+      page = RICH and { rows = {}, meters = {} } or nil
+      pcall(b)
+      if page then rich_publish(sec) end
+      page = nil
+    end
   end
-  scrye.setState(P .. "summary", summary())
+  local sum = summary()
+  scrye.setState(P .. "summary", sum)
+  if RICH then rich_head(sum) end
   publish_gauges()
   dirty = {}
 end
@@ -681,7 +817,7 @@ do
     local letter = c[1]
     catbuttons[#catbuttons + 1] = { text = c[2]:sub(1, 1):upper() .. c[2]:sub(2, 5), action = function() show_cat(letter) end }
   end
-  scrye.addPanel{
+  scrye.addPanel(rich_dress{
     title = "Mage",
     width = 460,
     accent = "#9B7BFF",          -- signature: umbral violet
@@ -702,7 +838,7 @@ do
       { title = "Config",   widgets = { { type = "text", bind = P .. "config" } } },
       { title = "Progress", widgets = { { type = "text", bind = P .. "progress" } } },
     },
-  }
+  })
 end
 
 -- ------------------------------------------------------------------ init
