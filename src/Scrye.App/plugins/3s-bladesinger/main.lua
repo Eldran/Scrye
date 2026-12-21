@@ -84,8 +84,10 @@ end
 -- A bar is ten solid cells running from a dark shade at the empty end to a light one at
 -- the full end, each cell its own step of the way; the cells it has not reached are dim.
 -- Each thing measured has its own hue, so the rows can be told apart at a glance.
+local meter_next   -- the numbers of the bar just written; the next add() makes a meter of them (drawn panel)
 local function ramp(from, to)
-  local out = {}
+  local out = { from = string.format("#%02X%02X%02X", from[1], from[2], from[3]),
+                to = string.format("#%02X%02X%02X", to[1], to[2], to[3]) }
   for i = 1, 10 do
     local t = (i - 1) / 9
     local function mix(k) return math.floor(from[k] + (to[k] - from[k]) * t + 0.5) end
@@ -100,6 +102,7 @@ local BAR_LEVEL = ramp({ 0x1E, 0x5A, 0x3A }, { 0xA8, 0xF0, 0xC0 })   -- green
 
 local function cells(bar, pct)
   local n = math.max(0, math.min(10, math.floor(pct / 10 + 0.5)))
+  meter_next = { pct, 100, bar.from, bar.to }
   return table.concat(bar, "", 1, n) .. (n < 10 and col("dim", string.rep("\u{2591}", 10 - n)) or "")
 end
 
@@ -109,7 +112,9 @@ local function pool(bar, cur, max)
   cur, max = N(cur), N(max)
   if max <= 0 then return esc(comma(cur)) end
   local pct = math.max(0, math.min(100, cur * 100 / max))
-  return cells(bar, pct) .. "  " .. col(pctcol(pct), comma(cur)) .. col(BRIGHT, " / " .. comma(max))
+  local drawn = cells(bar, pct)
+  meter_next = { cur, max, bar.from, bar.to }
+  return drawn .. "  " .. col(pctcol(pct), comma(cur)) .. col(BRIGHT, " / " .. comma(max))
 end
 
 -- "evade2_level" -> "Evade2 level": a field this plugin has no row for still gets shown
@@ -195,12 +200,119 @@ local function schedule_flush()
   scrye.after(1, function() flush() end)
 end
 
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). flush() publishes a section's rows under r.<section> and its
+-- meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn ones.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 13
+local page
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
 local function mkadd(L)
-  return function(s)
+  return function(s, row)
     s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
     L[#L + 1] = s
   end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
 end
 
 -- the character has gswapped away: what the panel holds is from before
@@ -261,7 +373,7 @@ local function build_status()
     -- "max" the most of it you can use, "in use" the smaller of the two - and whatever the
     -- runes give beyond the max is wasted, which is worth a word in amber.
     add("-- Regeneration --")
-    add(col("dim", string.format("%-12s %7s %7s %8s", "", "runes", "max", "in use")))
+    add(col("dim", string.format("%-12s %7s %7s %8s", "", "runes", "max", "in use")), false)
     for _, r in ipairs(REGEN) do
       local a, b = INFO[r[1] .. "_regen"], INFO[r[1] .. "_max_regen"]
       if a ~= nil or b ~= nil then
@@ -271,7 +383,11 @@ local function build_status()
             .. col(over > 0 and "warning" or (N(a) > 0 and "success" or "dim"), string.format("%7s", a ~= nil and comma(a) or "--"))
             .. esc(string.format(" %7s", b ~= nil and comma(b) or "--"))
             .. col(BRIGHT, string.format(" %8s", used))
-            .. (over > 0 and col("warning", "   " .. comma(over) .. " over the max") or ""))
+            .. (over > 0 and col("warning", "   " .. comma(over) .. " over the max") or ""),
+            -- drawn: what the runes give and the most that counts as the note, what is in use as the figure
+            rrow(esc(r[2]), "runes " .. col(over > 0 and "warning" or (N(a) > 0 and "success" or "dim"), a ~= nil and comma(a) or "--")
+                 .. " \u{00B7} max " .. esc(b ~= nil and comma(b) or "--")
+                 .. (over > 0 and col("warning", " \u{00B7} " .. comma(over) .. " over") or ""), esc(used)))
       end
     end
   end
@@ -439,9 +555,16 @@ flush = function()
   flush_pending = false
   for sec in pairs(dirty) do
     local b = BUILDERS[sec]
-    if b then pcall(b) end
+    if b then
+      page = RICH and { rows = {}, meters = {} } or nil
+      pcall(b)
+      if page then rich_publish(sec) end
+      page = nil
+    end
   end
-  scrye.setState(P .. "summary", summary())
+  local sum = summary()
+  scrye.setState(P .. "summary", sum)
+  if RICH then rich_head(sum) end
   dirty = {}
 end
 
@@ -507,7 +630,7 @@ scrye.addAlias{ pattern = "^bshud$", regex = true, run = function()
 end }
 
 -- --------------------------------------------------------------- panel
-scrye.addPanel{
+scrye.addPanel(rich_dress{
   title = "Bladesinger",
   width = 430,
   accent = "#AFC2D9",          -- signature: moonlit steel
@@ -520,7 +643,7 @@ scrye.addPanel{
     { title = "Runes", widgets = { { type = "text", bind = P .. "runes" } } },
     { title = "Setup", widgets = { { type = "text", bind = P .. "setup" } } },
   },
-}
+})
 
 -- ------------------------------------------------------------------ init
 for s in pairs(BUILDERS) do dirty[s] = true end

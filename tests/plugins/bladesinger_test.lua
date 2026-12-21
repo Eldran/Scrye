@@ -75,12 +75,22 @@ local function fresh_client()
   clock = 1000000
   scrye = {
     id = "3s-bladesinger",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
+    tape = (function() TAPES = TAPES or {} ; TAPES[#TAPES + 1] = {} ; return #TAPES end)(),
     print = function(x) printed[#printed + 1] = tostring(x) end,
     json = { decode = decode },
-    onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
+    -- every message a hook is handed goes on this client's tape, for the drawn-panel replay at the end
+    onGmcp = function(pkg, fn)
+      local tape = TAPES[#TAPES]
+      gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = function(j)
+        local last = tape[#tape]
+        if not (last and last[1] == pkg and last[2] == j) then tape[#tape + 1] = { pkg, j } end
+        return fn(j)
+      end }
+    end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addPanel = function(pn) panel = pn end,
-    setState = function(k, v) state[k] = v end,
+    setState = function(k, v) state[k] = v ; if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end end,
     getState = function(k) return state[k] end,
     after = function(d, fn) next_id = next_id + 1; timers[next_id] = fn; return next_id end,
     every = function() return 0 end,
@@ -355,6 +365,67 @@ check(at(st("status"), "a@@{error}b") and at(st("setup"), "x@@y"), "@ in server 
 check(at(line_of(st("status"), "Nekra  "), "Nekra        0"), "a pool with no maximum is just its number")
 gmcp("Guild.Extra", '{ "guild": "bladesinger", "full": 1, "runes": { "p@{error}q": 3, "nested": { "a": 1 } } }'); fire_timers()
 check(at(st("runes"), "p@@{error}q") and not at(st("runes"), "nested"), "runes: a name is escaped, a table is not a count")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the fullest run of messages the
+-- suite fed (taped by the client above) is played again to the plugin loaded on a 1.26 host.
+do
+  local PRE = "plugin.3s-bladesinger."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  -- the older host, as the suite left it
+  local old_tabs, old_text, drawn_keys = #panel.tabs, count(panel, "text"), 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text >= 1 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps the text panel and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+
+  local best = {}
+  for _, t in ipairs(TAPES) do if #t > #best then best = t end end
+  local function replay(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(best) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end end
+    if fire_timers then fire_timers() end
+  end
+  replay(nil)
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+  replay("1.26")
+
+  check(#panel.tabs == old_tabs, "drawn: the same tabs (" .. #panel.tabs .. "/" .. old_tabs .. ")")
+  local stray = 0
+  for k, v in pairs(text) do if state[k] ~= v then stray = stray + 1 end end
+  check(stray == 0 and #best > 0, "drawn: every text page reads exactly as it does on an older host (" .. stray .. " differ)")
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  -- every text page became a meter list over a striped list, and the summary a heading
+  local pages = 0
+  walk(panel, function(w, t)
+    if w.type == "text" and tostring(w.bind):find(PRE, 1, true) == 1 and not tostring(w.bind):find(PRE .. "r.", 1, true) then pages = pages + 1 end
+  end)
+  check(pages == 0 and count(panel, "entries") == 5 and count(panel, "meters") == 4 and count(panel, "gauge") == 0,
+        "drawn: no text page is left - 5 lists, 4 meter lists (" .. count(panel, "entries") .. "/" .. count(panel, "meters") .. ")")
+  for _, t in ipairs(panel.tabs) do
+    local m, e
+    for _, w in ipairs(t.widgets) do
+      if w.type == "meters" then m = w elseif w.type == "entries" and w.style == "compact" then e = w end
+    end
+    check(m and e and m.bind:gsub("%.m%.", ".r.") == e.bind, "drawn: tab " .. t.title .. " has its meters over its list")
+  end
+  check(has_line("m.status", "Nekra\t5100\t5100\t5,100 / 5,100\t#4A1F7A\t#D9B8FF"), "drawn: a pool is a meter in its own two shades, the cells of the text bar gone from the caption (" .. shown("m.status") .. ")")
+  check(has_line("m.status", "Blur reset\t50.9\t100\t50.9%\t#3A4658\t#D6E2F2"), "drawn: the reset clocks are meters (" .. shown("m.status") .. ")")
+  check(has_line("m.guild", "Progress\t22.792965250965\t100\t22.8%\t#1E5A3A\t#A8F0C0"), "drawn: the guild level's progress too (" .. shown("m.guild") .. ")")
+  check(has_line("r.status", "HP\trunes @{dim}0@{} · max 300\t0\t"), "drawn: a regeneration row: runes and max as the note, what is in use as the figure (" .. shown("r.status") .. ")")
+  check(tostring(state[PRE .. "r.status"] or ""):find("in use", 1, true) == nil, "drawn: the regeneration table's column header is not drawn (" .. shown("r.status") .. ")")
+  HOST_API = nil
+end
 
 print(string.format("bladesinger_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
