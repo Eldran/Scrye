@@ -1208,6 +1208,247 @@ local function best_tab_lines()
   return out
 end
 
+-- ================================================================ the drawn panel
+-- Plugin API 1.26 brought striped lists whose rows can sit under headings, carry sub-rows,
+-- and have lines of text open under them. On a Scrye that has them the five tabs are built
+-- from those, each bound to its own state key (h.* Here, a.* Area, b.* Best, i.* Items,
+-- n.* Notes); the text pages above are still written, and an older Scrye shows them.
+--
+-- A key holds rows of tab-separated fields: '# ' starts a heading, '> ' a sub-row, and
+-- '| ' a line of text under the row above - which is how a monster's entry still opens
+-- under its own row on a click, every link in it (the rooms' route menus, [note], [tag])
+-- as it was. A field may carry markup, so a monster's name is the same link() as on the
+-- text page. Plain words from the game go through tx().
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
+local function flat(x) return (tostring(x or ""):gsub("[\t\r\n]", " ")) end
+local function tx(x) return esc(flat(x)) end
+local function row(...)
+  local f = { ... }
+  for i = 1, #f do f[i] = flat(f[i]) end
+  return table.concat(f, "\t")
+end
+local DOT = " \u{00B7} "
+local function put(key, rows) scrye.setState(P .. key, table.concat(rows, "\n")) end
+
+-- the opened monster's entry as lines of text under its row (the entry without its header)
+local function rich_detail(out, area, e)
+  if not is_sel(area, mob_key(e.name)) then return false end
+  local lines = entry_lines(area, e)
+  for i = 2, #lines do out[#out + 1] = "| " .. flat(lines[i]) end
+  return true
+end
+-- an entry's tags and note as a line of text, in their own colours
+local function rich_yours(out, e)
+  local yt = yours_text(e)
+  if yt then out[#out + 1] = "|    " .. flat(yt) end
+end
+-- "12 kills" at the right of a row, or that it has not been killed
+local function kills_badge(e)
+  if e.kills == 0 then return "not killed", "dim" end
+  return e.kills .. (e.kills == 1 and " kill" or " kills"), ""
+end
+
+local function rich_here()
+  if not HERE.num then
+    scrye.setState(P .. "h.note", "@{dim}waiting for Room.Info@{}")
+    put("h.room", {}); put("h.list", {})
+    return
+  end
+  local area = area_now()
+  put("h.room", { row(tx(HERE.name ~= "" and HERE.name or ("room " .. HERE.num)), tx(area)) })
+  scrye.setState(P .. "h.note", #ROSTER == 0 and "@{dim}no monsters here@{}" or "")
+  local out = {}
+  for _, m in ipairs(ROSTER) do
+    local head = (m.count > 1 and (m.count .. " x ") or "")
+    if IGN[m.key] then
+      out[#out + 1] = row(tx(head .. m.name), "", "ignored", "dim", "dim")
+    else
+      local e = BOOK[area] and BOOK[area][m.key]
+      if not e then
+        out[#out + 1] = row(tx(head .. m.name))
+      else
+        local newly = (e.seen <= 1 and e.kills == 0)
+        local badge, colour = kills_badge(e)
+        if newly then badge, colour = "new", "success" end
+        local bits = {}
+        if not newly then bits[#bits + 1] = "seen " .. e.seen .. "x" end
+        if ME ~= "" and e.kills > 0 then bits[#bits + 1] = N(my(e).kills) .. " yours" end
+        if e.lastkill then bits[#bits + 1] = "last " .. ago(e.lastkill) end
+        out[#out + 1] = row(head .. link(e, area), tx(table.concat(bits, DOT)), badge, colour)
+        if not rich_detail(out, area, e) then
+          -- what a fight with it has been like, then what you wrote about it
+          local fb = fight_brief(my(e))
+          if avg_coins(e) then fb = (fb and (fb .. ", ") or "") .. "~" .. big(avg_coins(e)) .. " coins" end
+          if fb then out[#out + 1] = "|    " .. flat(fb) end
+          rich_yours(out, e)
+        end
+      end
+    end
+  end
+  put("h.list", out)
+end
+
+local function rich_area()
+  if not HERE.num then
+    scrye.setState(P .. "a.note", "@{dim}waiting for Room.Info@{}")
+    scrye.setState(P .. "a.head", ""); scrye.setState(P .. "a.count", ""); put("a.list", {})
+    return
+  end
+  local area = area_now()
+  local list = sorted_entries(area)
+  scrye.setState(P .. "a.note", #list == 0 and ("@{dim}nothing recorded in " .. esc(area) .. " yet@{}") or "")
+  scrye.setState(P .. "a.head", area)
+  scrye.setState(P .. "a.count", #list > 0 and (#list .. (#list == 1 and " monster" or " monsters")) or "")
+  -- a monster a row: seen, then what a kill pays and how long it takes for this character,
+  -- the kills at the right; its tags on a line under it
+  local out = {}
+  for _, it in ipairs(list) do
+    local e = it.e
+    local x, s = avg_xp(my(e)), avg_secs(my(e))
+    local bits = { "seen " .. e.seen }
+    if x then bits[#bits + 1] = big(x) .. " xp" end
+    if s then bits[#bits + 1] = dur(s) end
+    local badge, colour = kills_badge(e)
+    out[#out + 1] = row(link(e, area), tx(table.concat(bits, DOT)), badge, colour)
+    if not rich_detail(out, area, e) and tags_text(e) then out[#out + 1] = "|    " .. flat(tags_text(e)) end
+  end
+  put("a.list", out)
+end
+
+-- the Best tab: an area a heading that opens on a click, its monsters best XP first
+local function rich_best()
+  local areas = {}
+  for a, t in pairs(BOOK) do
+    local list = {}
+    for key, e in pairs(t) do
+      local x = avg_xp(my(e))
+      if x then list[#list + 1] = { key = key, e = e, x = x } end
+    end
+    if #list > 0 then
+      table.sort(list, function(p, q) if p.x ~= q.x then return p.x > q.x end return p.key < q.key end)
+      areas[#areas + 1] = { area = a, list = list, top = list[1].x }
+    end
+  end
+  if #areas == 0 then
+    scrye.setState(P .. "b.note", "@{dim}no kill has been measured" .. (ME ~= "" and (" for " .. esc(ME)) or "")
+      .. " yet - it takes Char.XP and a fight of your own@{}")
+    put("b.list", {})
+    return
+  end
+  scrye.setState(P .. "b.note", "")
+  local top = {}
+  for _, a in ipairs(areas) do
+    local b = base_of(a.area)
+    if not top[b] or a.top > top[b] then top[b] = a.top end
+  end
+  table.sort(areas, function(p, q)
+    local pb, qb = base_of(p.area), base_of(q.area)
+    if pb ~= qb then
+      if top[pb] ~= top[qb] then return top[pb] > top[qb] end
+      return pb < qb
+    end
+    return natural(p.area) < natural(q.area)
+  end)
+  local out = {}
+  for _, a in ipairs(areas) do
+    local open = OPEN[a.area] == true
+    out[#out + 1] = "# " .. row("@{accent,click=mdb fold " .. flat(a.area) .. "}" .. (open and "- " or "+ ") .. tx(a.area) .. "@{}",
+      #a.list .. (#a.list == 1 and " monster" or " monsters") .. DOT .. "best " .. big(a.top) .. " xp")
+    if open then
+      for i = 1, math.min(BEST_ROWS, #a.list) do
+        local it = a.list[i]
+        local e = it.e
+        local s = avg_secs(my(e))
+        local bits = {}
+        if s then bits[#bits + 1] = dur(s) end
+        if s and s > 0 then bits[#bits + 1] = big(it.x / s * 60) .. " xp/min" end
+        if avg_coins(e) then bits[#bits + 1] = big(avg_coins(e)) .. " coins" end
+        out[#out + 1] = row(link(e, a.area), tx(table.concat(bits, DOT)), big(it.x) .. " xp")
+        rich_detail(out, a.area, e)
+      end
+      if #a.list > BEST_ROWS then
+        out[#out + 1] = "|   @{dim}... " .. (#a.list - BEST_ROWS) .. " more: 'mdb best " .. tx(a.area) .. "' prints them all@{}"
+      end
+    end
+  end
+  put("b.list", out)
+end
+
+-- the Items tab: an area a heading (it opens on a click; a search opens every area it finds
+-- something in), an item a row with how often it came, and who gave it as sub-rows
+local function rich_items()
+  local areas = item_areas(QUERY)
+  local head = ""
+  if QUERY ~= "" then
+    local n = 0
+    for _, a in ipairs(areas) do n = n + #a.items end
+    head = "search: @{bold}" .. esc(QUERY) .. "@{}@{dim}  " .. n .. (n == 1 and " item in " or " items in ") .. #areas
+      .. (#areas == 1 and " area" or " areas") .. "@{}  @{accent,click=mdb items -}[show all]@{}"
+  end
+  if #areas == 0 then
+    head = head .. (head ~= "" and "\n" or "") .. (QUERY ~= "" and "@{dim}nothing a monster has given has that in its name@{}"
+      or "@{dim}no items yet - they are booked when you take something after a kill, or a monster leaves it on the floor@{}")
+  end
+  scrye.setState(P .. "i.note", head)
+  local out = {}
+  for _, a in ipairs(areas) do
+    local open = QUERY ~= "" or ITEM_OPEN[a.area] == true
+    local count = #a.items .. (#a.items == 1 and " item" or " items")
+    if QUERY == "" then
+      out[#out + 1] = "# " .. row("@{accent,click=mdb ifold " .. flat(a.area) .. "}" .. (open and "- " or "+ ") .. tx(a.area) .. "@{}", count)
+    else
+      out[#out + 1] = "# " .. row(tx(a.area), count)
+    end
+    if open then
+      for i = 1, math.min(ITEM_ROWS, #a.items) do
+        local it = a.items[i]
+        out[#out + 1] = row(tx(it.name), "", it.n .. "x")
+        for j = 1, math.min(4, #it.mobs) do
+          out[#out + 1] = "> " .. row(link(it.mobs[j].e, a.area), "", it.mobs[j].n .. "x")
+          rich_detail(out, a.area, it.mobs[j].e)
+        end
+        if #it.mobs > 4 then out[#out + 1] = "> " .. row("@{dim}+" .. (#it.mobs - 4) .. " more@{}") end
+      end
+      if #a.items > ITEM_ROWS then
+        out[#out + 1] = "|   @{dim}... " .. (#a.items - ITEM_ROWS) .. " more: search for part of the name@{}"
+      end
+    end
+  end
+  put("i.list", out)
+end
+
+-- every entry with a note or a tag: the monster, its area as the note, what you wrote under it
+local function rich_notes()
+  local list = {}
+  for area, t in pairs(BOOK) do
+    for key, e in pairs(t) do
+      if yours_text(e) ~= nil then list[#list + 1] = { area = area, key = key, e = e } end
+    end
+  end
+  table.sort(list, function(p, q)
+    if p.area ~= q.area then return p.area < q.area end
+    return p.key < q.key
+  end)
+  scrye.setState(P .. "n.note", #list == 0
+    and "@{dim}no notes or tags yet - 'mdb note <name> = <text>' and 'mdb tag <name> = <words>' add them@{}" or "")
+  scrye.setState(P .. "n.count", #list > 0 and (#list .. (#list == 1 and " entry" or " entries")) or "")
+  local out = {}
+  for i = 1, math.min(NOTES_ROWS, #list) do
+    local it = list[i]
+    out[#out + 1] = row(link(it.e, it.area), tx(it.area))
+    if not rich_detail(out, it.area, it.e) then rich_yours(out, it.e) end
+  end
+  if #list > NOTES_ROWS then
+    out[#out + 1] = "|   @{dim}... " .. (#list - NOTES_ROWS) .. " more: 'mdb tagged' prints them all@{}"
+  end
+  put("n.list", out)
+end
+
 local function totals()
   local areas, mobs, kills = 0, 0, 0
   for _, t in pairs(BOOK) do
@@ -1230,6 +1471,9 @@ local function refresh()
   scrye.setState(P .. "best", table.concat(best_tab_lines(), "\n"))
   scrye.setState(P .. "notes", table.concat(notes_lines(nil, NOTES_ROWS), "\n"))
   scrye.setState(P .. "items", table.concat(items_tab_lines(), "\n"))
+  if RICH then
+    rich_here(); rich_area(); rich_best(); rich_items(); rich_notes()
+  end
   PANEL = false
 end
 
@@ -1934,6 +2178,46 @@ scrye.every(1, function()
   if view_dirty then refresh() end
 end)
 
+-- On a Scrye with plugin API 1.26 the five tabs are drawn as lists. A heading with `value`
+-- hides while that state is empty. An older Scrye gets the text panel it always had.
+if RICH then
+  local function list(key) return { type = "entries", bind = P .. key, style = "compact" } end
+  scrye.addPanel{
+    title = "Compendium",
+    width = 440,
+    accent = "#7FA36B",          -- signature: field-guide green
+    tabs = {
+      { title = "Here", widgets = {
+          { type = "entries", bind = P .. "h.room" },
+          { type = "text", bind = P .. "h.note" },
+          list("h.list"),
+          { type = "section", text = "The book", bind = P .. "summary" },
+      } },
+      { title = "Area", widgets = {
+          { type = "entries", bind = P .. "a.head" },
+          { type = "text", bind = P .. "a.note" },
+          { type = "section", text = "Monsters", bind = P .. "a.count", value = P .. "a.list" },
+          list("a.list"),
+      } },
+      { title = "Best", widgets = {
+          { type = "section", text = "XP a kill, by area", value = P .. "b.list" },
+          { type = "text", bind = P .. "b.note" },
+          list("b.list"),
+      } },
+      { title = "Items", widgets = {
+          { type = "input", width = 24, text = "Search items", bind = P .. "itembox",
+            onSubmit = function(text) set_query(text) ; refresh() end },
+          { type = "text", bind = P .. "i.note" },
+          list("i.list"),
+      } },
+      { title = "Notes", widgets = {
+          { type = "section", text = "Notes and tags", bind = P .. "n.count", value = P .. "n.list" },
+          { type = "text", bind = P .. "n.note" },
+          list("n.list"),
+      } },
+    },
+  }
+else
 scrye.addPanel{
   title = "Compendium",
   width = 440,
@@ -1959,6 +2243,7 @@ scrye.addPanel{
     { title = "Notes", widgets = { { type = "text", bind = P .. "notes" } } },
   },
 }
+end
 
 load()
 refresh()

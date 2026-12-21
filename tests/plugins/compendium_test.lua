@@ -129,6 +129,7 @@ local function fresh_client(opts)
     onDisconnect = function(fn) on_disc = fn end,
     onCommand = function(fn) on_cmd = fn end,
     store = make_store(PRIVATE),
+    api = opts.api,           -- nil, as on a Scrye before 1.24: the text panel
   }
   if not opts.no_shared then scrye.shared = make_store(SHARED) end
   if not opts.no_exports then
@@ -1705,6 +1706,136 @@ CLOCK = CLOCK + 30
 line("A rusty key: Ok.")
 tick()
 check(book("Chaos Wastes").kresh.take["rusty key"] == nil, "an 'Ok.' long after the kill is not booked")
+
+-- THE DRAWN PANEL (0.11.0, plugin API 1.26). Every check above ran against a client with
+-- no scrye.api - the text panel. Here the host says 1.26 and the rows the lists are bound
+-- to are read: tab-separated fields, '# ' a heading, '> ' a sub-row, '| ' a line of text
+-- under the row above.
+do
+  local function rows_of(k)
+    local out = {}
+    for l in (st(k) .. "\n"):gmatch("(.-)\n") do
+      if l ~= "" then
+        local f = {}
+        for c in (l .. "\t"):gmatch("(.-)\t") do f[#f + 1] = c end
+        f.line = l
+        out[#out + 1] = f
+      end
+    end
+    return out
+  end
+  local function find(k, needle)
+    for i, f in ipairs(rows_of(k)) do if has(f.line, needle) then return f, i end end
+    return { line = "" }, 0
+  end
+  local function types(tab)
+    local t = {}
+    for _, w in ipairs(tab.widgets) do t[#t + 1] = w.type .. (w.style and ("/" .. w.style) or "") end
+    return table.concat(t, " ")
+  end
+
+  check(panel.tabs[1].widgets[2].type == "text" and state["plugin.3s-compendium.h.list"] == nil,
+        "drawn: a host without scrye.api gets the text panel, and no drawn rows are written")
+  fresh_client({ api = "1.25" })
+  check(panel.tabs[1].widgets[1].type == "value" and state["plugin.3s-compendium.h.list"] == nil, "drawn: API 1.25 is before the drawn widgets")
+
+  fresh_client({ api = "1.26" })
+  check(#panel.tabs == 5 and types(panel.tabs[1]) == "entries text entries/compact section", "drawn: Here is the room, a note, the list: " .. types(panel.tabs[1]))
+  check(types(panel.tabs[4]) == "input text entries/compact", "drawn: Items keeps its search box")
+  check(has(st("h.note"), "waiting for Room.Info") and st("h.list") == "" and st("a.list") == "" and has(st("b.note"), "no kill has been measured"),
+        "drawn: empty - the tabs wait in their own words, no rows")
+
+  room(10, "Pit", "Arena")
+  contents({ { "A troll {wounded}", "monster", 2 }, { "an orc", "monster", 1 } })
+  typed("mdb me Keyser") ; vitals(1000) ; xp(5000) ; view()
+  check(st("h.room") == "Pit\tArena" and st("h.note") == "", "drawn: the room and its area head the Here tab")
+  local t = find("h.list", "|troll}")
+  check(t[1] == "2 x @{accent,click=mdb view Arena|troll}Troll@{}" and t[3] == "new" and t[4] == "success", "drawn: two trolls, the name the same link as on the text page, marked new (" .. t.line .. ")")
+  check(has(st("here"), "2 x @{accent,click=mdb view Arena|troll}Troll@{}"), "drawn: the text page is still written beside it")
+  check(st("a.head") == "Arena" and st("a.count") == "2 monsters" and find("a.list", "|orc}")[3] == "not killed" and find("a.list", "|orc}")[4] == "dim",
+        "drawn: the Area tab lists both, one not killed yet")
+
+  -- a fight and a kill, as in section 20, then coins off the corpse
+  combat("a troll {wounded}", 0) ; vitals(800)
+  CLOCK = CLOCK + 6 ; combat("a troll {wounded}", 3, 60) ; vitals(650) ; vitals(700)
+  CLOCK = CLOCK + 6 ; combat("a troll {badly wounded}", 6, 5) ; vitals(640)
+  death("a troll", "Keyser") ; xp(6200) ; combat(nil)
+  line("coins (1600): Taken.")
+  tick()
+  room(11, "Gate", "Arena") ; contents({})
+  view()
+  check(st("h.list") == "" and has(st("h.note"), "no monsters here") and st("h.room") == "Gate\tArena", "drawn: an empty room says so and lists nothing")
+  room(10, "Pit", "Arena") ; contents({ { "A troll", "monster", 1 } }) ; view()
+  t = find("h.list", "|troll}")
+  check(t[3] == "1 kill" and (t[4] or "") == "" and has(t[2], "seen 2x") and has(t[2], "1 yours") and has(t[2], "last "), "drawn: back again - seen twice, one kill and it was yours (" .. t.line .. ")")
+  local brief = rows_of("h.list")[2]
+  check(brief and has(brief.line, "| ") and has(brief.line, "~1200 xp, 12s") and has(brief.line, "low 64%") and has(brief.line, "coins"),
+        "drawn: what a fight with it is like, on a line under its row (" .. tostring(brief and brief.line) .. ")")
+
+  -- a click opens the whole entry under the row, as text; another closes it
+  typed("mdb view Arena|troll")
+  check(#printed == 0, "drawn: opening an entry prints nothing")
+  local opened = rows_of("h.list")
+  check(has(opened[1][1], "@{accent,bold,click=mdb view Arena|troll}"), "drawn: the opened monster's name is bold")
+  check(#opened > 5 and has(st("h.list"), "| ") and has(st("h.list"), "1 fight measured: 12s and 6 rounds on average") and not has(st("h.list"), "~1200 xp, 12s"),
+        "drawn: its entry is under it as lines of text, in place of the one-line summary")
+  check(has(st("h.list"), "menu=Walk there|mapg go 10;Show the route|mapg path 10,click=mapg path 10}Pit@{}") and has(st("h.list"), "prompt=mdb note troll = }[note]@{}"),
+        "drawn: the entry's own links come along - the room's route menu, [note] and [tag]")
+  for _, f in ipairs(opened) do
+    if f.line:sub(1, 2) ~= "| " and not has(f.line, "|troll}") then check(false, "drawn: an entry line is not a row of its own: " .. f.line) end
+  end
+  check(has(st("a.list"), "1 fight measured"), "drawn: the same monster is open on the Area tab too")
+  typed("mdb view Arena|troll")
+  check(not has(st("h.list"), "1 fight measured") and has(st("h.list"), "~1200 xp, 12s"), "drawn: a second click closes it")
+
+  -- Area: seen, what a kill pays and how long it takes, the kills at the right
+  t = find("a.list", "|troll}")
+  check(t[2] == "seen 2 \u{00B7} 1200 xp \u{00B7} 12s" and t[3] == "1 kill", "drawn: the Area row: " .. t.line)
+
+  -- Best: an area is a heading that opens on a click
+  local bh = rows_of("b.list")
+  check(#bh == 1 and bh[1][1] == "# @{accent,click=mdb fold Arena}+ Arena@{}" and bh[1][2] == "1 monster \u{00B7} best 1200 xp" and st("b.note") == "",
+        "drawn: Best is one heading an area, closed (" .. bh[1].line .. ")")
+  typed("mdb fold Arena")
+  bh = rows_of("b.list")
+  check(#bh == 2 and has(bh[1][1], "}- Arena@{}") and has(bh[2][1], "click=mdb view Arena|troll}Troll") and bh[2][3] == "1200 xp"
+        and has(bh[2][2], "12s") and has(bh[2][2], "6000 xp/min") and has(bh[2][2], "coins"), "drawn: opened, its monsters with XP at the right (" .. bh[2].line .. ")")
+  typed("mdb fold Arena")
+  check(#rows_of("b.list") == 1, "drawn: and closed again")
+
+  -- Items: an area a heading, an item a row, who gave it as sub-rows; a search opens what it finds
+  local ih = rows_of("i.list")
+  check(#ih == 1 and ih[1][1] == "# @{accent,click=mdb ifold Arena}+ Arena@{}" and ih[1][2] == "1 item" and st("i.note") == "", "drawn: Items is one heading an area (" .. ih[1].line .. ")")
+  typed("mdb ifold Arena")
+  ih = rows_of("i.list")
+  check(#ih == 3 and ih[2][1] == "Coins" and ih[2][3] == "1x" and ih[3][1] == "> @{accent,click=mdb view Arena|troll}Troll@{}" and ih[3][3] == "1x",
+        "drawn: opened - the item, then the monster that gave it as a sub-row (" .. ih[3].line .. ")")
+  typed("mdb ifold Arena")
+  typed("mdb items coin")
+  ih = rows_of("i.list")
+  check(ih[1][1] == "# Arena" and #ih == 3 and has(st("i.note"), "search: @{bold}coin@{}") and has(st("i.note"), "click=mdb items -}[show all]"),
+        "drawn: a search opens every area it finds something in, and says how to end it")
+  typed("mdb items sword")
+  check(st("i.list") == "" and has(st("i.note"), "nothing a monster has given has that in its name"), "drawn: a search that finds nothing says so")
+  typed("mdb items -")
+
+  -- Notes: what you wrote, in its own colours, on a line under the monster
+  check(st("n.list") == "" and has(st("n.note"), "no notes or tags yet") and st("n.count") == "", "drawn: no notes yet")
+  typed("mdb note troll = hits hard") ; typed("mdb tag troll = avoid quest")
+  local nr = rows_of("n.list")
+  check(#nr == 2 and has(nr[1][1], "click=mdb view Arena|troll}Troll") and nr[1][2] == "Arena" and st("n.count") == "1 entry" and st("n.note") == "",
+        "drawn: a noted monster with its area")
+  check(nr[2].line:sub(1, 2) == "| " and has(nr[2].line, "@{error}avoid@{}") and has(nr[2].line, "@{info}quest@{}") and has(nr[2].line, "hits hard"),
+        "drawn: its tags and note under it, the tag that warns in red (" .. nr[2].line .. ")")
+  check(has(st("h.list"), "@{error}avoid@{}") and has(st("a.list"), "@{error}avoid@{}"), "drawn: and wherever the monster is listed")
+
+  -- a name from the game with a tab or an '@' in it stays one field of plain words
+  room(12, "Odd\tRoom", "Arena") ; contents({ { "Mail@Bot", "monster", 1 } }) ; view()
+  check(st("h.room") == "Odd Room\tArena", "drawn: a tab in a room's name is flattened")
+  check(has(rows_of("h.list")[1][1], "Mail@@Bot@{}"), "drawn: an '@' in a monster's name is escaped (" .. rows_of("h.list")[1].line .. ")")
+  room(13, "Lab@7", "Arena") ; contents({}) ; view()
+  check(st("h.room") == "Lab@@7\tArena", "drawn: ...and in a room's name, so it is never read as markup")
+end
 
 print(pass .. " passed, " .. fail .. " failed")
 os.exit(fail == 0 and 0 or 1)
