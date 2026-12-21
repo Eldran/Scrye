@@ -2734,6 +2734,189 @@ local function roster_rows()
   return table.concat(rows, "\n")
 end
 
+-- ================================================================ the drawn panel
+-- Plugin API 1.26 brought widgets that are not tables of text: a heading with a badge,
+-- tiles, striped lists and section headings. On a Scrye that has them the panel below is
+-- re-dressed in those (see build_panel) and the rows they are bound to are written here,
+-- under r.*. Nothing about the patrol changes: every row is derived from what draw() has
+-- just published for the plain panel, in the same order - so a row's index means what it
+-- always meant to the click and menu callbacks - and a key is only written when its source
+-- changed, because draw() runs often and in a fight.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
+local rich_last = {}
+local function rset(key, value)
+  if rich_last[key] ~= value then rich_last[key] = value ; scrye.setState(P .. key, value) end
+end
+-- a field is read as markup by the host: an '@' from the game is doubled, a tab flattened
+local function rtx(x) return (tostring(x or ""):gsub("[\t\r\n]", " "):gsub("@", "@@")) end
+local function rget(key) return tostring(scrye.getState(P .. key) or "") end
+local function rlines(text)
+  local out = {}
+  for l in (text .. "\n"):gmatch("(.-)\n") do if l ~= "" then out[#out + 1] = l end end
+  return out
+end
+local function rfields(l)
+  local f = {}
+  for c in (l .. "\t"):gmatch("(.-)\t") do f[#f + 1] = c end
+  return f
+end
+
+local VERDICT_COLOR = { fighting = "error", next = "success", party = "info", excluded = "dim",
+  ["pass room"] = "dim", ["avoid tag"] = "warning", ["gave up"] = "warning", ["no keyword"] = "warning",
+  ["stranger - hands off"] = "warning" }
+local MOOD_WORD = { travel = "travelling", off = "off", fight = "fighting", hold = "holding", patrol = "patrolling" }
+
+-- One of the plain panel's lists as list rows. The plain table says "(nothing - ...)" in a
+-- row of its own when the list is empty; here that sentence goes under an empty list as a
+-- dim hint, so a click never lands on a row that is not an entry.
+local function rich_list(key)
+  local src = rget(key)
+  if rich_last["src." .. key] == src then return end
+  rich_last["src." .. key] = src
+  local bare = src:gsub("\t+$", "")
+  if not bare:find("\n", 1, true) and bare:sub(1, 1) == "(" and bare:sub(-1) == ")" then
+    scrye.setState(P .. "r." .. key, "")
+    scrye.setState(P .. "r." .. key .. "_hint", "@{dim}" .. rtx(bare:sub(2, -2)) .. "@{}")
+    return
+  end
+  local rows = {}
+  for _, l in ipairs(rlines(src)) do
+    local f = rfields(l)
+    for i = 1, #f do f[i] = rtx(f[i]) end
+    rows[#rows + 1] = table.concat(f, "\t")
+  end
+  scrye.setState(P .. "r." .. key, table.concat(rows, "\n"))
+  scrye.setState(P .. "r." .. key .. "_hint", "")
+end
+local RICH_LISTS = { "neverlist", "partylist", "exlist", "preferlist", "alwayslist", "afterlist", "nolootlist", "rotalist", "rules" }
+
+local function rich_draw()
+  -- what the patrol is doing: a heading, what goes with it under it, the mood as a badge
+  local title, sub = "Off", {}
+  if T.going then
+    title = "Travelling to " .. tostring(T.going)
+  elseif S.on then
+    title = (S.seek and ("Seeking " .. tostring(S.seek) .. " in ") or "Patrolling ") .. tostring(S.lock)
+    if S.paused then sub[#sub + 1] = "paused" end
+    if S.fighting then sub[#sub + 1] = "combat" end
+    if B.resting then sub[#sub + 1] = "resting" end
+  elseif here and G[here] then
+    title = tostring(G[here].name)
+    sub[#sub + 1] = "#" .. here
+    sub[#sub + 1] = tostring(G[here].area)
+    if S.lock then sub[#sub + 1] = area_rooms(S.lock) .. " room(s) ready - set Mobs, then Start" end
+  end
+  local m = mood()
+  rset("r.status", rtx(title) .. "\t" .. rtx(table.concat(sub, " \u{00B7} ")) .. "\t" .. (MOOD_WORD[m] or m) .. "\t" .. (MOOD_COLOR[m] or "dim"))
+  rset("r.target", (B.hunting and B.target) and (rtx(B.target.name) .. "\t\tfighting\terror\terror") or "")
+
+  -- the roster: one row a line of the plain one, so index -> roster_names[index] still holds
+  local src = rget("roster")
+  if rich_last["src.roster"] ~= src then
+    rich_last["src.roster"] = src
+    local rows = {}
+    for _, l in ipairs(rlines(src)) do
+      local f = rfields(l)
+      local n = tonumber(f[2]) or 1
+      rows[#rows + 1] = rtx(f[1]) .. "\t" .. (n > 1 and ("x " .. n) or "") .. "\t" .. rtx(f[3]) .. "\t" .. (VERDICT_COLOR[f[3] or ""] or "")
+    end
+    scrye.setState(P .. "r.roster", table.concat(rows, "\n"))
+  end
+
+  -- the counters: the four that are a number as tiles, the rest as a list; one that has
+  -- nothing to say ("-") is left out
+  src = rget("counters")
+  if rich_last["src.counters"] ~= src then
+    rich_last["src.counters"] = src
+    local tiles, facts = {}, {}
+    for i, l in ipairs(rlines(src)) do
+      local f = rfields(l)
+      if i <= 4 then tiles[#tiles + 1] = rtx(f[1]) .. "\t" .. rtx(f[2])
+      elseif f[2] ~= "-" and f[2] ~= "" then facts[#facts + 1] = rtx(f[1]) .. "\t" .. rtx(f[2]) end
+    end
+    scrye.setState(P .. "r.tiles", table.concat(tiles, "\n"))
+    scrye.setState(P .. "r.facts", table.concat(facts, "\n"))
+  end
+
+  -- the kill log: the mob, its average fight and what the last one paid, the kills at the right
+  src = rget("killlog")
+  if rich_last["src.killlog"] ~= src then
+    rich_last["src.killlog"] = src
+    local bare = src:gsub("\t+$", "")
+    if bare:sub(1, 1) == "(" and not bare:find("\n", 1, true) then
+      scrye.setState(P .. "r.killlog", "")
+      scrye.setState(P .. "r.killlog_hint", "@{dim}" .. rtx(bare:sub(2, -2)) .. "@{}")
+    else
+      local rows = {}
+      for _, l in ipairs(rlines(src)) do
+        local f = rfields(l)
+        local bits = {}
+        if f[3] and f[3] ~= "-" then bits[#bits + 1] = f[3] end
+        if f[4] and f[4] ~= "-" then bits[#bits + 1] = f[4] .. " xp" end
+        rows[#rows + 1] = rtx(f[1]) .. "\t" .. rtx(table.concat(bits, " \u{00B7} ")) .. "\t" .. rtx(f[2])
+      end
+      scrye.setState(P .. "r.killlog", table.concat(rows, "\n"))
+      scrye.setState(P .. "r.killlog_hint", "")
+    end
+  end
+  rset("r.klview", KLV == "session" and "this session" or "all time")
+
+  for _, key in ipairs(RICH_LISTS) do rich_list(key) end
+end
+
+-- The plain panel's widgets, re-dressed for a host that draws: the status label becomes a
+-- heading with the mood as its badge, the target a card, the counters tiles and a list, and
+-- every one-column table a section heading over a striped list - with the same callbacks,
+-- which is why this works on the spec rather than being a second panel to keep in step.
+local function rich_dress(spec)
+  spec.width = 380
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    local function add(w) out[#out + 1] = w end
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(#P + 1) or ""
+      if w.type == "label" and key == "status" then
+        add({ type = "entries", bind = P .. "r.status" })
+      elseif w.type == "value" and key == "target" then
+        add({ type = "section", text = "Target", value = P .. "r.target" })
+        add({ type = "entries", bind = P .. "r.target", style = "card" })
+      elseif w.type == "table" and key == "roster" then
+        add({ type = "section", text = "In the room", value = P .. "r.roster" })
+        add({ type = "entries", bind = P .. "r.roster", style = "compact", onRowClick = w.onRowClick, onRowMenu = w.onRowMenu })
+      elseif w.type == "list" and key == "counters" then
+        add({ type = "section", text = "Session" })
+        add({ type = "stats", bind = P .. "r.tiles" })
+        add({ type = "entries", bind = P .. "r.facts", style = "compact" })
+      elseif w.type == "text" and key == "klplace" then
+        add({ type = "section", text = "Kill log", bind = P .. "r.klview" })
+        add(w)
+      elseif w.type == "value" and key == "klview" then
+        -- said on the Kill log heading
+      elseif w.type == "table" and key == "killlog" then
+        add({ type = "entries", bind = P .. "r.killlog", style = "compact" })
+        add({ type = "text", bind = P .. "r.killlog_hint" })
+      elseif w.type == "table" then
+        -- "Never attacked anywhere (click to allow)" -> the heading and its tip
+        local head = type(w.columns) == "table" and tostring(w.columns[1] or "") or ""
+        local name, tip = head:match("^(.-)%s*%((.-)%)%s*$")
+        scrye.setState(P .. "r." .. key .. "_tip", tip or "")
+        add({ type = "section", text = name or head, bind = P .. "r." .. key .. "_tip" })
+        add({ type = "entries", bind = P .. "r." .. key, style = "compact", onRowClick = w.onRowClick, onRowMenu = w.onRowMenu })
+        add({ type = "text", bind = P .. "r." .. key .. "_hint" })
+      else
+        add(w)
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
+end
+
 draw = function()
   local bits = {}
   if T.going then
@@ -2906,6 +3089,7 @@ draw = function()
   local pub = {}
   for _, num in ipairs(rule_rows) do pub[#pub + 1] = num .. ":" .. RR[num] end
   scrye.setState(P .. "roomrules", table.concat(pub, ","))
+  if RICH then rich_draw() end
   local m = mood()
   if m ~= panel_mood and build_panel then panel_mood = m ; build_panel(m) end
 end
@@ -2917,7 +3101,7 @@ end
 -- mood's colour and the Pause button reads "Resume" while paused. Buttons themselves have
 -- no colour in the widget spec, so the line above them carries it.
 build_panel = function(m)
-  scrye.addPanel{
+  local spec = {
   title = "3S Farmer",
   tabs = {
     { title = "Patrol", widgets = {
@@ -3143,6 +3327,7 @@ build_panel = function(m)
     } },
   },
   }
+  scrye.addPanel(RICH and rich_dress(spec) or spec)
 end
 build_panel("off") ; panel_mood = "off"
 

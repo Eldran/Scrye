@@ -131,6 +131,7 @@ local function fresh_client(keep_store)
   if not keep_store then store = {} ; shared = {} end
   scrye = {
     id = "3s-farmer",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(s) printed[#printed + 1] = tostring(s) end,
     notify = function(s) notified[#notified + 1] = tostring(s) end,
     send  = function(s)
@@ -4177,6 +4178,133 @@ do
   state["enemy.name"] = nil
   fire_timers()
   check(asked() == 0, "corpse: a stopped farmer hands nothing over")
+end
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec). On a host with the drawn widgets the same
+-- panel is re-dressed: no tables, the same callbacks, the rows under r.*. Everything above
+-- ran as an older host (no scrye.api) and saw the plain panel - which is the first check.
+do
+  local R = "plugin.3s-farmer.r."
+  local function kinds()
+    local n = {}
+    for _, w in ipairs(pw()) do n[w.type] = (n[w.type] or 0) + 1 end
+    return n
+  end
+  local function bound(key, tab)
+    for ti, t in ipairs(panel.tabs) do
+      if not tab or tab == ti then
+        for _, w in ipairs(t.widgets) do if w.bind == R .. key and w.type ~= "section" and w.type ~= "text" then return w end end
+      end
+    end
+  end
+  local function rows(key)
+    local t = {}
+    for l in ((state[R .. key] or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end
+    return t
+  end
+  local old = kinds()
+  check((old.table or 0) > 5 and not old.entries and not old.stats and not old.section and state[R .. "status"] == nil,
+        "drawn: a host older than 1.26 keeps the plain panel and no r.* row is written")
+
+  HOST_API = "1.26"
+  fresh_client() ; load_plugin()
+  local k = kinds()
+  check(not k.table and not k.list and (k.entries or 0) >= 12 and k.stats == 1 and (k.section or 0) >= 12,
+        "drawn: on 1.26 every table and list is a drawn widget (" .. tostring(k.table) .. "/" .. tostring(k.entries) .. "/" .. tostring(k.section) .. ")")
+  check(#panel.tabs == 3 and panel.tabs[1].title == "Patrol" and panel.tabs[2].title == "Mobs" and panel.tabs[3].title == "Settings",
+        "drawn: the same three tabs")
+  local inputs, buttons = 0, 0
+  for _, w in ipairs(pw()) do
+    if w.type == "input" then inputs = inputs + 1 elseif w.type == "buttonrow" or w.type == "button" then buttons = buttons + 1 end
+  end
+  HOST_API = nil ; fresh_client() ; load_plugin()
+  local oi, ob = 0, 0
+  for _, w in ipairs(pw()) do
+    if w.type == "input" then oi = oi + 1 elseif w.type == "buttonrow" or w.type == "button" then ob = ob + 1 end
+  end
+  check(inputs == oi and buttons == ob and oi > 5, "drawn: no input and no button is lost in the re-dressing (" .. inputs .. "/" .. oi .. ", " .. buttons .. "/" .. ob .. ")")
+
+  HOST_API = "1.26"
+  fresh_client() ; load_plugin()
+  check(state[R .. "status"] == "Off\t\toff\tdim", "drawn: before any room the heading says Off, badge off (" .. tostring(state[R .. "status"]) .. ")")
+  check(state[R .. "target"] == "" , "drawn: no target card while nothing is hunted")
+  -- empty lists: no row to click, the plain panel's sentence as a dim hint under them
+  check(state[R .. "neverlist"] == "" and (state[R .. "neverlist_hint"] or ""):find("^@{dim}nothing %- click a mob's row") ~= nil,
+        "drawn: an empty list has no rows, its sentence is the hint (" .. tostring(state[R .. "neverlist_hint"]) .. ")")
+  check(state[R .. "rules"] == "" and (state[R .. "rules_hint"] or ""):find("right%-click a room on the map") ~= nil,
+        "drawn: the room rules too, though their plain row ends in a tab")
+  check(state[R .. "neverlist_tip"] == "click to allow" and state[R .. "partylist_tip"] == "click to drop",
+        "drawn: the old column header's bracket is the heading's note")
+  local sec
+  for _, w in ipairs(panel.tabs[2].widgets) do if w.type == "section" and w.bind == R .. "neverlist_tip" then sec = w end end
+  check(sec and sec.text == "Never attacked anywhere", "drawn: ...and the rest of it the heading (" .. tostring(sec and sec.text) .. ")")
+
+  explore()
+  check((state[R .. "status"] or ""):find("\toff\tdim$") ~= nil and (state[R .. "status"] or ""):find("^Off") == nil
+        and (state[R .. "status"] or ""):find("#%d+") ~= nil,
+        "drawn: standing in a mapped room the heading is the room, its number and area under it (" .. tostring(state[R .. "status"]) .. ")")
+  farm("start")
+  check((state[R .. "status"] or ""):find("^Patrolling ") ~= nil and (state[R .. "status"] or ""):find("\tpatrolling\tsuccess$") ~= nil,
+        "drawn: started, it says Patrolling <area> with a green badge (" .. tostring(state[R .. "status"]) .. ")")
+  contents('{ "full": 1, "items": [ { "name": "Blob-like abhorrence", "type": "monster" }, { "name": "Blob-like abhorrence", "type": "monster" }, { "name": "A gnome@work", "type": "monster" } ] }')
+  prompt()
+  local ro, plain = rows("roster"), {}
+  for l in ((state["plugin.3s-farmer.roster"] or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then plain[#plain + 1] = l end end
+  check(#ro == #plain and #ro >= 2, "drawn: the roster has a row for each plain one, so an index means the same mob (" .. #ro .. "/" .. #plain .. ")")
+  local blob, gnome
+  for _, l in ipairs(ro) do
+    if l:find("^Blob%-like abhorrence\t") then blob = l end
+    if l:find("gnome", 1, true) then gnome = l end
+  end
+  check(blob and blob:find("^Blob%-like abhorrence\tx 2\t") ~= nil, "drawn: two of a mob read 'x 2' as the row's note (" .. tostring(blob) .. ")")
+  check(blob and (blob:find("\tfighting\terror$") or blob:find("\tnext\tsuccess$")) ~= nil, "drawn: the verdict is the badge, in its colour (" .. tostring(blob) .. ")")
+  check(gnome and gnome:find("gnome@@work\t\t", 1, true) ~= nil, "drawn: an @ in a mob's name is doubled, and one of a kind has no count (" .. tostring(gnome) .. ")")
+  check((state[R .. "target"] or ""):find("\t\tfighting\terror\terror$") ~= nil and (state[R .. "status"] or ""):find("\tfighting\terror$") ~= nil,
+        "drawn: hunting, the target is a red card and the badge says fighting (" .. tostring(state[R .. "target"]) .. ")")
+  -- the callbacks went with the widget: the roster's click and menu, by index
+  local rw = bound("roster", 1)
+  check(rw and rw.type == "entries" and rw.style == "compact" and type(rw.onRowClick) == "function" and type(rw.onRowMenu) == "function",
+        "drawn: the roster list carries the table's click and menu callbacks")
+  local menu = rw.onRowMenu("anything", 1)
+  check(type(menu) == "table" and #menu > 0, "drawn: a right-click on roster row 1 still answers with a menu")
+
+  -- tiles and facts
+  local tiles = rows("tiles")
+  check(#tiles == 4 and tiles[1]:find("^Session\t") and tiles[2]:find("^Rooms\t%d") and tiles[3] == "Kills\t0" and tiles[4]:find("^Kills/h\t"),
+        "drawn: Session, Rooms, Kills and Kills/h are the four tiles (" .. table.concat(tiles, "|") .. ")")
+  for _, l in ipairs(rows("facts")) do
+    check(not l:find("\t%-$"), "drawn: a counter with nothing to say is left off the list (" .. l .. ")")
+  end
+  check(bound("tiles", 1) and bound("tiles", 1).type == "stats" and bound("facts", 1).type == "entries", "drawn: tiles are stats, the rest a list")
+
+  -- a list with entries: rows are the names, the hint goes, the click still removes
+  farm("stop")
+  farm("never gnome")
+  local nv = rows("neverlist")
+  check(#nv == 1 and nv[1] == NV_of()[1] and state[R .. "neverlist_hint"] == "", "drawn: a never-attack entry is a row and the hint is gone (" .. table.concat(nv, "|") .. ")")
+  local nw = bound("neverlist", 2)
+  check(nw and nw.type == "entries" and type(nw.onRowClick) == "function", "drawn: the never list is clickable")
+  nw.onRowClick(nv[1], 1)
+  check(#rows("neverlist") == 0 and #NV_of() == 0 and (state[R .. "neverlist_hint"] or "") ~= "", "drawn: a click on the row allows the mob again, and the hint is back")
+
+  -- the kill log
+  check(state[R .. "killlog"] == "" and (state[R .. "killlog_hint"] or ""):find("no kills") ~= nil, "drawn: an empty kill log is a hint, not a row (" .. tostring(state[R .. "killlog_hint"]) .. ")")
+  check(state[R .. "klview"] == "this session" or state[R .. "klview"] == "all time", "drawn: the Kill log heading says which view (" .. tostring(state[R .. "klview"]) .. ")")
+  fire_trigger("dealt the killing blow", "You", "a small cur")
+  tick() ; tick()
+  fire_trigger("dealt the killing blow", "You", "a small cur")
+  local kl = rows("killlog")
+  check(#kl >= 1 and state[R .. "killlog_hint"] == "", "drawn: with a kill the log has rows and no hint")
+  local cur
+  for _, l in ipairs(kl) do if l:find("^Small cur\t") then cur = l end end
+  check(cur and cur:find("\t2$") ~= nil and not cur:find("\t%-\t") and not cur:find("^Small cur\t%-"),
+        "drawn: the kills are the figure at the right, and a missing average is not a dash in the note (" .. tostring(cur) .. ")")
+  check(cur and select(2, cur:gsub("\t", "")) == 2, "drawn: a log row is mob, note, kills - three fields, the note there even when empty (" .. tostring(cur) .. ")")
+  local plain_kl = state["plugin.3s-farmer.killlog"] or ""
+  local xp = plain_kl:match("Small cur\t2\t[^\t]*\t([^\t\n]*)")
+  check(xp == "-" or xp == "" or (cur and cur:find(xp .. " xp", 1, true) ~= nil), "drawn: what the last one paid reads '<n> xp' (" .. tostring(cur) .. ")")
+  HOST_API = nil
 end
 
 print(string.format("%d passed, %d failed", pass, fail))
