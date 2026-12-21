@@ -32,6 +32,13 @@ public sealed class WasmPluginRuntime : IPluginRuntime
     // explicitly thread-safe. Stores (per-plugin) set how many ticks a call may span.
     private const int EpochTickMs = 25;
     private const ulong DeadlineTicks = 4;            // ≈ 100 ms per host→guest call
+    // scrye_init gets two seconds, not the dispatch budget. It runs once, at load, and it is the
+    // call that pays for everything cold: the first use of every host import (each one a
+    // delegate the JIT has yet to compile), the plugin's data files off disk, its first
+    // allocations. The budget counts wall-clock time, host side included, so on a busy
+    // two-core machine a perfectly healthy init overran the old 400 ms and was trapped as if
+    // it were spinning (windows-latest, 21 Dec 2026). An init that really spins still traps.
+    private const ulong InitDeadlineTicks = 80;       // ≈ 2 s, once per load
     private const long MaxMemoryBytes = 64L * 1024 * 1024;
 
     private static readonly Lazy<Engine> SharedEngine = new(() =>
@@ -158,7 +165,7 @@ public sealed class WasmPluginRuntime : IPluginRuntime
         if (version != 1)
             throw new InvalidOperationException($"module speaks scrye-wasm-abi v{version}; this build speaks v1");
 
-        _store.SetEpochDeadline(DeadlineTicks * 4);    // init gets a little longer than a dispatch
+        _store.SetEpochDeadline(InitDeadlineTicks);    // see the constant: init pays for everything cold
         // Counted as a host→guest call, so a hook init triggers re-entrantly (an emit reaching
         // its own on_event) shares init's deadline instead of re-arming it (see CallHook).
         _callDepth++;
