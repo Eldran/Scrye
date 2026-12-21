@@ -242,5 +242,107 @@ check(st("hp") == "", "garbage: ignored")
 -- 11. THE PROPERTY: nothing here ever sends a command
 check(scrye.send == nil, "the client stub has no send, and the plugin never asked for one")
 
+-- 12. the drawn panel (plugin API 1.26). The client above has no scrye.api, so every check
+-- so far ran against the gauges, text and tables. Here the host says 1.26 and the same
+-- capture fills the rows the section / meters / stats / entries widgets are bound to.
+local function fields(text, n)
+  local i = 0
+  for l in (text .. "\n"):gmatch("(.-)\n") do
+    i = i + 1
+    if i == n then
+      local f = {}
+      for c in (l .. "\t"):gmatch("(.-)\t") do f[#f + 1] = c end
+      return f
+    end
+  end
+  return {}
+end
+local function count(text) local n = 0; for _ in text:gmatch("[^\n]+") do n = n + 1 end return n end
+local function types(tab)
+  local t = {}
+  for _, w in ipairs(tab.widgets) do t[#t + 1] = w.type .. (w.style and ("/" .. w.style) or "") end
+  return table.concat(t, " ")
+end
+local function has_text(text, needle) return text:find(needle, 1, true) ~= nil end
+
+check(panel.tabs[1].widgets[2].type == "gauge" and state["plugin.3s-merc.s.bars"] == nil,
+      "a host without scrye.api gets the gauges, and no drawn rows are written")
+fresh_client(); scrye.api = "1.25"; dofile(PLUGIN); fire_timers()
+check(panel.tabs[1].widgets[2].type == "gauge" and panel.tabs[3].widgets[2].type == "table", "API 1.25 is before the drawn widgets: gauges and tables")
+
+fresh_client(); scrye.api = "1.26"; dofile(PLUGIN); fire_timers()
+check(types(panel.tabs[1]) == "text entries meters section entries/card meters section stats section stats/compact", "Status is drawn: " .. types(panel.tabs[1]))
+check(types(panel.tabs[2]) == "text section meters stats section entries/compact section stats", "Stats is drawn: " .. types(panel.tabs[2]))
+check(types(panel.tabs[3]) == "text section entries/compact" and types(panel.tabs[4]) == "text section entries/compact" and #panel.tabs == 4, "Talents and Skills are lists")
+check(has_text(st("s.note"), "waiting for Merc.Info") and has_text(st("s.note"), "hired") and st("s.who") == "" and st("s.bars") == "",
+      "before the feed: the waiting lines, and no rows")
+check(st("t.on") == "" and st("a.on") == "" and st("k.on") == "" and has_text(st("t.note"), "Merc.Stats"), "before the feed the other tabs wait too, their headings hidden")
+
+gmcp("Merc.Info", INFO_FULL); gmcp("Merc.Vitals", VIT_FULL); gmcp("Merc.Stats", STATS_FULL)
+gmcp("Merc.Talents", TAL_FULL); gmcp("Merc.Skills", SKL_FULL); fire_timers()
+check(st("s.note") == "" and has_text(st("status"), "-- Stabby --"), "the feed in: no note, and the text page is still written (mhud prints it)")
+local who = fields(st("s.who"), 1)
+check(who[1] == "Stabby" and has_text(who[2], "offensive") and has_text(who[2], "Edged") and who[3] == "following" and who[4] == "success",
+      "who: Stabby, offensive, Edged, and a badge that it follows (capture)")
+local b = fields(st("s.bars"), 1)
+check(b[1] == "HP" and b[2] == "19000" and b[3] == "19000" and b[4] == "19,000 / 19,000" and b[7] == "success", "HP 19,000 / 19,000 as a bar (capture)")
+b = fields(st("s.bars"), 2)
+check(b[1] == "Stamina" and b[2] == "264" and has_text(b[4], "264 / 264") and has_text(b[4], "+13"), "stamina with its regen beside it (capture)")
+b = fields(st("s.bars"), 3)
+check(b[1] == "Action pts" and has_text(b[4], "125 / 125") and has_text(b[4], "+10") and count(st("s.bars")) == 3, "action points, three bars in all (capture)")
+check(st("s.target") == "" and st("s.targethp") == "", "no target: no card and no bar, so the Target heading is hidden")
+check(has_text(st("s.levels"), "Permanent\t75/150\nThis hire\t1/30\nEffective\t75"), "levels as tiles: 75/150, 1/30 this hire, 75 effective (capture)")
+check(has_text(st("s.raw"), "status\t1") and has_text(st("s.raw"), "theme\tentropy herald") and not has_text(st("s.raw"), "abils"), "the fields nobody has named yet, raw; an empty abils is left out")
+
+-- THE DELTA MERGES here too: a round's {stam, target, target_hp} must not cost hp_max
+gmcp("Merc.Vitals", '{ "stam": 120, "target": "A small cur {somewhat chaotic}", "target_hp": 62 }'); fire_timers()
+b = fields(st("s.bars"), 1)
+check(b[2] == "19000" and b[3] == "19000", "a delta of stam and target leaves the HP bar standing")
+b = fields(st("s.bars"), 2)
+check(b[2] == "120" and b[3] == "264" and b[7] == "warning", "stamina 120 / 264 is amber")
+local t = fields(st("s.target"), 1)
+check(t[1] == "A small cur" and t[3] == "62% left" and t[4] == "warning" and t[5] == "error", "the target as a card: the name without its qualifier, 62% left")
+t = fields(st("s.targethp"), 1)
+check(t[1] == "Health" and t[2] == "62" and t[3] == "100", "and its health as a bar")
+gmcp("Merc.Vitals", '{ "target": "", "target_hp": 0, "dormant": 1 }'); fire_timers()
+check(st("s.target") == "" and st("s.targethp") == "", "the fight over, the card and bar go")
+who = fields(st("s.who"), 1)
+check(who[3] == "dormant" and who[4] == "warning", "a dormant merc says so on its badge, ahead of following")
+gmcp("Merc.Vitals", '{ "dormant": 0 }'); gmcp("Merc.Info", '{ "follow": 0 }'); fire_timers()
+who = fields(st("s.who"), 1)
+check(who[3] == "not following" and who[4] == "warning", "told to stay, the badge is amber")
+
+-- Stats
+local x = fields(st("t.xp"), 1)
+check(x[1] == "Permanent" and x[3] == "76243" and has_text(x[4], "/ 76,243") and st("t.on") == "1", "permanent xp against what the next level costs (capture)")
+check(has_text(st("t.points"), "Skill points\t42\tsuccess"), "42 unspent skill points, green because there are some (capture)")
+local r = fields(st("t.session"), 1)
+check(r[1] == "Rounds" and r[2] == "lifetime 1,497,368" and r[3] == "0" and count(st("t.session")) == 5, "session rounds at the right, the lifetime figure as the note (capture)")
+check(st("t.spent_note") == "28,119,084 total" and has_text(st("t.spent"), "Boost\t21,133,479\nSkills\t4,948,955\nTalents\t2,036,650"),
+      "spent: the total on the heading, its three parts as tiles (capture)")
+
+-- Talents: the table's order and states, as rows with a badge
+check(st("a.head") == "5 free \u{00B7} 10 allocated \u{00B7} next 640,090", "the Talents heading: " .. st("a.head"))
+local a1, a2, a4 = fields(st("a.list"), 1), fields(st("a.list"), 2), fields(st("a.list"), 4)
+check(a1[1] == "bandage" and a1[2] == "level 1" and a1[3] == "open" and a1[4] == "info", "an open talent: its level gate and a blue badge")
+check(a2[1] == "critical" and has_text(a2[2], "10 pts") and has_text(a2[2], "eff 10") and a2[3] == "trained" and a2[4] == "success", "a trained talent: its points, its effect, green")
+check(a4[1] == "rend" and a4[2] == "level 90" and a4[3] == "locked" and a4[4] == "dim" and a4[5] == "dim" and count(st("a.list")) == 5, "a talent past the level is locked and dim, name and all")
+
+-- Skills: trained first with the effective value at the right, the rest dim
+local k1, k5 = fields(st("k.list"), 1), fields(st("k.list"), 5)
+check(k1[1] == "attacks" and k1[2] == "" and k1[3] == "10" and (k1[5] or "") == "", "a trained skill: its effective value, no raw note while the two agree (capture)")
+check(k5[1] == "ability boost" and (k5[3] or "") == "" and k5[5] == "dim" and count(st("k.list")) == 13, "an untrained skill is dim and has no figure")
+gmcp("Merc.Skills", '{ "attacks": { "eff": 12, "raw": 10 } }'); fire_timers()
+k1 = fields(st("k.list"), 1)
+check(k1[1] == "attacks" and k1[2] == "raw 10" and k1[3] == "12", "a bonus makes raw and effective differ: both are shown (SYNTHETIC)")
+check(has_text(st("k.head"), "42 free"), "the Skills heading carries the free points")
+
+-- a reconnect without the merc starts over
+for _, h in ipairs(connect_hooks) do h() end
+fire_timers()
+check(st("s.who") == "" and st("s.bars") == "" and st("s.levels") == "" and st("a.list") == "" and st("k.list") == "" and st("t.session") == "",
+      "reconnect: every drawn row is cleared, so the last merc's bars are not shown")
+check(st("s.note"):find("waiting", 1, true) ~= nil and st("a.on") == "" and st("t.spent_on") == "", "reconnect: the waiting lines are back and the headings hidden")
+
 print(string.format("merc_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

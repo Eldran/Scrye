@@ -331,8 +331,206 @@ local function summary()
   return table.concat(bits, "   ")
 end
 
+-- ================================================================ the drawn panel
+-- Plugin API 1.26 brought widgets that are not text: section headings, bars with the number
+-- beside them, tiles and rows with badges. On a Scrye that has them the panel is built from
+-- those, each bound to its own state key (s.* Status, t.* Stats, a.* Talents, k.* Skills);
+-- the text pages above are still written - `mhud` prints one, and an older Scrye shows them
+-- with its gauges and tables. A key holds rows of tab-separated fields, so a tab or a line
+-- break in a name from the game is flattened to a space on the way in.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
+-- a field is read as markup by the host, so an '@' from the game is doubled to stay an '@'
+local function cell(x) return (S(x):gsub("[\t\r\n]", " "):gsub("@", "@@")) end
+local function row(...)
+  local f = { ... }
+  for i = 1, #f do f[i] = cell(f[i]) end
+  return table.concat(f, "\t")
+end
+local function put(key, rows) scrye.setState(P .. key, table.concat(rows, "\n")) end
+
+local G_HP     = { "#1F5A32", "#8FE0A0" }   -- green
+local G_STAM   = { "#6B4A16", "#F2C56B" }   -- the panel's bronze
+local G_AP     = { "#1F4670", "#9CCBFF" }   -- steel blue
+local G_TARGET = { "#6E1616", "#FF9A8A" }   -- the enemy's red
+local G_XP     = { "#4A3F6B", "#C9B8F2" }   -- violet
+
+-- a pool as a bar: "cur / max" beside it in the colour of how full it is
+local function pool_meter(label, cur, max, g, extra)
+  cur, max = N(cur), N(max)
+  if max <= 0 then return row(label, 0, 100, comma(cur) .. (extra or ""), g[1], g[2]) end
+  local pct = math.floor(cur * 100 / max)
+  return row(label, cur, max, comma(cur) .. " / " .. comma(max) .. (extra or ""), g[1], g[2], pctcol(pct))
+end
+
+local function rich_status()
+  local have = has(VIT, "hp") or has(INFO, "merc")
+  scrye.setState(P .. "s.note", have and "" or
+    (col("dim", "waiting for Merc.Info / Merc.Vitals...") .. "\n"
+     .. col("dim", "nothing arrives until a mercenary is hired and with you")))
+
+  -- who: the name large, class and weapon type under it, and a badge for what it is doing
+  local who = {}
+  if have then
+    local sub = {}
+    if has(INFO, "class") then sub[#sub + 1] = words(INFO.class) end
+    if has(INFO, "dtype") then sub[#sub + 1] = S(INFO.dtype) end
+    local badge, colour = "", ""
+    if N(VIT.dormant) > 0 then badge, colour = "dormant", "warning"
+    elseif has(INFO, "follow") then
+      if N(INFO.follow) > 0 then badge, colour = "following", "success" else badge, colour = "not following", "warning" end
+    end
+    who[1] = row(name() ~= "" and name() or "Mercenary", table.concat(sub, " \u{00B7} "), badge, colour)
+  end
+  put("s.who", who)
+
+  local bars = {}
+  if has(VIT, "hp") then bars[#bars + 1] = pool_meter("HP", VIT.hp, VIT.hp_max, G_HP) end
+  if has(VIT, "stam") then
+    bars[#bars + 1] = pool_meter("Stamina", VIT.stam, VIT.stam_max, G_STAM,
+                                 has(VIT, "stam_regen") and ("   +" .. S(VIT.stam_regen)) or nil)
+  end
+  if has(VIT, "ap") then
+    bars[#bars + 1] = pool_meter("Action pts", VIT.ap, VIT.ap_max, G_AP,
+                                 has(VIT, "ap_regen") and ("   +" .. S(VIT.ap_regen)) or nil)
+  end
+  put("s.bars", bars)
+
+  -- the merc's own enemy: a card and a bar while it has one, nothing while it has not
+  local target, tbar = {}, {}
+  local tn = plain(VIT.target)
+  if tn ~= "" then
+    local left = N(VIT.target_hp)
+    target[1] = row(tn, "", left .. "% left", pctcol(left, false), "error")
+    tbar[1] = row("Health", math.max(0, math.min(100, left)), 100, left .. "%", G_TARGET[1], G_TARGET[2])
+  end
+  put("s.target", target)
+  put("s.targethp", tbar)
+
+  -- levels: permanent against its cap, this hire against its own, and the effective one
+  local lv = {}
+  if has(INFO, "perm_level") then lv[#lv + 1] = row("Permanent", S(INFO.perm_level) .. "/" .. S(INFO.perm_cap)) end
+  if has(INFO, "inst_level") then lv[#lv + 1] = row("This hire", S(INFO.inst_level) .. "/" .. S(INFO.inst_cap)) end
+  if has(INFO, "eff_level") then lv[#lv + 1] = row("Effective", S(INFO.eff_level)) end
+  put("s.levels", lv)
+
+  -- VERIFY LIVE (see build_status): shown under the server's own names, raw
+  local raw = {}
+  for _, k in ipairs({ "status", "cost", "theme", "gender" }) do
+    if has(INFO, k) then raw[#raw + 1] = row(k, words(INFO[k])) end
+  end
+  if has(VIT, "abils") and S(VIT.abils) ~= "" then raw[#raw + 1] = row("abils", S(VIT.abils)) end
+  for i = #raw, 1, -1 do if i > 1 and (i - 1) % 2 == 0 then table.insert(raw, i, "") end end
+  put("s.raw", raw)
+end
+
+local function rich_stats()
+  local have = has(STATS, "perm_xp") or has(STATS, "rounds")
+  scrye.setState(P .. "t.note", have and "" or col("dim", "waiting for Merc.Stats..."))
+  scrye.setState(P .. "t.on", have and "1" or "")
+
+  -- xp toward the next level, permanent and this hire's, as bars against what it costs
+  local xp, pts, ses, spent = {}, {}, {}, {}
+  local function xp_bar(label, k)
+    if not have or not has(STATS, k) then return end
+    local nxt = N(STATS[k .. "_next"])
+    if nxt > 0 then
+      xp[#xp + 1] = row(label, N(STATS[k]), nxt, comma(STATS[k]) .. " / " .. comma(nxt), G_XP[1], G_XP[2])
+    else
+      xp[#xp + 1] = row(label, 0, 100, comma(STATS[k]), G_XP[1], G_XP[2])
+    end
+  end
+  xp_bar("Permanent", "perm_xp")
+  xp_bar("This hire", "inst_xp")
+  put("t.xp", xp)
+  if have and has(STATS, "skill_points") then pts[#pts + 1] = row("Skill points", comma(STATS.skill_points), N(STATS.skill_points) > 0 and "success" or "") end
+  if have and has(STATS, "fund") then pts[#pts + 1] = row("Fund", comma(STATS.fund)) end
+  put("t.points", pts)
+
+  -- this session at the right, the lifetime figure beside it as the note
+  local function pair(label, k)
+    if not have or (not has(STATS, k) and not has(STATS, "life_" .. k)) then return end
+    ses[#ses + 1] = row(label, has(STATS, "life_" .. k) and ("lifetime " .. comma(STATS["life_" .. k])) or "",
+                        comma(STATS[k] or 0))
+  end
+  pair("Rounds", "rounds")
+  pair("Damage out", "dmg_out")
+  pair("Damage in", "dmg_in")
+  pair("Healing", "healing")
+  pair("Abilities", "abilities")
+  put("t.session", ses)
+
+  -- what has been spent: the total on the heading, its three parts as tiles
+  local note = ""
+  if have and has(STATS, "spent_total") then
+    note = comma(STATS.spent_total) .. " total"
+    if has(STATS, "spent_boot")   then spent[#spent + 1] = row("Boost", comma(STATS.spent_boot)) end
+    if has(STATS, "spent_skills") then spent[#spent + 1] = row("Skills", comma(STATS.spent_skills)) end
+    if has(STATS, "spent_spec")   then spent[#spent + 1] = row("Talents", comma(STATS.spent_spec)) end
+  end
+  put("t.spent", spent)
+  scrye.setState(P .. "t.spent_note", note)
+  scrye.setState(P .. "t.spent_on", note ~= "" and "1" or "")
+end
+
+-- "5 free · 12 allocated · next point 640,090", for a heading
+local function points_note(t)
+  local head = {}
+  if has(t, "points") then head[#head + 1] = S(t.points) .. " free" end
+  if has(t, "allocs") then head[#head + 1] = S(t.allocs) .. " allocated" end
+  if has(t, "next_cost") then head[#head + 1] = "next " .. comma(t.next_cost) end
+  return table.concat(head, " \u{00B7} ")
+end
+
+-- talents and skills come from the same rows the tables take, so the order is the same
+local function rich_talents()
+  local have = has(TAL, "points") or next(TAL) ~= nil
+  scrye.setState(P .. "a.note", have and "" or col("dim", "waiting for Merc.Talents..."))
+  scrye.setState(P .. "a.on", have and "1" or "")
+  scrye.setState(P .. "a.head", have and points_note(TAL) or "")
+  local rows = {}
+  for _, line in ipairs(have and talent_rows() or {}) do
+    local nm, pts, eff, lvl, state = line:match("^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$")
+    local trained, locked = state == "trained", state:find("^locked") ~= nil
+    local note = trained and (pts .. (N(pts) == 1 and " pt" or " pts") .. " \u{00B7} eff " .. eff) or ("level " .. lvl)
+    rows[#rows + 1] = row(nm, note, locked and "locked" or state,
+                          trained and "success" or (locked and "dim" or "info"), locked and "dim" or "")
+  end
+  put("a.list", rows)
+end
+
+local function rich_skills()
+  local have = has(SKL, "points") or next(SKL) ~= nil
+  scrye.setState(P .. "k.note", have and "" or col("dim", "waiting for Merc.Skills..."))
+  scrye.setState(P .. "k.on", have and "1" or "")
+  scrye.setState(P .. "k.head", have and points_note(SKL) or "")
+  local rows = {}
+  for _, line in ipairs(have and skill_rows() or {}) do
+    local nm, raw, eff = line:match("^(.-)\t(.-)\t(.*)$")
+    local trained = N(eff) > 0 or N(raw) > 0
+    -- an untrained skill is dim; a trained one shows its effective value, and the raw one
+    -- beside it when a bonus has made the two differ
+    rows[#rows + 1] = row(nm, (trained and raw ~= eff) and ("raw " .. raw) or "", trained and eff or "",
+                          "", trained and "" or "dim")
+  end
+  put("k.list", rows)
+end
+
+local function both(text_page, drawn_page)
+  if not RICH then return text_page end
+  return function()
+    text_page()
+    drawn_page()
+  end
+end
+
 local BUILDERS = {
-  status = build_status, stats = build_stats, talents = build_talents, skills = build_skills,
+  status = both(build_status, rich_status), stats = both(build_stats, rich_stats),
+  talents = both(build_talents, rich_talents), skills = both(build_skills, rich_skills),
 }
 
 flush = function()
@@ -388,6 +586,50 @@ scrye.addAlias{ pattern = "^mhud$", regex = true, run = function()
 end }
 
 -- --------------------------------------------------------------- panel
+-- On a Scrye with plugin API 1.26 the four tabs are drawn. A heading with `value` hides
+-- while that state is empty, so the Target block is only there while the merc has an enemy.
+-- An older Scrye gets the gauges, text and tables it always had.
+if RICH then
+  scrye.addPanel{
+    title = "Mercenary",
+    width = 400,
+    accent = "#C08A3E",          -- signature: hired steel, a bronze
+    tabs = {
+      { title = "Status", widgets = {
+          { type = "text",    bind = P .. "s.note" },
+          { type = "entries", bind = P .. "s.who" },
+          { type = "meters",  bind = P .. "s.bars" },
+          { type = "section", text = "Target", value = P .. "s.target" },
+          { type = "entries", bind = P .. "s.target", style = "card" },
+          { type = "meters",  bind = P .. "s.targethp" },
+          { type = "section", text = "Level", value = P .. "s.levels" },
+          { type = "stats",   bind = P .. "s.levels" },
+          { type = "section", text = "Not yet understood", value = P .. "s.raw" },
+          { type = "stats",   bind = P .. "s.raw", style = "compact" },
+      } },
+      { title = "Stats", widgets = {
+          { type = "text",    bind = P .. "t.note" },
+          { type = "section", text = "Experience", value = P .. "t.on" },
+          { type = "meters",  bind = P .. "t.xp" },
+          { type = "stats",   bind = P .. "t.points" },
+          { type = "section", text = "This session", value = P .. "t.session" },
+          { type = "entries", bind = P .. "t.session", style = "compact" },
+          { type = "section", text = "Spent", bind = P .. "t.spent_note", value = P .. "t.spent_on" },
+          { type = "stats",   bind = P .. "t.spent" },
+      } },
+      { title = "Talents", widgets = {
+          { type = "text",    bind = P .. "a.note" },
+          { type = "section", text = "Talents", bind = P .. "a.head", value = P .. "a.on" },
+          { type = "entries", bind = P .. "a.list", style = "compact" },
+      } },
+      { title = "Skills", widgets = {
+          { type = "text",    bind = P .. "k.note" },
+          { type = "section", text = "Skills", bind = P .. "k.head", value = P .. "k.on" },
+          { type = "entries", bind = P .. "k.list", style = "compact" },
+      } },
+    },
+  }
+else
 scrye.addPanel{
   title = "Mercenary",
   width = 400,
@@ -413,6 +655,7 @@ scrye.addPanel{
     } },
   },
 }
+end
 
 -- ------------------------------------------------------------------ init
 for _, s in ipairs({ "status", "stats", "talents", "skills" }) do dirty[s] = true end
