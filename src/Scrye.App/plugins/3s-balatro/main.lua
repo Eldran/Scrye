@@ -335,12 +335,119 @@ local function schedule_flush()
   scrye.after(0.3, function() flush() end)
 end
 
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). flush() publishes a section's rows under r.<section> and its
+-- meters under m.<section>; rich_dress() swaps the panel's text widgets for the drawn ones.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 13
+local page, meter_next
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
 local function mkadd(L)
-  return function(s)
+  return function(s, row)
     s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
     L[#L + 1] = s
   end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
 end
 
 -- ------------------------------------------------------ the generic row
@@ -464,8 +571,10 @@ local function owned_rows(add, title, list, what)
         local view = what == "joker" and ("balatro view joker " .. i) or ("balatro view " .. name)
         shown = "@{info,menu=" .. table.concat(menu, ";") .. ",rclick=" .. view .. ",click=" .. view .. "}" .. esc(name) .. "@{}"
       end
-      add(col("dim", string.format("[%d] ", i)) .. shown .. item_tail(it, "sells $" .. comma(it.sell_cost)))
-      for _, l in ipairs(details[S(it.id)] or {}) do add("    " .. col("accent", l)) end
+      add(col("dim", string.format("[%d] ", i)) .. shown .. item_tail(it, "sells $" .. comma(it.sell_cost)),
+          -- drawn: its place and linked name, its marks as the note, what it sells for as the figure
+          rrow(col("dim", i .. "  ") .. shown, col("dim", card_mods(it)), col("dim", "sells ") .. esc("$" .. comma(it.sell_cost))))
+      for _, l in ipairs(details[S(it.id)] or {}) do add("    " .. col("accent", l), "| " .. col("accent", l)) end
     end
   end
 end
@@ -624,8 +733,15 @@ local function build_table()
           line = line .. col("dim", " skip: ") .. esc(tag_name(b.tag))
                  .. (S(b.orbital_hand) ~= "" and col("dim", " (" .. S(b.orbital_hand) .. ")") or "")
         end
-        add(line)
-        if S(b.slot) == "boss" and S(b.rule) ~= "" then add("    " .. col("warning", S(b.rule))) end
+        -- drawn: the blind (the one that is up in the info colour), its skip tag as the note,
+        -- the score to beat and its state as the badge
+        local is_up = S(b.slot) ~= "" and S(b.slot) == up
+        add(line, rrow(is_up and col("info", name) or esc(name),
+                       (S(b.tag) ~= "" and (col("dim", "skip: ") .. esc(tag_name(b.tag))
+                          .. (S(b.orbital_hand) ~= "" and col("dim", " (" .. S(b.orbital_hand) .. ")") or "")) or "")
+                       .. (S(b.tag) ~= "" and " \u{00B7} " or "") .. esc(target_s),
+                       state, STATE_COL[state] or ""))
+        if S(b.slot) == "boss" and S(b.rule) ~= "" then add("    " .. col("warning", S(b.rule)), "| " .. col("warning", S(b.rule))) end
       end
     end
   end
@@ -657,7 +773,7 @@ local function build_run()
 
   if count(hands) > 0 then
     add("-- Poker hands --")
-    add(col("dim", string.format("%-17s %3s  %14s  %6s", "", "Lvl", "Chips x Mult", "Played")))
+    add(col("dim", string.format("%-17s %3s  %14s  %6s", "", "Lvl", "Chips x Mult", "Played")), false)
     for _, h in ipairs(hands) do
       if type(h) == "table" then
         local name = S(h.name)
@@ -666,7 +782,10 @@ local function build_run()
         add(esc(name) .. string.rep(" ", math.max(1, 18 - #name))
             .. col(lvl > 1 and "success" or "text", string.format("%3s", comma(lvl))) .. "  "
             .. esc(string.format("%14s", cm)) .. "  "
-            .. col(N(h.played) > 0 and "text" or "dim", string.format("%6s", comma(h.played))))
+            .. col(N(h.played) > 0 and "text" or "dim", string.format("%6s", comma(h.played))),
+            -- drawn: the hand, chips x mult and how often it was played, its level as the badge
+            rrow(esc(name), esc(cm) .. col("dim", " \u{00B7} played " .. comma(h.played)),
+                 "lvl " .. comma(lvl), lvl > 1 and "success" or ""))
       end
     end
   end
@@ -737,7 +856,12 @@ local function shelf_rows(add, shelf, money)
       end
       local kind = S(it.kind)
       add(col("dim", string.format("[%d] ", i)) .. price .. shown
-          .. item_tail(it, (kind ~= "" and kind ~= "Playing" and shelf[1] == "cards") and kind or nil))
+          .. item_tail(it, (kind ~= "" and kind ~= "Playing" and shelf[1] == "cards") and kind or nil),
+          -- drawn: its place and linked name, its kind and marks as the note, the price as the
+          -- badge - green when the money covers it, red when it does not
+          rrow(col("dim", i .. "  ") .. shown,
+               col("dim", trim(((kind ~= "" and kind ~= "Playing" and shelf[1] == "cards") and kind or "") .. "   " .. card_mods(it))),
+               free and "" or ("$" .. comma(cost)), free and "" or (cost <= money and "success" or "error")))
     end
   end
 end
@@ -817,7 +941,7 @@ local function build_profile()
         local name = S(d.name) ~= "" and S(d.name) or deck_name(d.id)
         local pad = string.rep(" ", math.max(1, 17 - #name))
         if N(d.unlocked) == 0 then
-          add(col("dim", name .. pad .. "locked"))
+          add(col("dim", name .. pad .. "locked"), rrow(col("dim", name), "", "locked", "dim"))
         else
           local word = name:match("^(%S+)"):lower()
           local top = math.max(1, math.min(8, math.floor(N(d.max_stake))))
@@ -831,7 +955,8 @@ local function build_profile()
             end
             shown = "@{success" .. menu .. ",click=balatro new " .. word .. "}" .. esc(name) .. "@{}"
           end
-          add(shown .. pad .. col("dim", top > 1 and ("up to " .. STAKES[top] .. " stake") or "White stake"))
+          add(shown .. pad .. col("dim", top > 1 and ("up to " .. STAKES[top] .. " stake") or "White stake"),
+              rrow(shown, col("dim", top > 1 and ("up to " .. STAKES[top] .. " stake") or "White stake")))
         end
       end
     end
@@ -854,11 +979,13 @@ local function build_profile()
         local n, name = math.floor(N(c.number)), S(c.name)
         local lead = esc(string.format("%2d  ", n))
         if N(c.completed) ~= 0 then
-          add(lead .. link("success", "balatro challenge " .. n, name) .. col("success", "   completed"))
+          add(lead .. link("success", "balatro challenge " .. n, name) .. col("success", "   completed"),
+              rrow(col("dim", lead) .. link("success", "balatro challenge " .. n, name), "", "completed", "success"))
         elseif N(c.unlocked) ~= 0 then
-          add(lead .. link("info", "balatro challenge " .. n, name))
+          add(lead .. link("info", "balatro challenge " .. n, name),
+              rrow(col("dim", lead) .. link("info", "balatro challenge " .. n, name), "", "open", "info"))
         else
-          add(col("dim", string.format("%2d  %s", n, name)))
+          add(col("dim", string.format("%2d  %s", n, name)), rrow(col("dim", string.format("%2d  %s", n, name)), "", "locked", "dim"))
         end
       end
     end
@@ -873,7 +1000,9 @@ local function build_profile()
     for _, a in ipairs(ac) do
       if type(a) == "table" then
         add(col(N(a.earned) ~= 0 and "success" or "text", S(a.name))
-            .. (S(a.requirement) ~= "" and col("dim", "   " .. S(a.requirement)) or ""))
+            .. (S(a.requirement) ~= "" and col("dim", "   " .. S(a.requirement)) or ""),
+            rrow(col(N(a.earned) ~= 0 and "success" or "text", S(a.name)), col("dim", S(a.requirement)),
+                 N(a.earned) ~= 0 and "earned" or "", "success"))
       end
     end
   end
@@ -918,7 +1047,10 @@ flush = function()
     local b = BUILDERS[sec]
     if b then
       -- a page that cannot be drawn says so, in place, instead of keeping its old text
+      page = RICH and { rows = {}, meters = {} } or nil
       local ok, err = pcall(b)
+      if ok and page then rich_publish(sec) end
+      page = nil
       if not ok then
         STAT.errors = STAT.errors + 1; STAT.last_error = sec .. ": " .. tostring(err)
         scrye.setState(P .. sec, "@{error}This page could not be drawn:@{}\n" .. esc(tostring(err))
@@ -926,7 +1058,9 @@ flush = function()
       end
     end
   end
-  scrye.setState(P .. "summary", summary())
+  local sum = summary()
+  scrye.setState(P .. "summary", sum)
+  if RICH then rich_head(sum) end
   dirty = {}
 end
 
@@ -1120,7 +1254,7 @@ end }
 -- The buttons send the game's own text commands, the ones `balatro help 2` documents.
 local function cmd(text) return function() scrye.send(text) end end
 
-scrye.addPanel{
+scrye.addPanel(rich_dress{
   title = "Balatro",
   width = 460,
   accent = "#E0483C",          -- signature: the red of the deck everyone starts with
@@ -1152,7 +1286,7 @@ scrye.addPanel{
     } },
     { title = "Profile", widgets = { { type = "text", bind = P .. "profile" } } },
   },
-}
+})
 
 -- ------------------------------------------------------------------ init
 for s in pairs(BUILDERS) do dirty[s] = true end

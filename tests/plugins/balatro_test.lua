@@ -73,12 +73,22 @@ local function fresh_client()
   state, panel, timers, next_id = {}, nil, {}, 0
   scrye = {
     id = "3s-balatro",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
+    tape = (function() TAPES = TAPES or {} ; TAPES[#TAPES + 1] = {} ; return #TAPES end)(),
     print = function(x) printed[#printed + 1] = tostring(x) end,
     json = { decode = decode },
-    onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
+    -- every message a hook is handed goes on this client's tape, for the drawn-panel replay at the end
+    onGmcp = function(pkg, fn)
+      local tape = TAPES[#TAPES]
+      gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = function(j)
+        local last = tape[#tape]
+        if not (last and last[1] == pkg and last[2] == j) then tape[#tape + 1] = { pkg, j } end
+        return fn(j)
+      end }
+    end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addPanel = function(pn) panel = pn end,
-    setState = function(k, v) state[k] = v end,
+    setState = function(k, v) state[k] = v ; if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end end,
     getState = function(k) return state[k] end,
     send = function(x) sent[#sent + 1] = tostring(x) end,
     after = function(d, fn) next_id = next_id + 1; timers[next_id] = fn; return next_id end,
@@ -709,6 +719,97 @@ check(at(st("table"), "@{dim}   base @{}(10 + 18) x 2 = 56") and at(st("table"),
 -- a planet card for sale
 gmcp("Balatro.Shop", '{ "full": 1, "shop": "s:shop:3", "reroll_cost": 5 }', '{ "pages": 3, "page": 1, "area": "cards", "full": 1 }', (SHOP3_MERCURY:gsub('"pages": 4', '"pages": 3')), '{ "total": 1, "segment": 1, "segments": 1, "full": 1, "pages": 3, "page": 3 }'); fire_timers()
 check(at(st("shop"), "click=balatro view Mercury}Mercury@{}@{dim}   Planet@{}"), "a planet card is named with its kind (" .. line_of(st("shop"), "Mercury") .. ")")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the fullest run of messages the
+-- suite fed (taped by the client above) is played again to the plugin loaded on a 1.26 host.
+do
+  local PRE = "plugin.3s-balatro."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  -- the older host, as the suite left it
+  local old_tabs, old_text, drawn_keys = #panel.tabs, count(panel, "text"), 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text >= 1 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps the text panel and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+
+  local best = {}
+  for _, t in ipairs(TAPES) do if #t > #best then best = t end end
+  local function replay(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(best) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end end
+    if fire_timers then fire_timers() end
+  end
+  replay(nil)
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+  replay("1.26")
+
+  check(#panel.tabs == old_tabs, "drawn: the same tabs (" .. #panel.tabs .. "/" .. old_tabs .. ")")
+  local stray = 0
+  for k, v in pairs(text) do if state[k] ~= v then stray = stray + 1 end end
+  check(stray == 0 and #best > 0, "drawn: every text page reads exactly as it does on an older host (" .. stray .. " differ)")
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  local pages = 0
+  walk(panel, function(w) if w.type == "text" then pages = pages + 1 end end)
+  check(pages == 0 and count(panel, "entries") == 5 and count(panel, "meters") == 4,
+        "drawn: no text page is left (" .. count(panel, "entries") .. " lists, " .. count(panel, "meters") .. " meter lists)")
+  check(has_line("r.head", "Ante 1\tBlind select · $4 · Hands 0 · Discards 0 · Score 0"), "drawn: the summary is the heading (" .. shown("r.head") .. ")")
+  check(has_line("r.run", "Straight flush\t100 x 8@{dim} · played 0@{}\tlvl 1\t"), "drawn: a poker hand: chips x mult and plays as the note, its level as the figure (" .. shown("r.run") .. ")")
+  check(has_line("r.run", "Three of a kind\t30 x 3@{dim} · played 0@{}\tlvl 1\t"), "drawn: ...whatever the length of its name (" .. shown("r.run") .. ")")
+  check(tostring(state[PRE .. "r.run"] or ""):find("Chips x Mult", 1, true) == nil, "drawn: the table header is not drawn (" .. shown("r.run") .. ")")
+  check(has_line("r.table", "@{info}Small Blind@{}\t@{dim}skip: @{}Charm Tag · 300\tselect\tinfo"), "drawn: the blind that is up: its skip tag and score as the note, its state as the badge (" .. shown("r.table") .. ")")
+  check(has_line("r.table", "The Window\t600\tlocked\tdim"), "drawn: a locked blind (" .. shown("r.table") .. ")")
+  check(has_line("r.table", "| @{warning}Diamonds are debuffed.@{}"), "drawn: the boss rule is a line under its blind (" .. shown("r.table") .. ")")
+  check(has_line("r.profile", "@{dim}Abandoned Deck@{}\t\tlocked\tdim"), "drawn: a locked deck (" .. shown("r.profile") .. ")")
+  check(tostring(state[PRE .. "r.profile"] or ""):find("click=balatro new red}Red Deck@{}\t@{dim}White stake@{}\t\t", 1, true) ~= nil, "drawn: an unlocked deck keeps its link (" .. shown("r.profile") .. ")")
+  check(has_line("r.profile", "@{text}Ante Up@{}\t@{dim}Reach Ante 4.@{}\t\tsuccess"), "drawn: an achievement with its requirement (" .. shown("r.profile") .. ")")
+  check(count(panel, "buttonrow") == 3, "drawn: the three button rows stay")
+  -- what you hold and what the shop sells: every client's messages played again on a 1.26
+  -- host, and every row any of them drew kept
+  local drew = {}
+  local ntapes = #TAPES
+  for i = 1, ntapes do
+    HOST_API = "1.26" ; fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(TAPES[i]) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end ; fire_timers() end
+    for k, v in pairs(state) do
+      if k:find(PRE .. "r.", 1, true) then for _, l in ipairs(lines(v)) do drew[l] = true end end
+    end
+  end
+  if os.getenv("DRAWN") then for l in pairs(drew) do if l:find("Trousers") or l:find("Fool") or l:find("Buffoon") or l:find("could not") then print("ROW", (l:gsub("\t", " | "))) end end end
+  local function drew_like(frag) for l in pairs(drew) do if l:find(frag, 1, true) then return true end end return false end
+  check(drew_like("click=balatro view The Fool}The Fool@{}\t@{dim}@{}\t@{dim}sells @{}$1"),
+        "drawn: a consumable you hold keeps its menu and link, what it sells for as the figure")
+  check(drew_like("click=balatro view joker 2}Spare Trousers@{}\t@{dim}foil, eternal, debuffed@{}\t@{dim}sells @{}$3"),
+        "drawn: a Joker you hold: its marks as the note, what it sells for as the figure")
+  -- the first shop (16 above) and the third shop's Jokers (19 above), on a 1.26 host
+  HOST_API = "1.26" ; fresh_client() ; dofile(PLUGIN) ; login()
+  send_all("Balatro.Shop", SHOP_OPEN) ; gmcp("Balatro.Shop", BOOST_P4) ; gmcp("Balatro.Score", SCORED)
+  gmcp("Balatro.State", '{ "money": 10 }') ; fire_timers()
+  local rshop = tostring(state[PRE .. "r.shop"])
+  check(rshop:find("click=balatro view Spare Trousers}Spare Trousers@{}\t@{dim}Joker@{}\t$6\tsuccess", 1, true) ~= nil,
+        "drawn: a shop item keeps its buy menu and link; its kind is the note, the price a green badge while the money covers it (" .. shown("r.shop") .. ")")
+  check(rshop:find("Clearance Sale@{}\t@{dim}@{}\t$10\tsuccess", 1, true) ~= nil and has_line("r.shop", "Money\t@{success}$10@{}"),
+        "drawn: a voucher, and the money as a row")
+  gmcp("Balatro.State", '{ "money": 4 }') ; fire_timers()
+  check(tostring(state[PRE .. "r.shop"]):find("Spare Trousers@{}\t@{dim}Joker@{}\t$6\terror", 1, true) ~= nil, "drawn: ...and red once it does not")
+  HOST_API = "1.26" ; fresh_client() ; dofile(PLUGIN) ; login()
+  gmcp("Balatro.Cards", JOKERS_P1, JOKERS_P2, JOKERS_P3, JOKERS_P4, JOKERS_P5)
+  gmcp("Balatro.State", JOKER_DETAILS) ; gmcp("Balatro.Score", SCORE_BOSS) ; fire_timers()
+  local rt = tostring(state[PRE .. "r.table"])
+  check(rt:find("Spare Trousers@{}\t@{dim}@{}\t@{dim}sells @{}$3\t\n| @{accent}Stored: +4 Mult@{}", 1, true) ~= nil,
+        "drawn: a Joker you hold - what it sells for as the figure, the game's line about it under it (" .. shown("r.table") .. ")")
+  HOST_API = nil
+end
 
 print(string.format("balatro_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
