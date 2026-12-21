@@ -56,6 +56,149 @@ local SP = "plugin.3s-viking-status-gmcp."
 local function esc(s) return (tostring(s or ""):gsub("@", "@@")) end
 local function col(c, s) return "@{" .. c .. "}" .. esc(s) .. "@{}" end
 
+-- ------------------------------------------------------ the drawn page
+-- (shared snippet, 21 Dec 2026) On a Scrye with plugin API 1.26 the tabs are drawn, not
+-- written: bars are meters, and the lines of a page a striped list under its headings.
+-- The builders below are not told. They write their page of text as they always did - it
+-- is what an older Scrye shows and what the alias prints - and add() files each line a
+-- second time, as a row:
+--   "-- Power --"              a group heading
+--   "Label        value"       a row: the label column is LABEL_W wide on every page, and
+--                              two leading spaces make it a sub-row of the row above
+--   the same after a ratio     a meter (ratio() and bar() leave their numbers in
+--                              meter_next); a tab's meters are gathered above its list
+--   anything else              a line of text, as written
+-- A line that should read differently when drawn passes its row as add's second argument
+-- (false leaves it out). rich_end() publishes a page's rows under r.<page> and its meters
+-- under m.<page>; rich_dress() swaps the panel's text widgets for the drawn ones. THIS
+-- plugin's pages have no label column (LABEL_W = 0): a line is a heading, a row passed by
+-- hand, or a line of text.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local LABEL_W = 0
+local page, meter_next
+
+local function plain(s) return (tostring(s or ""):gsub("@{[^}]*}", ""):gsub("@@", "@")) end
+local function flat(s) return (tostring(s or ""):gsub("[\t\r\n]", " ")) end
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+-- a row by hand: the fields of an entries row, each already markup (esc() what the game sent)
+local function rrow(title, note, badge, colour)
+  return flat(title) .. "\t" .. flat(note or "") .. "\t" .. flat(badge or "") .. "\t" .. (colour or "")
+end
+
+local function file_line(s, head)
+  local rows = page.rows
+  if head then rows[#rows + 1] = "# " .. flat(head:gsub(" %-%- ", " \u{00B7} ")) ; return end
+  if s == "" then return end
+  s = flat(s)                 -- a tab in the game's text must not split a row into more fields
+  local label, rest = s:sub(1, LABEL_W), s:sub(LABEL_W + 1)
+  local name = trim(label)
+  local sub = label:find("^  %S") ~= nil
+  if rest ~= "" and label:sub(-1) == " " and name ~= "" and not label:find("@", 1, true)
+     and not name:find("  ", 1, true) and (sub or label:find("^%u") ~= nil) then
+    rest = trim(rest)
+    if meter_next and not sub then
+      -- the caption is what stood beside the bar, without the bar the text page drew
+      local caption = plain(rest):gsub("\u{2588}", ""):gsub("\u{2591}", ""):gsub(string.rep("[#%.]", 10), "")
+      caption = trim(caption):gsub("%s%s+", "  ")
+      page.meters[#page.meters + 1] = name .. "\t" .. meter_next[1] .. "\t" .. meter_next[2] .. "\t" .. caption
+        .. "\t" .. meter_next[3] .. "\t" .. (meter_next[4] or "")
+    else
+      rows[#rows + 1] = (sub and "> " or "") .. name .. "\t" .. rest
+    end
+  else
+    rows[#rows + 1] = "| " .. s
+  end
+end
+
+local function mkadd(L)
+  return function(s, row)
+    s = tostring(s or "")
+    local head = s:match("^%-%- (.*) %-%-$")
+    if page then
+      if row == nil then file_line(s, head) elseif row then page.rows[#page.rows + 1] = row end
+    end
+    meter_next = nil
+    if head then s = "@{accent,bold}" .. s .. "@{}" end
+    L[#L + 1] = s
+  end
+end
+
+local function rich_publish(sec)
+  -- a heading whose lines all became meters has nothing left under it
+  local out = {}
+  for i, r in ipairs(page.rows) do
+    local nxt = page.rows[i + 1]
+    if r:sub(1, 2) ~= "# " or (nxt and nxt:sub(1, 2) ~= "# ") then out[#out + 1] = r end
+  end
+  scrye.setState(P .. "r." .. sec, table.concat(out, "\n"))
+  scrye.setState(P .. "m." .. sec, table.concat(page.meters, "\n"))
+end
+
+-- the one-line summary as the panel's heading: its first part large, the rest under it
+local function rich_head(sum)
+  local bits = {}
+  for b in (tostring(sum or "") .. "   "):gmatch("(.-)   ") do
+    b = trim(b)
+    if b ~= "" then bits[#bits + 1] = esc(flat(b)) end
+  end
+  scrye.setState(P .. "r.head", (bits[1] or "") .. "\t" .. table.concat(bits, " \u{00B7} ", 2))
+end
+
+local function rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    local out = {}
+    for _, w in ipairs(tab.widgets) do
+      local key = type(w.bind) == "string" and w.bind:sub(1, #P) == P and w.bind:sub(#P + 1) or ""
+      if w.type == "value" and key == "summary" then
+        out[#out + 1] = { type = "entries", bind = P .. "r.head" }
+      elseif w.type == "text" and key ~= "" then
+        local sec = key:gsub("_tab$", "")
+        out[#out + 1] = { type = "meters", bind = P .. "m." .. sec }
+        out[#out + 1] = { type = "entries", bind = P .. "r." .. sec, style = "compact" }
+      elseif w.type == "gauge" then
+        -- the meters over the list are these
+      elseif w.type == "label" and key ~= "" then
+        out[#out + 1] = { type = "section", text = tab.title, bind = w.bind }
+      else
+        out[#out + 1] = w
+      end
+    end
+    tab.widgets = out
+  end
+  return spec
+end
+
+-- A page: rich_begin() before its builder runs, rich_end(key) once its text is written.
+local function rich_begin() page = RICH and { rows = {}, meters = {} } or nil end
+local function rich_end(key)
+  if page then rich_publish(key) end
+  page = nil
+end
+-- A page composed as plain text (the town list) is filed from the text: its "-- x --"
+-- lines become headings, every other line a line of text.
+local function rich_text(key, text)
+  if not RICH then return end
+  local rows = {}
+  for l in (tostring(text or "") .. "\n"):gmatch("([^\n]*)\n") do
+    local head = l:match("^@{accent,bold}%-%- (.*) %-%-@{}$") or l:match("^%-%- (.*) %-%-$")
+    if head then rows[#rows + 1] = "# " .. flat(head)
+    elseif l ~= "" then rows[#rows + 1] = "| " .. flat(l) end
+  end
+  scrye.setState(P .. "r." .. key, table.concat(rows, "\n"))
+  scrye.setState(P .. "m." .. key, "")
+end
+-- rows and meters a builder files past add(): a pair line ("State x   Next y") is two rows
+local function rpush(row) if page then page.rows[#page.rows + 1] = row end end
+local function mpush(label, cur, max, caption, colour)
+  if page then page.meters[#page.meters + 1] = flat(label) .. "\t" .. cur .. "\t" .. max .. "\t" .. flat(caption or "") .. "\t" .. (colour or "") .. "\t" end
+end
+local function kv(label, value, note) return rrow(esc(label), note and esc(note) or "", esc(value)) end
+
 local function split(s, sep)
   local out = {}
   if not s or s == "" then return out end
@@ -601,6 +744,7 @@ local function publish_town_list()
   end
   if #row > 0 then lines[#lines + 1] = table.concat(row) end
   scrye.setState(P .. "towns", table.concat(lines, "\n"))
+  rich_text("towns", table.concat(lines, "\n"))
 end
 
 -- The travel engine lives in the other plugin and cannot read this one's store
@@ -885,11 +1029,8 @@ end
 -- --------------------------------------------------------------- Sea tab
 local function build_sea()
   local L = {}
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  rich_begin()
+  local add = mkadd(L)
   local v = split(gv("VOYAGE"), "|")
   if #v < 10 then
     add("-- Sea --")
@@ -899,39 +1040,58 @@ local function build_sea()
       add("")
       add("-- Fleet --")
       if gv("SHPLOTS") ~= "" then
-        add("Ship plots: " .. gv("SHPLOTS"):gsub("|", " / "))
+        add("Ship plots: " .. gv("SHPLOTS"):gsub("|", " / "), kv("Ship plots", (gv("SHPLOTS"):gsub("|", " / "))))
       end
       for i = 1, math.min(#ships, 10) do
         local f = split(ships[i], "|")
-        add(string.format("%-13s %-9s %s", f[1] or "?", f[3] or "?", f[4] or ""))
+        add(string.format("%-13s %-9s %s", f[1] or "?", f[3] or "?", f[4] or ""),
+            rrow(esc(f[1] or "?"), esc(f[4] or ""), esc(f[3] or "?"), (f[3] == "docked") and "dim" or "info"))
       end
     end
     scrye.setState(P .. "sea", table.concat(L, "\n"))
+    rich_end("sea")
     scrye.setState(P .. "seachart", "")
     return
   end
   add(string.format("-- Voyage: %s - %s (%s) --", v[3] or "?", v[4] or "?", v[5] or "?"))
   local vpx, vpy = num(v[7]), num(v[8])
   local pos = string.char(65 + vpy) .. string.format("%02d", vpx + 1)
-  add(string.format("State:    %-9s Next square: %ss", v[1] or "?", v[18] or "?"))
-  add(string.format("Position: %-9s Steps: %s", pos, v[17] or "?"))
-  add(string.format("Threat:   %s [%s]", v[19] or "-", v[20] or "?"))
-  add(string.format("Pressure: %s   Danger: %s", v[21] or "?", v[6] or "?"))
-  add(string.format("Captain:  %s", v[25] or "?"))
-  add(string.format("Identity: %s", v[26] or "?"))
-  add(("Traits:   " .. (v[27] or "") .. ", " .. (v[28] or "")):sub(1, 40))
+  add(string.format("State:    %-9s Next square: %ss", v[1] or "?", v[18] or "?"), kv("State", v[1] or "?", "next square in " .. (v[18] or "?") .. "s"))
+  add(string.format("Position: %-9s Steps: %s", pos, v[17] or "?"), kv("Position", pos, "steps " .. (v[17] or "?")))
+  add(string.format("Threat:   %s [%s]", v[19] or "-", v[20] or "?"), kv("Threat", v[19] or "-", "level " .. (v[20] or "?")))
+  add(string.format("Pressure: %s   Danger: %s", v[21] or "?", v[6] or "?"), kv("Pressure", v[21] or "?"))
+  rpush(kv("Danger", v[6] or "?"))
+  add(string.format("Captain:  %s", v[25] or "?"), kv("Captain", v[25] or "?"))
+  add(string.format("Identity: %s", v[26] or "?"), kv("Identity", v[26] or "?"))
+  do
+    local traits = {}
+    for _, t in ipairs({ v[27] or "", v[28] or "" }) do if t ~= "" then traits[#traits + 1] = t end end
+    add(("Traits:   " .. (v[27] or "") .. ", " .. (v[28] or "")):sub(1, 40), kv("Traits", #traits > 0 and table.concat(traits, ", ") or "-"))
+  end
   add(string.format("Hull %s%%   Morale %s%%   Supplies %s%%   Stress %s%%",
-    v[11] or "?", v[12] or "?", v[13] or "?", v[14] or "?"))
-  add(string.format("Crew %s/%s", v[15] or "?", v[16] or "?"))
+    v[11] or "?", v[12] or "?", v[13] or "?", v[14] or "?"), false)
+  -- drawn: the ship's four conditions are meters (stress is the one where high is bad)
+  for _, c in ipairs({ { "Hull", v[11] }, { "Morale", v[12] }, { "Supplies", v[13] }, { "Stress", v[14], true } }) do
+    local n = tonumber(c[2])
+    if n then
+      local good = c[3] and (100 - n) or n
+      mpush(c[1], n, 100, c[2] .. "%", good >= 70 and "success" or (good >= 40 and "warning" or "error"))
+    else
+      rpush(kv(c[1], "?"))
+    end
+  end
+  add(string.format("Crew %s/%s", v[15] or "?", v[16] or "?"), kv("Crew", (v[15] or "?") .. "/" .. (v[16] or "?")))
   -- (the classic showed a weather word here; GMCP carries only weather_key so far)
-  if gv("WEATHER") ~= "" then add("Weather key: " .. gv("WEATHER")) end
+  if gv("WEATHER") ~= "" then add("Weather key: " .. gv("WEATHER"), kv("Weather key", gv("WEATHER"))) end
   -- chart
   local ch = split(gv("VCHH"), "|")
   local cw, chh = num(ch[1]), num(ch[2])
   local unknown = {}
   if cw > 0 then
     add("")
-    add(string.format("-- Chart %dx%d  (%s) --  queue a course with: vvoyage queue <coord>", cw, chh, ch[3] or "?"))
+    add(string.format("-- Chart %dx%d  (%s) --  queue a course with: vvoyage queue <coord>", cw, chh, ch[3] or "?"),
+        "# " .. flat(string.format("Chart %dx%d (%s)", cw, chh, ch[3] or "?")))
+    rpush("| " .. col("dim", "click a square below to queue a course there (or: vvoyage queue <coord>)"))
     local grid = {}
     for row = 0, chh - 1 do
       local rowstr = gv(string.format("VCR%02d", row))
@@ -976,20 +1136,17 @@ local function build_sea()
     add("")
     add("-- Saga --")
     for i = math.max(1, #saga - 2), #saga do
-      add(saga[i]:sub(1, 74))
+      add(saga[i]:sub(1, 74), "| " .. esc(flat(saga[i])))
     end
   end
   scrye.setState(P .. "sea", table.concat(L, "\n"))
+  rich_end("sea")
 end
 
 -- ------------------------------------------------------------ Voyage tab
 local function build_voyage()
   local L = {}
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   local function listsec(title, field)
     add(title)
     local v = gv(field)
@@ -1003,13 +1160,13 @@ local function build_voyage()
   local function countsec(title, field)
     add(title)
     local v = gv(field)
-    if v == "" then add("none")
+    if v == "" then add("none", "| " .. col("dim", "none"))
     else
       for item in v:gmatch("[^,]+") do
         item = item:gsub("^%s+", ""):gsub("%s+$", "")
         local name, n = item:match("^(.-):(%-?%d+)$")
         if name then
-          add(string.format("%-30s %s", titlecase(name):sub(1, 30), n))
+          add(string.format("%-30s %s", titlecase(name):sub(1, 30), n), rrow(esc(titlecase(name)), "", esc(n)))
         else
           add(item:sub(1, 60))
         end
@@ -1027,7 +1184,7 @@ local function build_voyage()
   if #mem > 0 then
     add("")
     add("-- Crew memory --")
-    for _, m in ipairs(mem) do add(m:sub(1, 74)) end
+    for _, m in ipairs(mem) do add(m:sub(1, 74), "| " .. esc(flat(m))) end
   end
   return table.concat(L, "\n")
 end
@@ -1063,6 +1220,7 @@ local function build_map()
       "(waiting for Guild.Map terrain - VERIFY LIVE: the capture never carried it)")
     scrye.setState(P .. "map", "")
     scrye.setState(P .. "maplocs", "")
+    rich_text("maplocs", "")
     return
   end
   scrye.setState(P .. "maphdr", string.format("Territory %dx%d  @ %d,%d", mw, mh, px, py))
@@ -1111,6 +1269,7 @@ local function build_map()
     end
   end
   local L = { "-- Locations --" }
+  local RL = { "# Locations" }      -- drawn: the place, what it is as the note, where it is as the figure
   if #merged > 0 then
     local function rank(e)
       if travel_code(e.x .. "|" .. e.y) then return 1 end
@@ -1129,6 +1288,7 @@ local function build_map()
       local t = (lc.type or "?"):gsub("_.*$", "")
       t = t:sub(1, 1):upper() .. t:sub(2)
       L[#L + 1] = string.format("%-7s %-16s (%d,%d)", t:sub(1, 7), (lc.name or "-"):sub(1, 16), lc.x, lc.y)
+      RL[#RL + 1] = rrow(esc(lc.name or "-"), col("dim", t), lc.x .. "," .. lc.y)
     end
   end
   local u = {}
@@ -1136,14 +1296,23 @@ local function build_map()
   if #u > 0 then
     table.sort(u)
     L[#L + 1] = "unmapped terrain chars: " .. table.concat(u, " ")
+    RL[#RL + 1] = "| " .. esc("unmapped terrain chars: " .. table.concat(u, " "))
   end
   scrye.setState(P .. "maplocs", table.concat(L, "\n"))
+  if RICH then
+    scrye.setState(P .. "r.maplocs", #RL > 1 and table.concat(RL, "\n") or "")
+    scrye.setState(P .. "m.maplocs", "")
+  end
 end
 
 -- ------------------------------------------------------------ the flush
 local BUILDERS = {
   sea    = build_sea,
-  voyage = function() scrye.setState(P .. "voyage", build_voyage()) end,
+  voyage = function()
+    rich_begin()
+    scrye.setState(P .. "voyage", build_voyage())
+    rich_end("voyage")
+  end,
   map    = build_map,
 }
 
@@ -1194,25 +1363,23 @@ end
 local function build_mission()
   local L = {}
   -- section headers ("-- Foo --") take the accent colour in every tab, for free
-  local function add(s)
-    s = tostring(s or "")
-    if s:find("^%-%- ") and s:find(" %-%-$") then s = "@{accent,bold}" .. s .. "@{}" end
-    L[#L + 1] = s
-  end
+  local add = mkadd(L)
   add("-- Missions  (click one to walk there and hand it in) --")
   local ms = parse_missions()
   if #ms == 0 then add("no missions")
   else
-    add(string.format("%-4s %-16s %-24s %s", "no", "town", "needs", "rep"))
+    add(string.format("%-4s %-16s %-24s %s", "no", "town", "needs", "rep"), false)
     for _, m in ipairs(ms) do
       local row = string.format("%-4s %-16s %-24s %s",
         m.id, m.town:sub(1, 16), m.goods:sub(1, 24), m.rep)
       -- A mission we have no route to stays plain text: better a row you cannot click
       -- than one that clicks into "no route known".
       if m.code then
-        add(string.format("@{accent,click=vmgo %s}%s@{}", m.id, esc(row)))
+        -- drawn: the town is the link that walks there, what it needs the note, the rep the figure
+        add(string.format("@{accent,click=vmgo %s}%s@{}", m.id, esc(row)),
+            rrow(string.format("@{accent,click=vmgo %s}%s@{}", m.id, esc(m.town)) .. col("dim", "  #" .. m.id), esc(m.goods), esc(m.rep .. " rep")))
       else
-        add(esc(row) .. "  (no route)")
+        add(esc(row) .. "  (no route)", rrow(esc(m.town) .. col("dim", "  #" .. m.id), esc(m.goods) .. col("warning", " \u{00B7} no route"), esc(m.rep .. " rep")))
       end
     end
   end
@@ -1226,7 +1393,8 @@ local function build_mission()
     add((e[2] or "?"):sub(1, 58))
     local mins = tonumber(e[4]) and (math.floor(num(e[4]) / 60) .. "m") or "?"
     add(string.format("%s -> %s   %s x%s   %s rep   %s",
-      e[5] or "?", e[6] or "?", e[7] or "?", e[8] or "?", e[3] or "?", mins))
+      e[5] or "?", e[6] or "?", e[7] or "?", e[8] or "?", e[3] or "?", mins),
+      rrow(esc((e[5] or "?") .. " to " .. (e[6] or "?")), esc((e[7] or "?") .. " x" .. (e[8] or "?") .. " \u{00B7} " .. (e[3] or "?") .. " rep"), mins, "info"))
   end
   return table.concat(L, "\n")
 end
@@ -1249,7 +1417,9 @@ local mrun_pause = tonumber(scrye.store.get("mrun_pause")) or 2
 local mrun = { on = false, queue = nil, idx = 0, token = 0 }
 
 local function publish_mission()
+  rich_begin()
   scrye.setState(P .. "mission", build_mission())
+  rich_end("mission")
   scrye.setState(P .. "mrun", mrun.on
     and string.format("RUNNING - mission %d of %d (Stop to break off)", mrun.idx, #mrun.queue)
     or "idle - Run walks every mission, then home to Midgard")
@@ -1475,8 +1645,21 @@ local PLAN_IMAGES = {
   ["7"] = "tiles/tower.png",   -- throne district - the first hand-drawn tile
 }
 
+-- rich_dress() and one thing of this panel's own: the mission runner's line stands UNDER
+-- the list, where a section heading would read as the start of something - it stays a label.
+local function world_dress(spec)
+  spec = rich_dress(spec)
+  if not RICH then return spec end
+  for _, tab in ipairs(spec.tabs) do
+    for i, w in ipairs(tab.widgets) do
+      if w.type == "section" and w.bind == P .. "mrun" then tab.widgets[i] = { type = "label", bind = w.bind, color = "dim" } end
+    end
+  end
+  return spec
+end
+
 build_panel = function()
-scrye.addPanel{
+scrye.addPanel(world_dress{
   title = "Viking World",
   width = 560,
   accent = "#3991B7",          -- signature: sea blue (validated accent set)
@@ -1557,7 +1740,7 @@ scrye.addPanel{
         { type = "label", text = "Walks from the wrong place? Set where you are:  vhere <town>" },
     } },
   },
-}
+})
 end
 build_panel()
 

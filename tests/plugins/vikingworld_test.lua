@@ -95,6 +95,7 @@ local function fresh_client()
   timers, repeats, next_id = {}, {}, 0
   scrye = {
     id = "3s-viking-world",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
     print = function(x) printed[#printed + 1] = tostring(x) end,
     send = function(x) sent[#sent + 1] = tostring(x) end,
     notify = function() end,
@@ -113,6 +114,7 @@ local function fresh_client()
     addPanel = function(pn) panel = pn end,
     setState = function(k, v)
       state[k] = v
+      if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end
       for _, w in ipairs(watches) do if w.path == k then w.fn(v, k) end end
     end,
     watch = function(path, fn) watches[#watches + 1] = { path = path, fn = fn } end,
@@ -770,6 +772,82 @@ do
   sent = {}; printed = {}
   alias("^vgo (.+)$", "Borgarfjord")
   check(#sent > 0 and said("steps, map)"), "vhere restores travel from a known origin")
+end
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api). Here the capture's own messages go to the plugin on an older host and then on
+-- a 1.26 host: the text pages must not differ, and the drawn rows are held line by line.
+do
+  local PRE = "plugin.3s-viking-world."
+  local function walk_tabs(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk_tabs(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+  local function scene(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN) ; fire_timers()
+    gmcp("Guild.Fleet", FLEET) ; gmcp("Guild.Settlement", SETTLE) ; fire_timers()
+  end
+  local function voyage()
+    gmcp("Guild.Voyage", VOYAGE_LIVE) ; gmcp("Guild.Voyage", CHART) ; gmcp("Guild.Voyage", CARGO) ; gmcp("Guild.Map", MAP_T) ; fire_timers()
+    alias([[^vikloc (\d+) (\d+)(?:\s+(.*))?$]], "2", "1", "Fish Camp")
+    scrye.setState("plugin.3s-viking-status-gmcp.missions_raw", "52782|fetch furs|35|120|900||Birka|furs:9,sunstone:4,grain:9")
+    fire_timers()
+  end
+
+  scene(nil)
+  local old_text, old_grids, old_buttons = count(panel, "text"), count(panel, "colorgrid"), count(panel, "button") + count(panel, "buttonrow")
+  local keys = 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then keys = keys + 1 end end
+  check(old_text == 7 and count(panel, "entries") == 0 and keys == 0, "drawn: an older host keeps its text pages and no drawn row is written (" .. old_text .. " text, " .. keys .. " keys)")
+  voyage()
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+
+  scene("1.26")
+  check(has_line("r.sea", "# Sea") and has_line("r.sea", "| No voyage under way.") and has_line("r.sea", "Ship plots\t\th1 37 / h2 12 / h3 4 / h4 7 / h5 0\t"),
+        "drawn: with no voyage the Sea page says so, and the ship plots are a row (" .. shown("r.sea") .. ")")
+  check(state[PRE .. "r.maplocs"] == "", "drawn: before the map arrives the location list is empty - not missing, and not a blank row (" .. tostring(state[PRE .. "r.maplocs"]) .. ")")
+  check(tostring(state[PRE .. "r.sea"]):find("\nKronan\tNidaros\traiding\tinfo", 1, true) ~= nil, "drawn: a ship of the fleet: where it is bound as the note, what it is doing as the badge")
+  voyage()
+  if os.getenv("DRAWN") then for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  local stray = {}
+  for k, v in pairs(text) do if state[k] ~= v then stray[#stray + 1] = k:sub(#PRE + 1) end end
+  check(#stray == 0, "drawn: every text page and value reads exactly as it does on an older host (" .. table.concat(stray, ", ") .. ")")
+  -- the resolve options sit beside the chart inside a row widget and stay text; the Plan
+  -- tab's list belongs to 3S Viking Status and stays text too
+  check(count(panel, "text") == 1 and count(panel, "entries") == 6 and count(panel, "meters") == 6 and count(panel, "colorgrid") == old_grids
+        and count(panel, "button") + count(panel, "buttonrow") == old_buttons and #panel.tabs == 6,
+        "drawn: six lists under their meters; the grids, the buttons and the Plan list untouched (" .. count(panel, "text") .. "/" .. count(panel, "entries") .. ")")
+  local unfed = {}
+  walk_tabs(panel, function(w) if (w.type == "entries" or w.type == "meters") and state[w.bind] == nil then unfed[#unfed + 1] = w.bind:sub(#PRE + 1) end end)
+  check(#unfed == 0, "drawn: every drawn widget has a state behind it (" .. table.concat(unfed, ", ") .. ")")
+  local mr
+  walk_tabs(panel, function(w, t) if t.title == "Mission" and w.bind == PRE .. "mrun" then mr = w end end)
+  check(mr and mr.type == "label" and count(panel, "section") == 0, "drawn: the mission runner's line under the list stays a dim label, not a heading")
+  check(has_line("m.sea", "Hull\t100\t100\t100%\tsuccess\t") and has_line("m.sea", "Supplies\t92\t100\t92%\tsuccess\t") and has_line("m.sea", "Stress\t0\t100\t0%\tsuccess\t"),
+        "drawn: hull, morale, supplies and stress are meters - no stress is green (" .. shown("m.sea") .. ")")
+  check(has_line("r.sea", "# Voyage: Vasa - Deep Salvage (salvage)") and tostring(state[PRE .. "r.sea"]):find("\nState\tnext square in %d+s\tsailing\t\n") ~= nil
+        and has_line("r.sea", "Pressure\t\t0\t") and has_line("r.sea", "Danger\t\t9\t"), "drawn: the voyage's figures, a pair line as two rows (" .. shown("r.sea") .. ")")
+  check(not tostring(state[PRE .. "r.sea"]):find("Hull", 1, true), "drawn: no Hull row beside the meter")
+  check(has_line("r.voyage", "# Aids") and has_line("r.voyage", "Chart\t\t2\t") and has_line("r.voyage", "Salvage\t\t14\t") and has_line("r.voyage", "| @{dim}none@{}"),
+        "drawn: boons, aids and goods are counted rows; an empty kind says none (" .. shown("r.voyage") .. ")")
+  check(has_line("r.maplocs", "# Locations") and has_line("r.maplocs", "Fish Camp\t@{dim}Set@{}\t2,1\t"), "drawn: a named location: what it is as the note, where as the figure (" .. shown("r.maplocs") .. ")")
+  check(has_line("r.mission", "@{accent,click=vmgo 52782}Birka@{}@{dim}  #52782@{}\tfurs9 sunstone4 grain9\t35 rep\t"),
+        "drawn: a mission: the town is the link that walks there, its needs the note, the rep the figure (" .. shown("r.mission") .. ")")
+  check(not tostring(state[PRE .. "r.mission"]):find("needs  ", 1, true) and has_line("r.mission", "| no errand"), "drawn: the mission table's header is not drawn; no errand says so")
+  check(tostring(state[PRE .. "r.towns"]):find("| @{accent,click=vgo Berserker}Berserker@{}", 1, true) ~= nil, "drawn: the town list keeps its three-to-a-line links as lines of text")
+  scene("1.26")
+  gmcp("Guild.Voyage", VOYAGE_LIVE) ; gmcp("Guild.Voyage", CHART) ; fire_timers()
+  check(has_line("r.sea", "# Chart 5x4 (coastal)") and not tostring(state[PRE .. "r.sea"]):find("queue a course with", 1, true)
+        and has_line("r.sea", "| @{dim}(no resolve pending)@{}"),
+        "drawn: the chart heading without the hint the text page runs on to, and the resolve line under it (" .. shown("r.sea") .. ")")
+  HOST_API = nil
 end
 
 print(string.format("vikingworld_test: %d passed, %d failed", pass, fail))
