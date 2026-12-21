@@ -124,8 +124,19 @@ local function tokcol(secs)
   return "success"
 end
 
+-- On a Scrye with plugin API 1.26 the list is drawn: every effect a bar that runs down in
+-- its colour, the god a heading over them. The text list below is still written - an older
+-- Scrye shows it - and the drawn rows go beside it under r.god, m.fx and r.note.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+local function rtx(x) return (tostring(x or ""):gsub("[\t\r\n]", " "):gsub("@", "@@")) end
+
 local function publish()
   local lines = {}
+  local bars, notes = {}, {}
   if god_name ~= "" then
     lines[#lines + 1] = string.format("@{dim}God@{}   @{info}%s@{}%s",
       (god_name:gsub("@", "@@")),
@@ -141,12 +152,17 @@ local function publish()
   if #names == 0 then
     lines[#lines + 1] = seen_any and "@{dim}no effects up@{}"
                         or "@{dim}waiting for Guild.State (fx.stfx)...@{}"
+    notes[#notes + 1] = lines[#lines]
   else
     for _, n in ipairs(names) do
       local e = fx[n]
       if e.gone then
         lines[#lines + 1] = string.format("@{dim}%-8s %s  gone?@{}", n, string.rep("-", BARW))
+        bars[#bars + 1] = n:gsub("\t", " ") .. "\t0\t1\tgone?\tdim\t\tdim"
       else
+        local max = (e.maxseen and e.maxseen > 0) and e.maxseen or e.secs
+        bars[#bars + 1] = n:gsub("\t", " ") .. "\t" .. math.max(0, e.secs) .. "\t" .. (max > 0 and max or 1)
+          .. "\t" .. fmt_mmss(e.secs) .. "\t" .. tokcol(e.secs) .. "\t\t" .. tokcol(e.secs)
         lines[#lines + 1] = string.format("@{%s}%-8s %s %6s@{}",
           tokcol(e.secs), n, bar(e.secs, e.maxseen), fmt_mmss(e.secs))
       end
@@ -155,8 +171,14 @@ local function publish()
   if extra ~= "" then
     lines[#lines + 1] = ""
     lines[#lines + 1] = "@{dim}" .. extra:gsub("@", "@@") .. "@{}"
+    notes[#notes + 1] = lines[#lines]
   end
   scrye.setState(SP .. "list", table.concat(lines, "\n"))
+  if RICH then
+    scrye.setState(SP .. "r.god", god_name ~= "" and (rtx(god_name) .. "\t" .. (god_focus ~= "" and ("focus " .. rtx(god_focus)) or "")) or "")
+    scrye.setState(SP .. "m.fx", table.concat(bars, "\n"))
+    scrye.setState(SP .. "r.note", table.concat(notes, "\n"))
+  end
 end
 
 local function warn_check(name, e)
@@ -285,7 +307,12 @@ scrye.addPanel{
   width = 260,
   accent = "#4BE4FF",          -- signature: seid cyan (validated accent set)
   tabs = {
-    { title = "Effects", widgets = {
+    { title = "Effects", widgets = RICH and {
+        { type = "entries", bind = SP .. "r.god" },
+        { type = "meters", bind = SP .. "m.fx" },
+        { type = "text", bind = SP .. "r.note" },
+        { type = "label", text = "vfx warn <secs> sets the red line", color = "dim" },
+    } or {
         { type = "text", bind = SP .. "list" },
         { type = "label", text = "vfx warn <secs> sets the red line", color = "dim" },
     } },
