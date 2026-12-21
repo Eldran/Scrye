@@ -75,12 +75,22 @@ local function fresh_client()
   clock = 1000000
   scrye = {
     id = "3s-elemental",
+    api = HOST_API,          -- nil for the suite: a host older than the drawn widgets
+    tape = (function() TAPES = TAPES or {} ; TAPES[#TAPES + 1] = {} ; return #TAPES end)(),
     print = function(x) printed[#printed + 1] = tostring(x) end,
     json = { decode = decode },
-    onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
+    -- every message a hook is handed goes on this client's tape, for the drawn-panel replay at the end
+    onGmcp = function(pkg, fn)
+      local tape = TAPES[#TAPES]
+      gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = function(j)
+        local last = tape[#tape]
+        if not (last and last[1] == pkg and last[2] == j) then tape[#tape + 1] = { pkg, j } end
+        return fn(j)
+      end }
+    end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addPanel = function(pn) panel = pn end,
-    setState = function(k, v) state[k] = v end,
+    setState = function(k, v) state[k] = v ; if DUMP_SEEN and #tostring(v) >= #(DUMP_SEEN[k] or "") then DUMP_SEEN[k] = tostring(v) end end,
     getState = function(k) return state[k] end,
     after = function(d, fn) next_id = next_id + 1; timers[next_id] = fn; return next_id end,
     every = function() return 0 end,
@@ -365,6 +375,77 @@ gmcp("Guild.Info", "not json"); gmcp("Guild.Info", "[1,2]"); gmcp("Guild.State",
 fire_timers()
 check(at(st("status"), "a@@{error}bad") and at(st("status"), "x@@y") and at(st("status"), "p@@{error}q"), "@ in server text is escaped")
 check(at(st("status"), "-- Defences --") == nil, "defs that is not a table shows no defences block, and nothing throws")
+
+-- ============================================================
+-- THE DRAWN PANEL (plugin API 1.26, 21 Dec 2026). Everything above ran as an older host (no
+-- scrye.api): the text pages, as they always were. Here the fullest run of messages the
+-- suite fed (taped by the client above) is played again to the plugin loaded on a 1.26 host.
+do
+  local PRE = "plugin.3s-elemental."
+  local function walk(pn, f) for ti, t in ipairs(pn.tabs) do for _, w in ipairs(t.widgets) do f(w, t, ti) end end end
+  local function count(pn, kind) local n = 0 ; walk(pn, function(w) if w.type == kind then n = n + 1 end end) ; return n end
+  local function lines(v) local t = {} ; for l in (tostring(v or "") .. "\n"):gmatch("([^\n]*)\n") do if l ~= "" then t[#t + 1] = l end end ; return t end
+  local function has_line(key, text)
+    for _, l in ipairs(lines(state[PRE .. key])) do if l == text then return true end end
+    return false
+  end
+  local function shown(key) return (tostring(state[PRE .. key] or ""):gsub("\t", " | "):gsub("\n", " // ")) end
+
+  -- the older host, as the suite left it
+  local old_tabs, old_text, drawn_keys = #panel.tabs, count(panel, "text"), 0
+  for k in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then drawn_keys = drawn_keys + 1 end end
+  check(old_text >= 1 and count(panel, "entries") == 0 and count(panel, "meters") == 0 and drawn_keys == 0,
+        "drawn: an older host keeps the text panel and no drawn row is written (" .. old_text .. " text, " .. drawn_keys .. " keys)")
+
+  local best = {}
+  for _, t in ipairs(TAPES) do if #t > #best then best = t end end
+  local function replay(api)
+    HOST_API = api
+    fresh_client() ; dofile(PLUGIN)
+    for _, m in ipairs(best) do for _, h in ipairs(gmcp_hooks) do if h.pkg == m[1] then h.fn(m[2]) end end end
+    if fire_timers then fire_timers() end
+  end
+  replay(nil)
+  local text = {}
+  for k, v in pairs(state) do text[k] = v end
+  replay("1.26")
+
+  check(#panel.tabs == old_tabs, "drawn: the same tabs (" .. #panel.tabs .. "/" .. old_tabs .. ")")
+  local stray = 0
+  for k, v in pairs(text) do if state[k] ~= v then stray = stray + 1 end end
+  check(stray == 0 and #best > 0, "drawn: every text page reads exactly as it does on an older host (" .. stray .. " differ)")
+  if os.getenv("DRAWN") then for k, v in pairs(state) do if k:find(PRE .. "r.", 1, true) or k:find(PRE .. "m.", 1, true) then print(k, shown(k:sub(#PRE + 1))) end end end
+  -- every text page became a meter list over a striped list, and the summary a heading
+  local pages = 0
+  walk(panel, function(w, t)
+    if w.type == "text" and tostring(w.bind):find(PRE, 1, true) == 1 and not tostring(w.bind):find(PRE .. "r.", 1, true) then pages = pages + 1 end
+  end)
+  check(pages == 0 and count(panel, "entries") == 5 and count(panel, "meters") == 4 and count(panel, "gauge") == 0,
+        "drawn: no text page is left - 5 lists, 4 meter lists (" .. count(panel, "entries") .. "/" .. count(panel, "meters") .. ")")
+  for _, t in ipairs(panel.tabs) do
+    local m, e
+    for _, w in ipairs(t.widgets) do
+      if w.type == "meters" then m = w elseif w.type == "entries" and w.style == "compact" then e = w end
+    end
+    check(m and e and m.bind:gsub("%.m%.", ".r.") == e.bind, "drawn: tab " .. t.title .. " has its meters over its list")
+  end
+  check(has_line("m.status", "Energy\t1576\t1576\t1,576 / 1,576\t#1B3A8C\t#9FD8FF"), "drawn: the energy pool is a blue meter (" .. shown("m.status") .. ")")
+  check(has_line("m.status", "Reset\t4.7\t100\t4.7%\t#1B3A8C\t#9FD8FF"), "drawn: the reset clock too (" .. shown("m.status") .. ")")
+  check(has_line("r.setup", "Efficiency\t@{success}100%@{}"), "drawn: a setting is a row (" .. shown("r.setup") .. ")")
+  check(has_line("r.skills", "| waiting for Guild.Skills..."), "drawn: a page that waits says so (" .. shown("r.skills") .. ")")
+  -- the skills, which the replay above stops short of: the four pages, on a 1.26 host
+  HOST_API = "1.26" ; fresh_client() ; dofile(PLUGIN)
+  gmcp("Guild.Skills", SK1); gmcp("Guild.Skills", SK2); gmcp("Guild.Skills", SK3); gmcp("Guild.Skills", SK4); fire_timers()
+  check(has_line("r.skills", "@{#8FE38F,click=info manifestation}Manifestation@{}\t@{#8FE38F}7 / 7@{}\t\t"),
+        "drawn: a skill at its total - the linked name, have / total, nothing to pay (" .. shown("r.skills") .. ")")
+  check(has_line("r.skills", "@{#FFD84A,menu=Enhance Cohesion|enhance cohesion,rclick=enhance cohesion,click=info cohesion}Cohesion@{}\t@{#FFD84A}67 / 68@{}\t4,493,500\t#FFD84A"),
+        "drawn: an affordable level - the link still trains on the right button, the price is a yellow dot and figure")
+  check(tostring(state[PRE .. "r.skills"]):find("Focus@{}\t@{#FF9A3D}59 / 87@{}@{dim} \u{00B7} short 4,111,559@{}\t13,858,111\t#FF9A3D", 1, true) ~= nil,
+        "drawn: one out of reach is orange and its note says by how much")
+  check(has_line("r.skills", "To spend\t@{#3DB8FF}9,746,552@{}@{dim} energy@{}") and has_line("r.skills", "# Skills"),
+        "drawn: the energy to spend is the first row under the heading")
+  HOST_API = nil
+end
 
 print(string.format("elemental_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
