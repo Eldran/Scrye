@@ -282,6 +282,50 @@ public sealed class PluginRuntimeApiTests : IDisposable
         Assert.Equal("2", host.State["n"]);
     }
 
+    // ---- API 1.26: section / meters / stats / entries, and `style` ----------------
+
+    [Fact]
+    public void TheWidgetsOf126ReachTheHostWithTheirStyleAndRowClick()
+    {
+        var host = new FakeHost();
+        IPluginRuntime rt = LoadLua("look", """
+            scrye.addPanel{
+              title = "Guild",
+              widgets = {
+                { type = "section", text = "Charges", bind = "note", color = "warning" },
+                { type = "meters", bind = "bars" },
+                { type = "stats", bind = "tiles", style = "compact" },
+                { type = "entries", bind = "rows", style = "card",
+                  onRowClick = function(label, index) scrye.setState("picked", label .. "#" .. index) end,
+                  onRowMenu = function(label, index) return { { text = "Poke " .. label, command = "poke " .. index } } end },
+                { type = "entries", bind = "who" },
+              },
+            }
+            """, host);
+
+        PanelSpec panel = Assert.Single(host.Panels);
+        Assert.Equal(new[] { "section", "meters", "stats", "entries", "entries" },
+                     panel.Widgets.Select(w => w.Type).ToArray());
+        Assert.Equal("Charges", panel.Widgets[0].Text);
+        Assert.Equal("note", panel.Widgets[0].Bind);
+        Assert.Equal("warning", panel.Widgets[0].Color);
+        Assert.Null(panel.Widgets[1].Style);
+        Assert.Equal("compact", panel.Widgets[2].Style);
+        Assert.Equal("card", panel.Widgets[3].Style);
+        Assert.Null(panel.Widgets[4].Style);
+        Assert.Null(panel.Widgets[4].Action);
+        // a right-click menu rides on the same slot a table's does (the Farmer's roster)
+        Assert.False(string.IsNullOrEmpty(panel.Widgets[3].ContextAction));
+        Assert.NotEqual(panel.Widgets[3].Action, panel.Widgets[3].ContextAction);
+        Assert.Null(panel.Widgets[4].ContextAction);
+
+        // a row click comes back through the choice path, as a list's does: (title, index)
+        string action = panel.Widgets[3].Action!;
+        Assert.False(string.IsNullOrEmpty(action));
+        rt.InvokeChoice(action, "Bert the quarin", 2);
+        Assert.Equal("Bert the quarin#2", host.State["picked"]);
+    }
+
     // ---- colorgrid onHover ----------------------------------------------------
 
     [Fact]

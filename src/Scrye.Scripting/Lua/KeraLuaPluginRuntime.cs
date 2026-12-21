@@ -1077,6 +1077,7 @@ public sealed class KeraLuaPluginRuntime : IPluginRuntime
             Max = Field(cl, w, "max"),
             Color = Field(cl, w, "color"),
             Dim = FieldBool(cl, w, "dim", defaultValue: false),
+            Style = Field(cl, w, "style"),
             Weave = FieldBool(cl, w, "weave", defaultValue: false),
             Palette = palette,
             Icons = iconMap,

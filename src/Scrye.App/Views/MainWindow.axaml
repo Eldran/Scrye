@@ -559,6 +559,41 @@
                                                         <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
                                                         <Setter Property="FontWeight" Value="SemiBold" />
                                                     </Style>
+                                                    <!-- a panel's own tabs: pills, the open one filled with the panel's accent -->
+                                                    <Style Selector="Button.ptab">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource ScryeTextDim}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+                                                        <Setter Property="BorderThickness" Value="1" />
+                                                        <Setter Property="CornerRadius" Value="10" />
+                                                        <Setter Property="Padding" Value="10,2" />
+                                                        <Setter Property="Margin" Value="0,0,4,4" />
+                                                        <Setter Property="MinHeight" Value="0" />
+                                                        <Setter Property="FontSize" Value="11" />
+                                                    </Style>
+                                                    <Style Selector="Button.ptab.on">
+                                                        <Setter Property="Background" Value="{DynamicResource ScryeAccent}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource ScryeBg}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </Style>
+                                                    <Style Selector="Button.ptab.on.ac">
+                                                        <Setter Property="Background" Value="{ReflectionBinding Panel.AccentBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{ReflectionBinding Panel.AccentBrush}" />
+                                                    </Style>
+                                                    <!-- the open tab keeps its fill under the pointer and while pressed -->
+                                                    <Style Selector="Button.ptab.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource ScryeAccent}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource ScryeBg}" />
+                                                    </Style>
+                                                    <Style Selector="Button.ptab.on.ac:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                                                        <Setter Property="Background" Value="{ReflectionBinding Panel.AccentBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{ReflectionBinding Panel.AccentBrush}" />
+                                                    </Style>
+                                                    <Style Selector="Ellipse.hasac">
+                                                        <Setter Property="Fill" Value="{Binding AccentBrush}" />
+                                                    </Style>
                                                 </Border.Styles>
                                                 <!-- widget templates live on the Border so both the flat list and tab contents share them -->
                                                 <Border.DataTemplates>
@@ -630,6 +665,35 @@
                                                     </DataTemplate>
                                                     <DataTemplate DataType="vm:BarListWidgetViewModel">
                                                         <controls:BarListView Rows="{Binding Rows}" Margin="0,3" />
+                                                    </DataTemplate>
+                                                    <!-- API 1.26: a section heading, and the three drawn row widgets -->
+                                                    <DataTemplate DataType="vm:SectionWidgetViewModel">
+                                                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,3" IsVisible="{Binding IsShown}">
+                                                            <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="10" FontWeight="SemiBold"
+                                                                       LetterSpacing="1" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource ScryeAccent}" Classes.wc="{Binding HasColor}" />
+                                                            <Border Grid.Column="1" Height="1" Margin="8,1,0,0" VerticalAlignment="Center"
+                                                                    Background="{DynamicResource ScryeLine}" />
+                                                            <TextBlock Grid.Column="2" Text="{Binding Note}" IsVisible="{Binding HasNote}"
+                                                                       FontSize="10.5" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource ScryeTextDim}" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                    <DataTemplate DataType="vm:DrawnRowsWidgetViewModel">
+                                                        <Panel Margin="0,3">
+                                                            <controls:MeterListView IsVisible="{Binding IsMeters}" Rows="{Binding Rows}"
+                                                                                    Stamp="{Binding Stamp}" />
+                                                            <controls:StatGridView IsVisible="{Binding IsStats}" Rows="{Binding Rows}"
+                                                                                   Compact="{Binding IsCompact}" Stamp="{Binding Stamp}"
+                                                                                   LinkCommand="{Binding LinkCommand}" />
+                                                            <controls:EntryListView IsVisible="{Binding IsEntries}" Rows="{Binding Rows}"
+                                                                                    Look="{Binding Look}" Stamp="{Binding Stamp}"
+                                                                                    RowCommand="{Binding RowCommand}"
+                                                                                    RowContextCommand="{Binding RowContextCommand}"
+                                                                                    PendingMenu="{Binding PendingMenu}"
+                                                                                    MenuChoiceCommand="{Binding MenuChoice}"
+                                                                                    LinkCommand="{Binding LinkCommand}" />
+                                                        </Panel>
                                                     </DataTemplate>
                                                     <!-- list and table widgets: one control, distinguished by the
                                                          VM's Columns/Align/DimTrailing. -->
@@ -731,7 +795,10 @@
                                                                 Background="Transparent" BorderThickness="0"
                                                                 Padding="4,0" FontSize="10" VerticalAlignment="Center"
                                                                 Foreground="{DynamicResource ScryeTextDim}" />
-                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="11"
+                                                        <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Margin="0,0,6,0"
+                                                                 VerticalAlignment="Center" Fill="{DynamicResource ScryeAccent}"
+                                                                 Classes.hasac="{Binding HasAccent}" />
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12"
                                                                    VerticalAlignment="Center"
                                                                    Foreground="{DynamicResource ScryeAccent}"
                                                                    Classes.hasac="{Binding HasAccent}" />
@@ -757,24 +824,31 @@
                                                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                                         <ItemsControl ItemsSource="{Binding Widgets}" Grid.IsSharedSizeScope="True" />
                                                     </ScrollViewer>
-                                                    <TabControl Grid.Row="1" ItemsSource="{Binding Tabs}" IsVisible="{Binding ShowTabs}" Padding="0,4,0,0">
-                                                        <TabControl.ItemTemplate>
-                                                            <DataTemplate x:DataType="vm:HudTabViewModel">
-                                                                <TextBlock Text="{Binding Title}" FontSize="11" />
-                                                            </DataTemplate>
-                                                        </TabControl.ItemTemplate>
-                                                        <TabControl.ContentTemplate>
-                                                            <DataTemplate x:DataType="vm:HudTabViewModel">
-                                                                <!-- Cap while the panel auto-sizes; uncapped once the user fixed the
-                                                                     height (TabMaxHeight) — the panel is the constraint then. -->
-                                                                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                                                              MaxHeight="{ReflectionBinding $parent[TabControl].DataContext.TabMaxHeight}">
-                                                                    <ItemsControl ItemsSource="{Binding Widgets}" Margin="0,2,0,0"
-                                                                                  Grid.IsSharedSizeScope="True" />
-                                                                </ScrollViewer>
-                                                            </DataTemplate>
-                                                        </TabControl.ContentTemplate>
-                                                    </TabControl>
+                                                    <!-- A tabbed panel: its own strip of pill buttons (not a TabControl, so the open tab
+                                                         is the panel's to keep across a rebuild and wears the panel's accent), then the
+                                                         open tab's widgets. Capped while the panel auto-sizes; uncapped once the user
+                                                         fixed the height (TabMaxHeight) - the panel is the constraint then. -->
+                                                    <Grid Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding ShowTabs}" Margin="0,4,0,0">
+                                                        <ItemsControl Grid.Row="0" ItemsSource="{Binding Tabs}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate x:DataType="vm:HudTabViewModel">
+                                                                    <Button Classes="ptab" Classes.on="{Binding IsSelected}"
+                                                                            Classes.ac="{Binding Panel.HasAccent}"
+                                                                            Content="{Binding Title}" Command="{Binding SelectCommand}" />
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                                      MaxHeight="{Binding TabMaxHeight}">
+                                                            <ItemsControl ItemsSource="{Binding SelectedTab.Widgets}" Margin="0,2,0,0"
+                                                                          Grid.IsSharedSizeScope="True" />
+                                                        </ScrollViewer>
+                                                    </Grid>
                                                     <!-- resize grip glyph (hit-testing lives in HudDrag, by position) -->
                                                     <!-- hidden while collapsed: there is no height to drag, so the hint
                                                          would promise something the panel cannot do -->

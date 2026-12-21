@@ -547,6 +547,14 @@ function bind(path, fn) {
 
 const stateText = p => (state[p] ? state[p].text : '');
 
+// A row's field into an element: plain words as they are, markup (colour, click=) through
+// the same markupLine the text widget uses, so a link in a row works as it does in text.
+function rich(node, text) {
+  const t = String(text || '');
+  if (t.indexOf('@') < 0) { node.textContent = t; return; }
+  node.replaceChildren(...markupLine(t).childNodes);
+}
+
 // Mirrors BindNumber: a numeric string that is NOT a known state path is a literal
 // (`max = 100`), otherwise it is a path to watch.
 function bindNumber(pathOrLiteral, fn) {
@@ -862,6 +870,122 @@ function buildWidget(panelId, w, panelFg) {
       row.appendChild(go);
       box.appendChild(row);
       return box;
+    }
+
+    // ---- API 1.26: section / meters / stats / entries, the same row formats as the desktop
+    case 'section': {
+      const box = el('div');
+      box.style.cssText = 'display:flex;align-items:center;gap:8px;margin:10px 0 4px';
+      const t = el('span', null, (w.text || '').toUpperCase());
+      t.style.cssText = 'font-size:11px;font-weight:600;letter-spacing:.08em';
+      t.style.color = colour(w.color) || 'var(--accent)';
+      const rule = el('span'); rule.style.cssText = 'flex:1;height:1px;background:currentColor;opacity:.25';
+      const note = el('span'); note.style.cssText = 'font-size:11px;opacity:.7';
+      box.append(t, rule, note);
+      if (w.bind) bind(w.bind, v => { note.textContent = v; });
+      // `value` names the state the heading stands over; empty state, no heading
+      if (w.value) { box.style.display = 'none'; bind(w.value, v => { box.style.display = String(v || '').trim() ? 'flex' : 'none'; }); }
+      return box;
+    }
+
+    case 'meters': {
+      const host = el('div');
+      bind(w.bind, v => {
+        const rows = String(v || '').split('\n').filter(l => l.trim()).map(l => l.split('\t'));
+        host.replaceChildren(...rows.map(f => {
+          const row = el('div');
+          row.style.cssText = 'display:grid;grid-template-columns:minmax(0,34%) 1fr auto;gap:8px;align-items:center;margin:3px 0';
+          const max = parseFloat(f[2]) > 0 ? parseFloat(f[2]) : 100;
+          const frac = Math.max(0, Math.min(1, (parseFloat(f[1]) || 0) / max));
+          const lab = el('span'); rich(lab, f[0]); lab.style.cssText = 'font-size:12px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+          const bar = el('span'); bar.style.cssText = 'display:block;height:9px;border-radius:5px;background:rgba(127,127,127,.2);overflow:hidden';
+          const fill = el('i');
+          const from = colour((f[4] || '').trim()) || 'var(--accent)', to = colour((f[5] || '').trim());
+          // the gradient spans the track; the fill is a window onto it
+          fill.style.cssText = 'display:block;height:100%;width:' + (frac * 100) + '%;border-radius:5px;background-size:' + (frac > 0 ? 100 / frac : 100) + '% 100%';
+          fill.style.backgroundImage = 'linear-gradient(90deg,' + from + ',' + (to || from) + ')';
+          bar.appendChild(fill);
+          const cap = el('span'); rich(cap, f[3]); cap.style.cssText = 'font:12px ui-monospace,monospace';
+          const cc = colour((f[6] || '').trim()); if (cc) cap.style.color = cc;
+          row.append(lab, bar, cap);
+          return row;
+        }));
+      });
+      return host;
+    }
+
+    case 'stats': {
+      const host = el('div');
+      const compact = w.style === 'compact';
+      bind(w.bind, v => {
+        const groups = String(v || '').split(/\n[ \t]*\n/).map(g => g.split('\n').filter(l => l.trim()).map(l => l.split('\t'))).filter(g => g.length);
+        host.replaceChildren(...groups.map(g => {
+          const row = el('div');
+          row.style.cssText = 'display:grid;gap:5px;margin:5px 0;grid-template-columns:repeat(auto-fit,minmax(' + (compact ? 110 : 80) + 'px,1fr))';
+          for (const f of g) {
+            const tile = el('div');
+            tile.style.cssText = 'background:rgba(127,127,127,.14);border-radius:5px;padding:5px 8px;min-width:0'
+              + (compact ? ';display:flex;justify-content:space-between;gap:6px' : '');
+            const lab = el('div'); rich(lab, f[0]); lab.style.cssText = 'font-size:11px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+            const pips = /^\s*(\d+)\/(\d+)\s*$/.exec(f[3] || '');
+            const val = el('div'); rich(val, f[1]);
+            if (pips && !compact) val.append('   ' + '●'.repeat(Math.min(+pips[1], +pips[2], 12)) + '○'.repeat(Math.max(0, Math.min(+pips[2], 12) - +pips[1])));
+            val.style.cssText = 'font:600 13px ui-monospace,monospace;white-space:nowrap';
+            const vc = colour((f[2] || '').trim()); if (vc) val.style.color = vc;
+            tile.append(lab, val);
+            row.appendChild(tile);
+          }
+          return row;
+        }));
+      });
+      return host;
+    }
+
+    case 'entries': {
+      const host = el('div');
+      const look = w.style || '';
+      bind(w.bind, v => {
+        // '# ' is a heading over the rows after it, '> ' a sub-row of the row above (card and
+        // compact looks); the stripe starts over under each heading
+        let n = 0;
+        const rows = String(v || '').split('\n').filter(l => l.trim()).map(l => {
+          const kind = look && l.startsWith('# ') ? 'h' : (look && l.startsWith('> ') ? 's' : (look && l.startsWith('| ') ? 't' : 'r'));
+          return { kind, text: l.slice(2), f: (kind === 'r' ? l : l.slice(2)).split('\t') };
+        });
+        host.replaceChildren(...rows.map(({ kind, f, text }) => {
+          if (kind === 't') {
+            // a line of text under the row above: markup as the text widget draws it
+            const line = markupLine(text);
+            line.style.cssText = 'font:12px ui-monospace,monospace;white-space:pre-wrap;padding:0 8px'
+              + ((n - 1) % 2 === 0 && look === 'compact' ? ';background:rgba(127,127,127,.14)' : '');
+            return line;
+          }
+          const row = el('div');
+          if (kind === 'h') n = 0;
+          const striped = kind === 'r' ? (n++ % 2 === 0) : (kind === 's' && (n - 1) % 2 === 0);
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;border-radius:5px;margin:' + (look === 'card' ? '5px 0' : '0')
+            + ';padding:' + (look ? (kind === 's' ? '2px 8px 2px 22px' : '5px 8px') : '2px 0')
+            + ((kind !== 'h' && (look === 'card' || (look === 'compact' && striped))) ? ';background:rgba(127,127,127,.14)' : '');
+          const main = el('div'); main.style.cssText = 'flex:1;min-width:0';
+          const title = el('div'); rich(title, f[0]);
+          title.style.cssText = kind === 'h' ? 'font-size:12px;font-weight:600;margin-top:6px'
+            : (look ? 'font-size:' + (kind === 's' ? 12 : 13) + 'px' + (look === 'card' && kind === 'r' ? ';font-weight:600' : '') : 'font-size:16px;font-weight:600');
+          const tc = colour((f[4] || '').trim()); if (tc) title.style.color = tc;
+          main.appendChild(title);
+          const note = el('div'); rich(note, f[1]); note.style.cssText = 'font-size:12px;opacity:.7';
+          if (look) row.append(main, note); else { main.appendChild(note); row.appendChild(main); }
+          if ((f[2] || '').trim()) {
+            const bc = colour((f[3] || '').trim());
+            const badge = el('span'); rich(badge, f[2].trim());
+            if (look === 'compact' && bc && kind !== 'h') badge.prepend('● ');
+            badge.style.cssText = 'font-size:11px;font-weight:600;white-space:nowrap' + (look === 'compact' ? '' : ';border:1px solid currentColor;border-radius:999px;padding:1px 8px');
+            if (bc) badge.style.color = bc;
+            row.appendChild(badge);
+          }
+          return row;
+        }));
+      });
+      return host;
     }
 
     default: {                       // label

@@ -753,6 +753,7 @@ public sealed class WasmPluginRuntime : IPluginRuntime
             Max = StrLoose(w, "max"),
             Color = Str(w, "color"),
             Dim = w.TryGetProperty("dim", out JsonElement d) && d.ValueKind == JsonValueKind.True,
+            Style = Str(w, "style"),
             Weave = w.TryGetProperty("weave", out JsonElement wv) && wv.ValueKind == JsonValueKind.True,
             Palette = palette,
             Icons = iconMap,

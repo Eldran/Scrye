@@ -247,7 +247,21 @@ public static class ScryeApi
     //      grid with onWheel keeps the wheel instead of scrolling the panel. Desktop only, like
     //      onHover. The mapper's flat map is why: drag it to look around, wheel to zoom.
     //      Additive: an older host ignores both fields and the grid behaves as before.
-    public static readonly Version Current = new(1, 25);
+    // 1.26 four widgets for panels that should not be one block of monospace text, each bound
+    //      to one state path like list / table / barlist: `section` (a heading with a rule and
+    //      an optional note at the right), `meters` (labelled bars with the caption beside the
+    //      bar and an optional two-colour gradient), `stats` (tiles of a label over a value, a
+    //      blank line starting a new row, optional dots) and `entries` (title / note / badge
+    //      rows as a heading, cards or a striped list). And `style` on a widget, a named
+    //      variant of its look. The row formats live in Scrye.Core.Plugins.HudRows. A field
+    //      of a stats or entries row may carry the text widget's markup (colour, click=,
+    //      rclick=, menu=), and an entries line may be a group heading ("# ") or a sub-row
+    //      ("> ") - what the Crafting panel needed to leave text without losing a link - or
+    //      a line of text under the row above ("| "), which is how the Compendium still
+    //      opens a monster's whole entry under its row.
+    //      Additive: an older host draws an unknown widget as a label of its raw bound text,
+    //      so plugins check scrye.api before using them and keep their text panel otherwise.
+    public static readonly Version Current = new(1, 26);
 
     /// <summary>The API version as it appears in manifests and diagnostics ("1.5").</summary>
     public static string CurrentText => $"{Current.Major}.{Current.Minor}";

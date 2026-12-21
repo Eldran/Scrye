@@ -180,13 +180,13 @@ public sealed class HudViewModel : IDisposable
             foreach (PanelTabSpec tab in spec.Tabs)
             {
                 var tabVm = new HudTabViewModel(tab.Title);
-                foreach (WidgetSpec w in tab.Widgets) tabVm.Widgets.Add(BuildWidget(pluginId, w, subs, panelFg));
+                foreach (WidgetSpec w in tab.Widgets) tabVm.Widgets.Add(BuildWidget(pluginId, w, subs, panelFg, spec.Accent));
                 tabs.Add(tabVm);
             }
         }
         else
         {
-            foreach (WidgetSpec w in spec.Widgets) widgets.Add(BuildWidget(pluginId, w, subs, panelFg));
+            foreach (WidgetSpec w in spec.Widgets) widgets.Add(BuildWidget(pluginId, w, subs, panelFg, spec.Accent));
         }
         if (subs.Count > 0) _panelSubs[key] = subs;
 
@@ -212,8 +212,17 @@ public sealed class HudViewModel : IDisposable
             // the default position on every rebuild.
             panel.Widgets.Clear();
             foreach (object w in widgets) panel.Widgets.Add(w);
+            // a rebuild keeps the tab that was open (by position: a rebuild re-creates the tabs)
+            int openTab = panel.SelectedTab is null ? 0 : panel.Tabs.IndexOf(panel.SelectedTab);
             panel.Tabs.Clear();
-            foreach (HudTabViewModel t in tabs) panel.Tabs.Add(t);
+            foreach (HudTabViewModel t in tabs)
+            {
+                HudTabViewModel tab = t;
+                tab.SelectCommand = new RelayCommand(() => panel.SelectedTab = tab);
+                tab.Panel = panel;
+                panel.Tabs.Add(tab);
+            }
+            panel.SelectedTab = tabs.Count == 0 ? null : tabs[Math.Clamp(openTab, 0, tabs.Count - 1)];
             panel.RaiseHasTabsChanged();
             panel.Solo = spec.Solo;
             if (!rebuild)
@@ -371,7 +380,14 @@ public sealed class HudViewModel : IDisposable
         }
     }
 
-    private object BuildWidget(string pluginId, WidgetSpec w, List<IDisposable> subs, string? panelFg = null)
+    /// <summary>What a click= / rclick= / menu= in a row's field runs: the same path as a link
+    /// in a text widget - as if typed, so the plugin's own aliases get first refusal.</summary>
+    private System.Windows.Input.ICommand? RowLinks() =>
+        _runCommand is null ? null
+            : new RelayCommand<Scrye.Core.Text.LinkInfo>(link => _runCommand(link.Action, link.Prompt));
+
+    private object BuildWidget(string pluginId, WidgetSpec w, List<IDisposable> subs, string? panelFg = null,
+                               string? panelAccent = null)
     {
         // text-bearing widgets fall back to the panel's default foreground when they set no colour
         string? textColor = w.Color ?? panelFg;
@@ -394,7 +410,7 @@ public sealed class HudViewModel : IDisposable
                 var hrow = new RowWidgetViewModel();
                 if (w.Children is not null)
                     foreach (WidgetSpec child in w.Children)
-                        hrow.Children.Add(BuildWidget(pluginId, child, subs, panelFg));
+                        hrow.Children.Add(BuildWidget(pluginId, child, subs, panelFg, panelAccent));
                 return hrow;
             }
             case "buttonrow":
@@ -458,6 +474,57 @@ public sealed class HudViewModel : IDisposable
             case "barlist":
             {
                 var vm = new BarListWidgetViewModel();
+                BindText(w.Bind, s => vm.Rows = s, subs);
+                return vm;
+            }
+            // ---- API 1.26: the widgets that take a panel past one block of text ----
+            case "section":
+            {
+                // a heading wears its own colour, else the panel's accent, else the theme's
+                var vm = new SectionWidgetViewModel(w.Text ?? "", w.Color ?? panelAccent);
+                BindText(w.Bind, s => vm.Note = s, subs);
+                // `value` names the state the heading stands over: while that is empty the
+                // heading is hidden, so a block that comes and goes takes its heading along
+                if (!string.IsNullOrEmpty(w.Value))
+                {
+                    vm.IsShown = false;
+                    BindText(w.Value, s => vm.IsShown = s.Trim().Length > 0, subs);
+                }
+                return vm;
+            }
+            case "meters":
+            {
+                var vm = new DrawnRowsWidgetViewModel(DrawnRowsKind.Meters, w.Style);
+                BindText(w.Bind, s => vm.Rows = s, subs);
+                return vm;
+            }
+            case "stats":
+            {
+                var vm = new DrawnRowsWidgetViewModel(DrawnRowsKind.Stats, w.Style);
+                vm.LinkCommand = RowLinks();
+                BindText(w.Bind, s => vm.Rows = s, subs);
+                return vm;
+            }
+            case "entries":
+            {
+                var vm = new DrawnRowsWidgetViewModel(DrawnRowsKind.Entries, w.Style);
+                vm.LinkCommand = RowLinks();
+                if (!string.IsNullOrEmpty(w.Action))
+                {
+                    string actionId = w.Action;
+                    vm.RowCommand = new RelayCommand<Controls.TableRow>(row =>
+                        _invokeChoice?.Invoke(pluginId, actionId, row.Label, row.Index, null));
+                }
+                // onRowMenu, as on a list or table: the row's right-click goes to the plugin,
+                // and the menu it returns comes back to be shown at the pointer
+                if (!string.IsNullOrEmpty(w.ContextAction))
+                {
+                    string contextId = w.ContextAction;
+                    vm.RowContextCommand = new RelayCommand<Controls.TableRow>(row =>
+                        _invokeChoice?.Invoke(pluginId, contextId, row.Label, row.Index,
+                            menu => vm.PendingMenu = menu));
+                    vm.MenuChoice = new RelayCommand<string>(cmd => _runCommand?.Invoke(cmd, false));
+                }
                 BindText(w.Bind, s => vm.Rows = s, subs);
                 return vm;
             }
@@ -724,6 +791,22 @@ public sealed class HudPanelViewModel : ViewModelBase
     public ObservableCollection<HudTabViewModel> Tabs { get; } = new();
     public bool HasTabs => Tabs.Count > 0;
 
+    /// <summary>The tab whose widgets are showing. The panel draws its own strip of tab
+    /// buttons (pills in the panel's accent) rather than a TabControl, so which one is open
+    /// lives here - and survives a rebuild of the panel.</summary>
+    private HudTabViewModel? _selectedTab;
+    public HudTabViewModel? SelectedTab
+    {
+        get => _selectedTab;
+        set
+        {
+            HudTabViewModel? old = _selectedTab;
+            if (!SetField(ref _selectedTab, value)) return;
+            if (old is not null) old.IsSelected = false;
+            if (value is not null) value.IsSelected = true;
+        }
+    }
+
     /// <summary>Tabs is observable, but HasTabs is derived from its Count and so has to be
     /// raised by hand after a rebuild swaps a tabbed panel for a flat one or back.</summary>
     internal void RaiseHasTabsChanged()
@@ -935,11 +1018,114 @@ public sealed class HudPanelViewModel : ViewModelBase
 }
 
 /// <summary>One tab in a tabbed HUD panel.</summary>
-public sealed class HudTabViewModel
+public sealed class HudTabViewModel : ViewModelBase
 {
     public string Title { get; }
     public ObservableCollection<object> Widgets { get; } = new();
     public HudTabViewModel(string title) => Title = title;
+
+    private bool _isSelected;
+    /// <summary>Set by the panel (<see cref="HudPanelViewModel.SelectedTab"/>); drives the
+    /// tab button's selected look.</summary>
+    public bool IsSelected { get => _isSelected; set => SetField(ref _isSelected, value); }
+
+    /// <summary>Opens this tab. Assigned when the panel is filled.</summary>
+    public RelayCommand? SelectCommand { get; set; }
+
+    /// <summary>The panel this tab is in, for the open tab's accent. Assigned with
+    /// <see cref="SelectCommand"/>.</summary>
+    public HudPanelViewModel? Panel { get; set; }
+}
+
+/// <summary>A <c>section</c> widget (API 1.26): a heading in small capitals with a rule after
+/// it and an optional bound note at the right.</summary>
+public sealed class SectionWidgetViewModel : ViewModelBase, IReThemable
+{
+    public string Title { get; }
+    private readonly string? _colour;   // the spec string, for re-resolving on theme change
+
+    public SectionWidgetViewModel(string title, string? colour = null)
+    {
+        Title = title.ToUpperInvariant();
+        _colour = colour;
+        _colorBrush = HudColor.Brush(colour);
+    }
+
+    /// <summary>The heading's colour when the widget or its panel names one; null follows the
+    /// theme accent. Drives the same <c>wc</c> class the label widgets use.</summary>
+    private Avalonia.Media.IBrush? _colorBrush;
+    public Avalonia.Media.IBrush? ColorBrush
+    {
+        get => _colorBrush;
+        private set { if (SetField(ref _colorBrush, value)) OnPropertyChanged(nameof(HasColor)); }
+    }
+    public bool HasColor => ColorBrush is not null;
+    public void ReTheme() => ColorBrush = HudColor.Brush(_colour);
+
+    private string _note = "";
+    public string Note
+    {
+        get => _note;
+        set { if (SetField(ref _note, value ?? "")) OnPropertyChanged(nameof(HasNote)); }
+    }
+    public bool HasNote => _note.Length > 0;
+
+    private bool _isShown = true;
+    /// <summary>False while the state named by the widget's <c>value</c> is empty.</summary>
+    public bool IsShown { get => _isShown; set => SetField(ref _isShown, value); }
+}
+
+/// <summary>Which drawn control a <see cref="DrawnRowsWidgetViewModel"/> feeds.</summary>
+public enum DrawnRowsKind { Meters, Stats, Entries }
+
+/// <summary>The <c>meters</c>, <c>stats</c> and <c>entries</c> widgets (API 1.26): one bound
+/// value of rows, drawn by <c>MeterListView</c>, <c>StatGridView</c> or <c>EntryListView</c>.
+/// The controls look their colours up when they draw, so a scheme change only has to ask for
+/// a redraw - which is what <see cref="Stamp"/> is for.</summary>
+public sealed class DrawnRowsWidgetViewModel : ViewModelBase, IReThemable
+{
+    public DrawnRowsKind Kind { get; }
+    public bool IsMeters => Kind == DrawnRowsKind.Meters;
+    public bool IsStats => Kind == DrawnRowsKind.Stats;
+    public bool IsEntries => Kind == DrawnRowsKind.Entries;
+
+    /// <summary>The widget's <c>style</c>, lower-cased; "" when it set none.</summary>
+    public string Look { get; }
+    public bool IsCompact => Look == "compact";
+
+    public DrawnRowsWidgetViewModel(DrawnRowsKind kind, string? style)
+    {
+        Kind = kind;
+        Look = (style ?? "").Trim().ToLowerInvariant();
+    }
+
+    private string _rows = "";
+    public string Rows { get => _rows; set => SetField(ref _rows, value ?? ""); }
+
+    private int _stamp;
+    public int Stamp { get => _stamp; private set => SetField(ref _stamp, value); }
+    public void ReTheme() => Stamp++;
+
+    /// <summary>Set when an <c>entries</c> widget has an <c>onRowClick</c>.</summary>
+    public System.Windows.Input.ICommand? RowCommand { get; set; }
+
+    /// <summary>Runs the links that markup puts on a row's fields (stats and entries).</summary>
+    public System.Windows.Input.ICommand? LinkCommand { get; set; }
+
+    /// <summary>Set when an <c>entries</c> widget has an <c>onRowMenu</c>: a row's right-click,
+    /// whose returned menu comes back through <see cref="PendingMenu"/>.</summary>
+    public System.Windows.Input.ICommand? RowContextCommand { get; set; }
+
+    /// <summary>Runs a chosen menu entry's command as if the user typed it.</summary>
+    public System.Windows.Input.ICommand? MenuChoice { get; set; }
+
+    private IReadOnlyList<Scrye.Core.Plugins.MenuEntry>? _pendingMenu;
+    /// <summary>A fresh list per menu; the view shows it at the pointer on every change.</summary>
+    public IReadOnlyList<Scrye.Core.Plugins.MenuEntry>? PendingMenu
+    {
+        get => _pendingMenu;
+        set => SetField(ref _pendingMenu, value);
+    }
 }
 
 /// <summary>A clickable button widget: its <see cref="Command"/> invokes the plugin's callback.

@@ -57,7 +57,39 @@ public sealed record MenuEntry(string Label, string? Command)
 /// off the points hovers "". A right-click may return a menu, as a colorgrid's may. State
 /// at a path whose last segment is <c>scene3d</c> is desktop-only: it is not sent to the
 /// companion, so bind the scene to such a path (<c>plugin.&lt;id&gt;.scene3d</c>).</item>
+/// <item><c>section</c> (API 1.26) — a heading for the widgets under it: <see cref="Text"/> in
+/// small capitals in the panel's accent, a rule to the right of it, and the value bound at
+/// <see cref="Bind"/> (optional) at the far right as a short note ("11 of 11 ready").
+/// <see cref="Value"/> (optional) names the state the heading stands over: while that state
+/// is empty the heading is hidden, so a block that comes and goes takes its heading with it.</item>
+/// <item><c>meters</c> (API 1.26) — a stack of labelled bars from one bound value, the caption
+/// to the right of each bar. Rows are <c>label \t value \t max \t caption \t from \t to \t
+/// caption colour</c>; two colours make a gradient along the track. See
+/// <c>Scrye.Core.Plugins.HudRows.Meters</c>.</item>
+/// <item><c>stats</c> (API 1.26) — tiles of a dim label over a value. Rows are <c>label \t
+/// value \t colour \t have/of</c>; a blank line starts a new row of tiles, and a
+/// <c>have/of</c> field adds a row of dots. <see cref="Style"/> <c>"compact"</c> draws
+/// one-line tiles. See <c>Scrye.Core.Plugins.HudRows.Stats</c>.</item>
+/// <item><c>entries</c> (API 1.26) — rows of <c>title \t note \t badge \t badge colour \t
+/// title colour</c>. With no <see cref="Style"/> a row is a heading (large title, note under
+/// it, the badge a pill); <c>"card"</c> is one raised line a row; <c>"compact"</c> is a
+/// striped list with the badge as a dot and its word (a badge with no colour is a plain
+/// figure, without the dot). In the card and compact looks a line that starts with <c># </c>
+/// is a heading over the rows after it and one that starts with <c>&gt; </c> is a sub-row of
+/// the row above, so one bound value can be a list in groups. A line that starts with
+/// <c>| </c> is text under the row above: one piece of markup in the fixed-width face, every
+/// run in its own colour and every link its own, wrapped to the panel. <c>onRowClick</c> reports (title,
+/// index), as a list's does. See <c>Scrye.Core.Plugins.HudRows.Entries</c>.</item>
 /// </list>
+///
+/// <para><b>Markup in rows (API 1.26).</b> Any field of a <c>stats</c> or <c>entries</c> row
+/// may carry the inline markup a <c>text</c> widget takes (<c>@{colour}</c>, <c>bold</c>,
+/// <c>click=</c>, <c>rclick=</c>, <c>menu=</c>): its colour and weight apply to that field and
+/// its link makes the row (an entry's title) or the tile (a stat) clickable, running the
+/// command as if typed - so a panel moved from text to rows keeps every link it had. An
+/// entry's title and note keep each stretch's own colour ("460d" green beside "10 timber"
+/// red); a badge and a tile take the colour of their first words. Plain words from the game
+/// must have '@' doubled, as in a text widget.</para>
 ///
 /// <para><b>Row clicks (API 1.15).</b> A <c>list</c> or <c>table</c> whose script sets an
 /// <c>onRowClick</c> function becomes row-clickable: the callback id lands in
@@ -97,6 +129,12 @@ public sealed record WidgetSpec
     /// with the fill ratio) instead of the cyan→amber→red gradient. Uses <see cref="Color"/> as the
     /// base hue (default green when unset).</summary>
     public bool Dim { get; init; }
+
+    /// <summary>A named variant of the widget's look (API 1.26): <c>"compact"</c> on
+    /// <c>stats</c>, <c>"card"</c> or <c>"compact"</c> on <c>entries</c>. Null is the widget's
+    /// plain look, and a name a host does not know is drawn as the plain look - a style is
+    /// never the difference between showing something and not.</summary>
+    public string? Style { get; init; }
 
     /// <summary>For <c>colorgrid</c>: character → cell colour ("#RRGGBB" or a
     /// <see cref="ThemeToken"/> name).</summary>
