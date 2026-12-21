@@ -1103,5 +1103,190 @@ do
 end
 
 
+-- 18. 0.20.0: the drawn panel (plugin API 1.26). Every check above ran against a client
+-- with no scrye.api - the text panel. Here the host says 1.26, the feed of section 14 is
+-- played again, and the rows the section / meters / stats / entries widgets are bound to
+-- are read: tab-separated fields, a line a row, '# ' a heading and '> ' a sub-row.
+do
+  local function field_rows(k)
+    local out = {}
+    for _, l in ipairs(rows(k)) do
+      local f = {}
+      for c in (l .. "\t"):gmatch("(.-)\t") do f[#f + 1] = c end
+      out[#out + 1] = f
+    end
+    return out
+  end
+  local function find_row(k, needle)
+    for _, f in ipairs(field_rows(k)) do if f[1]:find(needle, 1, true) then return f end end
+    return {}
+  end
+  local function types(tab)
+    local t = {}
+    for _, w in ipairs(tab.widgets) do t[#t + 1] = w.type .. (w.style and ("/" .. w.style) or "") end
+    return table.concat(t, " ")
+  end
+
+  check(panel.tabs[1].widgets[2].type == "gauge" and state["plugin.3s-craft.s.bars"] == nil,
+        "drawn: a host without scrye.api gets the text panel, and no drawn rows are written")
+  fresh_client(); scrye.api = "1.25"; dofile(PLUGIN); fire_timers()
+  check(panel.tabs[1].widgets[3].type == "text" and panel.tabs[5].widgets[2].type == "table", "drawn: API 1.25 is before the drawn widgets")
+
+  fresh_client(); scrye.api = "1.26"; dofile(PLUGIN); fire_timers()
+  check(#panel.tabs == 7 and panel.tabs[7].title == "Raw" and types(panel.tabs[7]) == "text", "drawn: seven tabs, Raw still a text page")
+  check(types(panel.tabs[1]):find("^text meters entries/compact section entries/compact") ~= nil, "drawn: Status opens with bars and the at-a-glance list")
+  check(types(panel.tabs[4]) == "text section stats section stats section stats section stats", "drawn: Tokens is a row of tiles a realm")
+  check(has("s.note", "waiting for the Craft.* feed") and st("s.bars") == "" and st("s.bldgs") == "" and st("s.on") == "",
+        "drawn: before the feed a waiting line, no rows, and the headings hidden")
+  check(has("k.note", "Craft.Skills") and has("t.note", "Craft.Statedata") and has("x.note", "Craft.Market") and has("r.note", "Craft.Recipes") and has("m.note", "materials"),
+        "drawn: every other tab waits in its own words")
+
+  login(); fire_timers()
+gmcp("Craft.Statedata", '{ "stock_used": 143, "full": 1, "stock_cap": 360, "pages": 4, "soul_tiers": [ { "count": 70, "cap": 70, "name": "Faint", "tier": 1 }, { "count": 0, "cap": 0, "name": "Bound", "tier": 2 }, { "count": 0, "cap": 0, "name": "Potent", "tier": 3 }, { "count": 0, "cap": 0, "name": "Ascendant", "tier": 4 }, { "count": 0, "cap": 0, "name": "Mythic", "tier": 5 } ], "page": 1, "soul_cap": 70, "souls": 70 }')
+gmcp("Craft.Statedata", '{ "pages": 4, "tokens_science": [ { "level": 1, "realm": "Science", "qty": 0, "name": "dented" }, { "level": 2, "realm": "Science", "qty": 0, "name": "scorched" }, { "level": 3, "realm": "Science", "qty": 0, "name": "calibrated" }, { "level": 4, "realm": "Science", "qty": 48, "name": "hyper-charged" }, { "level": 5, "realm": "Science", "qty": 4, "name": "quantum" } ], "page": 4, "full": 1 }')
+for i = 1, 7 do gmcp("Craft.Statedata", MAT[i]) end
+gmcp("Craft.Statedata", MAT[8]); fire_timers()
+gmcp("Craft.Statedata", '{ "full": 1, "materials_chunks_g34": 8 }'); fire_timers()
+gmcp("Craft.Statedata", '{ "full": 1, "materials_chunks_g96": 2 }')      -- SYNTHETIC count of 2; the chunks are verbatim
+gmcp("Craft.Statedata", '{ "full": 1, "materials_g96c7": [ { "quality": "crude, poor", "realm": "Science", "qty": 2, "category": "Raw", "best": "crude", "name": "Ion Plasma" }, { "quality": "poor", "realm": "Science", "qty": 3, "category": "Special", "best": "poor", "name": "Science Essence" } ] }'); fire_timers()
+gmcp("Craft.Statedata", (MAT[1]:gsub("g34c0", "g96c0"))); gmcp("Craft.Statedata", (MAT[8]:gsub("g34c7", "g96c1"))); fire_timers()
+gmcp("Craft.Statedata", (MAT[8]:gsub("g34c7", "g2c0"))); gmcp("Craft.Statedata", '{ "full": 1, "materials_chunks_g2": 1 }'); fire_timers()
+gmcp("Craft.Jobs", JOBS20); gmcp("Craft.Jobs", '{ "builds": [ ] }'); fire_timers()
+gmcp("Craft.Jobs", '{ "queues": [ { "current_due": 1795166088, "current_name": "Armour@smartalloy", "building": "Powersuit Bay", "items": "Armour@smartalloy, Armour@smartalloy, Armour@smartalloy, Armour@smartalloy", "cap": 5, "stalled": 0, "current_id": "armour@smartalloy", "depth": 4 } ], "queue_total": 4 }'); fire_timers()
+gmcp("Craft.Jobs", '{ "queues": [ { "current_due": 1795166088, "current_name": "Armour@smartalloy", "building": "Powersuit Bay", "items": "Armour@smartalloy", "cap": 5, "stalled": 1, "current_id": "armour@smartalloy", "depth": 1 } ] }'); fire_timers()
+gmcp("Craft.Recipes", '{ "full": 1, "known_science": [ { "rank": 1, "skill": 0, "building": "Powersuit Bay", "materials": "2x Smart Alloy", "time": 4176, "name": "Smart Alloy Body Armour", "id": "prod-3102-armour@smartalloy" }, { "rank": 1, "skill": 0, "building": "Powersuit Bay", "materials": "2x Smart Alloy", "time": 4176, "name": "Smart Alloy Cuirass", "id": "prod-3102-breastplate@smartalloy" } ] }')
+gmcp("Craft.Recipes", '{ "full": 1, "known_science_2": [ { "rank": 1, "skill": 0, "building": "Chem Synthlab", "materials": "2x Organic Gel", "time": 3636, "name": "Combat Stim", "id": "prod-3103-stim" }, { "rank": 1, "skill": 0, "building": "Chem Synthlab", "materials": "2x Organic Gel", "time": 3636, "name": "Reflex Stim", "id": "prod-3103-stim_dodge_1" } ] }')
+gmcp("Craft.Statedata", (MAT[1]:gsub("g34c0", "g97c0"))); gmcp("Craft.Statedata", (MAT[8]:gsub("g34c7", "g97c1")))
+gmcp("Craft.Statedata", '{ "full": 1, "materials_chunks_g97": 2 }'); fire_timers()      -- SYNTHETIC count
+gmcp("Craft.Event", '{ "finished": [ { "building": "Powersuit Bay", "quality": 2, "quality_name": "poor", "name": "Smart Alloy Body Armour" } ], "materials": [ ], "id": 6252 }')
+gmcp("Craft.Jobs", '{ "ready": [ { "expires": 1795252488, "quality": 2, "obj": "\\/players\\/skuggis\\/crafting\\/objs\\/crafted\\/gear_armour", "name": "Smart Alloy Body Armour" } ], "queue_total": 3, "queues": [ { "current_due": 1795170184, "current_name": "Armour@smartalloy", "building": "Powersuit Bay", "items": "Armour@smartalloy, Armour@smartalloy, Armour@smartalloy", "cap": 5, "stalled": 0, "current_id": "armour@smartalloy", "depth": 3 } ] }'); fire_timers()
+gmcp("Craft.Event", '{ "finished": [ { "building": "Powersuit Bay", "quality": 2, "quality_name": "poor", "name": "Smart Alloy Body Armour" } ], "materials": [ ], "full": 1, "id": 7000 }')   -- SYNTHETIC: "full" added
+gmcp("Craft.Jobs", '{ "pages": 2, "queue_total": 2, "page": 1, "queues": [ { "current_due": 1795174280, "current_name": "Armour@smartalloy", "building": "Powersuit Bay", "items": "Armour@smartalloy, Armour@smartalloy", "cap": 5, "stalled": 0, "current_id": "armour@smartalloy", "depth": 2 } ] }')
+gmcp("Craft.Jobs", '{ "pages": 2, "ready": [ { "expires": 1795252488, "quality": 2, "obj": "x", "name": "Smart Alloy Body Armour" }, { "expires": 1795256584, "quality": 2, "obj": "x", "name": "Smart Alloy Body Armour" } ], "page": 2 }'); fire_timers()
+gmcp("Craft.Jobs", '{ "pages": 3, "ready": [ { "expires": 1795260000, "quality": 2, "obj": "x", "name": "Smart Alloy Boots" } ], "page": 3 }'); fire_timers()
+gmcp("Craft.Jobs", '{ "pending_builds": [ { "need": 400, "building": "Cybernetics Lab", "realm": 0, "global": 0, "token": "dented", "tier": 1 } ] }'); fire_timers()
+gmcp("Craft.Market", '{ "full": 1, "pages": 4, "auctions": [ ], "exchanges": [ { "give_qty": 10, "want_token": "chaos_5", "want_qty": 10, "give_token": "fantasy_5", "created": 1794907287, "player": "timmy", "id": 1 }, { "give_qty": 100, "want_token": "chaos_5", "want_qty": 100, "give_token": "fantasy_5", "created": 1795122359, "player": "timmy", "id": 2 } ], "page": 1 }')
+gmcp("Craft.Market", MK2); gmcp("Craft.Market", MK3); gmcp("Craft.Market", MK4); fire_timers()
+gmcp("Craft.Market", MK2); gmcp("Craft.Market", MK3); gmcp("Craft.Market", MK4); fire_timers()
+gmcp("Craft.Market", '{ "exchanges": [ { "give_qty": 100, "want_token": "chaos_5", "want_qty": 100, "give_token": "fantasy_5", "created": 1795122359, "player": "timmy", "id": 2 } ] }'); fire_timers()
+gmcp("Craft.Market", MK2); gmcp("Craft.Market", (MK4:gsub('"pages": 4', '"pages": 3'):gsub('"page": 4', '"page": 3'))); fire_timers()
+gmcp("Craft.Recipes", REC_C_1); gmcp("Craft.Recipes", REC_C_2); gmcp("Craft.Recipes", REC_C_3)
+gmcp("Craft.Recipes", '{ "full": 1, "known_science": [ { "rank": 1, "skill": 0, "building": "Powersuit Bay", "materials": "2x Smart Alloy", "time": 4176, "name": "Smart Alloy Body Armour", "id": "prod-3102-armour@smartalloy" }, { "rank": 1, "skill": 0, "building": "Powersuit Bay", "materials": "2x Smart Alloy", "time": 4176, "name": "Smart Alloy Cuirass", "id": "prod-3102-breastplate@smartalloy" } ] }')
+gmcp("Craft.Recipes", '{ "full": 1, "known_science_2": [ { "rank": 1, "skill": 0, "building": "Chem Synthlab", "materials": "2x Organic Gel", "time": 3636, "name": "Combat Stim", "id": "prod-3103-stim" }, { "rank": 1, "skill": 0, "building": "Chem Synthlab", "materials": "2x Organic Gel", "time": 3636, "name": "Reflex Stim", "id": "prod-3103-stim_dodge_1" } ] }'); fire_timers()
+  fire_timers()
+  check(st("s.note") == "" and has("status", "-- Crafting --"), "drawn: the feed in - no note, and the text page still written beside it")
+
+  -- Status: bars, at a glance
+  local b = field_rows("s.bars")
+  check(b[1][1] == "Storage" and b[1][2] == "143" and b[1][3] == "360" and b[1][4] == "143 / 360", "drawn: storage 143 / 360 as a bar (capture)")
+  check(b[2][1] == "Souls" and b[2][4] == "70 / 70" and b[3][1]:find("T1 Faint", 1, true) and b[3][4] == "70 / 70", "drawn: souls, and the one soul tier that holds any under it")
+  check(b[4][1] == "Queue" and b[4][2] == "2" and b[4][3] == "40" and #b == 4, "drawn: the queue against its cap; empty soul tiers are not bars")
+  local g = find_row("s.glance", "Ready")
+  check(g[2] == "ccollect" and g[3] == "3 to collect" and g[4] == "success", "drawn: three items ready to collect, in green")
+  g = find_row("s.glance", "Train")
+  check(g[2] == "salvaging" and g[3] == "xp ready" and g[4] == "success", "drawn: salvaging has the xp to train")
+  check(find_row("s.glance", "Storage")[3] == "no Logistics Depot", "drawn: no depot is said at a glance")
+
+  -- production: a name with an '@' in it must stay a name, not become markup
+  local q = field_rows("s.prod")
+  check(#q == 1 and q[1][1] == "Powersuit Bay" and q[1][2]:find("Armour@@smartalloy", 1, true) and q[1][2]:find("2/5 queued", 1, true),
+        "drawn: the queue - building, the job with its '@' escaped, and its depth")
+  CLOCK = 1795174280 - 125
+  alias("^crafthud$"); fire_timers()
+  q = field_rows("s.prod")
+  check(q[1][3] == "2m 05s" and q[1][4] == "warning", "drawn: a job in hand counts down in amber (" .. tostring(q[1][3]) .. ")")
+  gmcp("Craft.Jobs", '{ "queues": [ { "current_due": 0, "current_name": "", "building": "Powersuit Bay", "items": "Armour@smartalloy", "cap": 5, "stalled": 1, "shortfall": "1 Smart Alloy", "current_id": "", "depth": 1 } ] }'); fire_timers()
+  q = field_rows("s.prod")
+  check(#q == 2 and q[1][2]:find("waiting: Armour@@smartalloy", 1, true) and (q[1][3] or "") == "", "drawn: a queue that cannot start waits on its first item")
+  check(q[2][1]:find("^> ") and q[2][1]:find("STALLED", 1, true) and q[2][2]:find("short of 1 Smart Alloy", 1, true), "drawn: stalled is a sub-row saying what is short")
+
+  -- ready, under construction
+  local r = field_rows("s.ready")
+  check(#r == 3 and r[1][1] == "Smart Alloy Body Armour" and r[1][2] == "poor" and r[3][1] == "Smart Alloy Boots", "drawn: what is ready, with its quality")
+  CLOCK = 1795252488 - 3600
+  alias("^crafthud$"); fire_timers()
+  check(field_rows("s.ready")[1][3] == "expires in 1h 00m", "drawn: ...and when it expires")
+  local u = field_rows("s.build")
+  check(#u == 1 and u[1][1] == "Cybernetics Lab  T1" and u[1][2] == "need 400 dented" and u[1][3] == "pending" and u[1][4] == "warning",
+        "drawn: a pending build with what it needs")
+
+  -- the buildings: grouped under realm headings that fold, each name the same link as on the text page
+  local head = find_row("s.bldgs", "fold science")
+  check(head[1]:find("^# ") and head[1]:find("click=crafthud fold science", 1, true) and head[2]:find(" built", 1, true), "drawn: a realm is a heading that folds on a click")
+  local sm = find_row("s.bldgs", "}Strip Mines@{}")
+  check(sm[1]:find("click=cbuild info strip mines", 1, true) and sm[1]:find("menu=Build Strip Mines|cbuild build strip mines confirm", 1, true) and sm[3] == "T0" and sm[4] == "dim",
+        "drawn: an unbuilt building keeps its info click and its build menu, tier T0 dim")
+  gmcp("Craft.Structures", '{ "full": 1, "bldgs": [ "Strip Mines|2", "Alloy Works|1" ] }'); fire_timers()
+  sm = find_row("s.bldgs", "}Strip Mines@{}")
+  check(sm[1]:find(",bold,", 1, true) and sm[1]:find("menu=Upgrade Strip Mines to T3", 1, true) and sm[3] == "T2" and sm[4] == "#6CCB5F",
+        "drawn: built at T2 it is bold, offers the upgrade, and wears the tier's colour without its weight")
+  check(has("s.bldg_note", "2 built"), "drawn: the Buildings heading counts what is built")
+  gmcp("Craft.Structures", '{ "full": 1, "bldgs": [ "Strip Mines|5", "Alloy Works|1" ] }'); fire_timers()
+  sm = find_row("s.bldgs", "}Strip Mines@{}")
+  check(sm[3] == "T5" and sm[4] == "#FF5FA2" and not sm[1]:find("menu=", 1, true), "drawn: the top tier's colour is given without its weight, and there is nothing left to build")
+  gmcp("Craft.Structures", '{ "full": 1, "bldgs": [ "Strip Mines|2", "Alloy Works|1" ] }'); fire_timers()
+  local before = #rows("s.bldgs")
+  alias("^crafthud fold (\\w+)$", "science"); fire_timers()
+  head = find_row("s.bldgs", "fold science")
+  check(head[2]:find("(folded)", 1, true) and find_row("s.bldgs", "}Strip Mines@{}")[1] == nil and #rows("s.bldgs") < before,
+        "drawn: a folded realm is its heading alone, with the count on it")
+  alias("^crafthud fold (\\w+)$", "science"); fire_timers()
+  check(find_row("s.bldgs", "}Strip Mines@{}")[1] ~= nil, "drawn: ...and unfolds again")
+
+  -- refineries: the building, then a sub-row a stage it has open with the share menu
+  gmcp("Craft.Structures", '{ "full": 1, "refineries": [ "Alloy Works|1|Smart Alloy|0|1|2", "Alloy Works|2|Carbon Mesh|40|1|2", "Alloy Works|3|Circuit Fiber|0|1|2" ] }'); fire_timers()
+  local rf = field_rows("s.refs")
+  check(#rf == 3 and rf[1][1]:find("click=crefine}Alloy Works", 1, true) and rf[1][2] == "stages 1-2 of 3", "drawn: a refinery is a row that clicks to crefine; a stage past its reach is not listed")
+  check(rf[2][1]:find("^> ") and rf[2][1]:find("crefine allocate science smart alloy 40", 1, true) and rf[2][2] == "T1" and rf[2][3] == "0%" and rf[2][4] == "dim",
+        "drawn: a stage is a sub-row with its share menu; 0% is dim")
+  check(rf[3][3] == "40%" and rf[3][4] == "success" and has("s.refs_note", "allocate"), "drawn: a stage with a share is green")
+
+  -- gathering and refining
+  CLOCK = 1796492000
+  gmcp("Craft.Refining", '{ "full": 1, "refining_b_1_2_s": [ { "reason": "", "duration": 3119, "building": "Strip Mines", "kind": "extractor", "material": "Titanium Ore", "due": 1796492125 }, { "reason": "at its production limits (cdiscard)", "duration": 0, "building": "Biolabs", "kind": "extractor", "material": "Organic Gel", "due": 0 } ] }')
+  gmcp("Craft.Refining", '{ "full": 1, "refining_b_2_2_l": [ 0 ] }'); fire_timers()
+  local w = field_rows("s.work")
+  check(#w == 3 and w[1][1] == "Strip Mines" and w[1][2] == "Titanium Ore" and w[1][3] == "2m 05s" and w[1][4] == "warning", "drawn: a gatherer at work counts down")
+  check(w[2][1] == "Biolabs" and w[2][3] == "stopped" and w[3][1]:find("^> ") and w[3][1]:find("production limits", 1, true), "drawn: one that has stopped says why on a sub-row")
+
+  -- Materials, Tokens, Skills, Market, Recipes
+  local m = field_rows("m.list")
+  check(m[1][1] == "# Raw" and m[2][1]:find("}Phase Dust@{}", 1, true) and m[2][1]:find("#5FA8F5", 1, true) and m[2][3] == "8" and m[2][2]:find("best crude", 1, true),
+        "drawn: materials grouped by category, a material in its realm's colour with the quantity at the right")
+  check(st("m.head") == "3 materials \u{00B7} 19 in store", "drawn: the Materials heading: " .. st("m.head"))
+  local tk = field_rows("t.science")
+  check(#tk == 5 and tk[4][1] == "hyper-charged" and tk[4][2] == "48" and tk[4][3] == "#F28C28" and tk[1][3] == "dim" and tk[5][3] == "#FF5FA2",
+        "drawn: tokens as tiles - a tier's colour when there are some, dim when none")
+  check(st("t.total") == "52 in all" and st("t.other") == "", "drawn: the token total, and no realm the plugin does not know")
+  local sk = find_row("k.list", "}salvaging@{}")
+  check(sk[1]:find("menu=Train salvaging|ctrain salvaging", 1, true) and sk[1]:find("click=chelp salvaging", 1, true) and sk[3] == "xp ready" and sk[4] == "success" and sk[2]:find("363/50", 1, true),
+        "drawn: a skill with the xp keeps its help click and train menu, and says xp ready")
+  sk = find_row("k.list", "}arcana@{}")
+  check(sk[1]:find("@{dim,click=chelp arcana}", 1, true) and not sk[1]:find("menu=", 1, true) and sk[3] == "locked", "drawn: a locked skill is dim and has no train menu")
+  check(find_row("k.list", "foldskills anyrealm")[2]:find("1 xp ready", 1, true), "drawn: a realm's heading says how many are ready")
+  alias("^crafthud foldskills (\\w+)$", "anyrealm"); fire_timers()
+  check(find_row("k.list", "}salvaging@{}")[1] == nil and find_row("k.list", "foldskills anyrealm")[2]:find("(folded)", 1, true), "drawn: the skill groups fold too")
+  alias("^crafthud foldskills (\\w+)$", "anyrealm"); fire_timers()
+  local x = field_rows("x.exchanges")
+  check(#x == 1 and x[1][1] == "timmy" and x[1][3] == "100 legendary for 100 apocalyptic" and x[1][2]:find("#2", 1, true), "drawn: a token exchange - who, its number, what for what")
+  local mo = field_rows("x.materials")
+  check(mo[1][1] == "10 Phoenix Bloom" and mo[1][3] == "50" and mo[1][2]:find("sell", 1, true) and mo[1][2]:find("din", 1, true), "drawn: a material order with its price at the right")
+  check(field_rows("x.scrolls")[1][1] == "Venom Still - Flaking Venom" and has("x.others", "scroll outbox\t0"), "drawn: scroll orders, and the lists never seen filled as counts")
+  local kr = find_row("r.known", "}Combat Stim@{}")
+  check(kr[1]:find("Make 1|cmake chem synthlab combat stim 1", 1, true) and kr[1]:find("click=crecipes combat stim", 1, true) and kr[3] == "r1" and kr[2]:find("2x Organic Gel", 1, true),
+        "drawn: a known recipe keeps its read click and its make menu")
+  check(field_rows("r.known")[1][1]:find("^# ") and field_rows("r.known")[1][1]:find("Chem Synthlab", 1, true) and has("r.known_note", "4 known"), "drawn: known recipes sit under their building")
+  gmcp("Craft.Recipes", '{ "full": 1, "known_science_9": [ { "rank": 1, "building": "Alloy Works", "materials": "3x Titanium Ore", "time": 60, "name": "Refine Smart Alloy", "id": "x-9" } ] }'); fire_timers()
+  check(not has("r.known", "Refine Smart Alloy") and not has("r.known", "Alloy Works") and has("r.known_note", "4 known"), "drawn: what a refinery refines is left off the Recipes tab")
+  local cat = find_row("r.cat", "Bone Forge")
+  check(cat[2] == "12 recipes \u{00B7} ranks 1-100" and (cat[3] or "") == "" and has("r.cat_note", "22 recipes in 2 buildings"), "drawn: the catalogue is a row a building")
+
+  -- a reconnect starts over
+  for _, h in ipairs(connect_hooks) do h() end
+  fire_timers()
+  check(st("s.bars") == "" and st("s.bldgs") == "" and st("k.list") == "" and st("m.list") == "" and st("t.science") == "" and st("x.exchanges") == "" and st("r.known") == "",
+        "drawn: a reconnect clears every row")
+end
+
 print(string.format("craft_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

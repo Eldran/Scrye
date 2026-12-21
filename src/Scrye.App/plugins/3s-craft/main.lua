@@ -1335,9 +1335,541 @@ local function publish_gauges()
   scrye.setState(P .. "stock_cap", S(STATE.stock_cap))
 end
 
+-- ================================================================ the drawn panel
+-- Plugin API 1.26 brought widgets that are not text: section headings, bars with the number
+-- beside them, tiles, and striped lists whose rows can be grouped under headings and carry
+-- sub-rows. On a Scrye that has them every tab but Raw is built from those, each bound to
+-- its own state key (s.* Status, m.* Materials, k.* Skills, t.* Tokens, x.* Market, r.*
+-- Recipes); the text pages above are still written - `crafthud` prints one, and an older
+-- Scrye shows them.
+--
+-- A key holds rows of tab-separated fields. A field may carry the same markup the text
+-- pages use, so every link above is reused as it is: a building's name still clicks to
+-- 'cbuild info' and opens its build menu on the right button, a realm's heading still
+-- folds. Plain words from the game go through tx(), which escapes '@' and flattens a tab
+-- or a line break; a field that is already markup goes in as it is.
+local RICH = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 26))
+end)()
+
+local function flat(x) return (S(x):gsub("[\t\r\n]", " ")) end
+local function tx(x) return esc(flat(x)) end
+local function row(...)
+  local f = { ... }
+  for i = 1, #f do f[i] = flat(f[i]) end
+  return table.concat(f, "\t")
+end
+local function put(key, rows) scrye.setState(P .. key, table.concat(rows, "\n")) end
+local function note(key, text) scrye.setState(P .. key, text or "") end
+local DOT = " \u{00B7} "
+-- a colour word without its weight, for a row's colour field ("#FF5FA2,bold" -> "#FF5FA2")
+local function hue(c) return (S(c):gsub(",.*$", "")) end
+
+local G_STORE = { "#1F4670", "#9CCBFF" }   -- storage: steel blue
+local G_SOUL  = { "#4A1F7A", "#D9B8FF" }   -- souls: violet
+local G_QUEUE = { "#6B4A16", "#F2C56B" }   -- the queue: the panel's brass
+
+local function bar(label, cur, max, g, extra)
+  cur, max = N(cur), N(max)
+  return row(tx(label), cur, max > 0 and max or 100, tx(comma(cur) .. " / " .. comma(max) .. (extra or "")), g[1], g[2])
+end
+
+-- time left as a badge: amber while it runs, green when it is due
+local function due_badge(due)
+  local left = N(due) - now()
+  if left > 0 then return span(left), "warning" end
+  return "due now", "success"
+end
+
+local function rich_status()
+  note("s.note", seen_any and "" or
+    (col("dim", "waiting for the Craft.* feed...") .. "\n"
+     .. col("dim", "nothing arrives until the server offers Craft and you are subscribed (Craft 1)")))
+  if not seen_any then
+    for _, k in ipairs({ "s.bars", "s.glance", "s.prod", "s.work", "s.refs", "s.ready", "s.build", "s.bldgs", "s.realms", "s.bonus" }) do put(k, {}) end
+    note("s.on", ""); note("s.bldg_note", ""); note("s.refs_note", "")
+    return
+  end
+  note("s.on", "1")
+
+  -- storage, souls and the queue as bars; a soul tier that holds or can hold any under Souls
+  local bars = {}
+  if has(STATE, "stock_cap") then bars[#bars + 1] = bar("Storage", STATE.stock_used, STATE.stock_cap, G_STORE) end
+  if has(STATE, "soul_cap") and N(STATE.soul_cap) > 0 then
+    bars[#bars + 1] = bar("Souls", STATE.souls, STATE.soul_cap, G_SOUL)
+    if type(STATE.soul_tiers) == "table" then
+      for _, t in ipairs(STATE.soul_tiers) do
+        if N(t.cap) > 0 or N(t.count) > 0 then
+          bars[#bars + 1] = bar("  T" .. S(t.tier) .. " " .. S(t.name), t.count, t.cap, G_SOUL)
+        end
+      end
+    end
+  end
+  if has(JOBS, "queue_cap") then bars[#bars + 1] = bar("Queue", JOBS.queue_total, JOBS.queue_cap, G_QUEUE) end
+  put("s.bars", bars)
+
+  -- at a glance: what wants doing, and the switches
+  local g = {}
+  if has(STATE, "stock_cap") and type(INFO.storage) == "table" and N(INFO.storage.tier) == 0 then
+    g[#g + 1] = row("Storage", "", "no Logistics Depot", "dim")
+  end
+  if has(STATE, "soul_cap") and N(STATE.soul_cap) <= 0 then
+    g[#g + 1] = row("Souls", "souls from kills are lost until one is built", "no Soul Well", "warning")
+  end
+  if filled(JOBS.ready) then
+    g[#g + 1] = row("Ready", "ccollect", #JOBS.ready .. " to collect", "success")
+  end
+  do
+    local t = trainable()
+    if #t > 0 then g[#g + 1] = row("Train", tx(table.concat(t, ", ")) , "xp ready", "success") end
+  end
+  if has(JOBS, "dismantler_slots") or has(JOBS, "dismantler_queued") then
+    local q, eta = N(JOBS.dismantler_queued), N(JOBS.dismantler_eta)
+    if eta > 1000000000 then eta = eta - os.time() end
+    g[#g + 1] = row("Dismantler", (q > 0 and eta > 0) and ("done in " .. span(eta)) or "",
+                    comma(q) .. (has(JOBS, "dismantler_slots") and ("/" .. comma(JOBS.dismantler_slots)) or "") .. " queued",
+                    q > 0 and "info" or "dim")
+  end
+  if type(JOBS.dismantler) == "table" then
+    for _, d in ipairs(JOBS.dismantler) do
+      if type(d) == "table" and (S(d.name) ~= "" or S(d.out) ~= "") then
+        local left = N(d.left)
+        local state, colour = "waiting", "dim"
+        if N(d.ready) ~= 0 then state, colour = "ready", "success" elseif left > 0 then state, colour = span(left), "warning" end
+        g[#g + 1] = "> " .. row(tx(d.name), S(d.out) ~= "" and tx("gave " .. S(d.out)) or "", state, colour)
+      end
+    end
+  end
+  if type(JOBS.automation) == "table" and #JOBS.automation > 0 then
+    local on, bits = 0, {}
+    for _, a in ipairs(JOBS.automation) do
+      if type(a) == "table" and N(a.enabled) ~= 0 then
+        on = on + 1
+        for _, k in ipairs({ "collect", "scrap", "reserve", "idle" }) do
+          if N(a[k]) ~= 0 then bits[#bits + 1] = k .. (N(a[k]) ~= 1 and (" " .. comma(a[k])) or "") end
+        end
+        if S(a.recipient) ~= "" then bits[#bits + 1] = "to " .. S(a.recipient) end
+      end
+    end
+    g[#g + 1] = row("Automation", on > 0 and tx(table.concat(bits, ", ")) or "", on > 0 and "on" or "off", on > 0 and "success" or "dim")
+  end
+  put("s.glance", g)
+
+  -- production: what each building is making, when it is done, and how deep its queue is;
+  -- a stalled queue says what it is short of on a row of its own
+  local prod = {}
+  for _, q in ipairs(queues()) do
+    if type(q) == "table" then
+      local depth = S(q.depth) .. "/" .. S(q.cap) .. " queued"
+      local first_item = (S(q.items):match("^%s*([^,]+)") or ""):gsub("%s+$", "")
+      if S(q.current_name) == "" then
+        prod[#prod + 1] = row(tx(q.building), tx((first_item ~= "" and ("waiting: " .. first_item) or "idle") .. DOT .. depth))
+      else
+        local b, c = due_badge(q.current_due)
+        prod[#prod + 1] = row(tx(q.building), tx(S(q.current_name) .. DOT .. depth), b, c)
+      end
+      if N(q.stalled) ~= 0 then
+        local why = "short of materials"
+        if S(q.shortfall) ~= "" then
+          why = "short of " .. S(q.shortfall)
+        else
+          for _, r in ipairs(known_recipes()) do
+            if r.materials ~= "" and ((S(q.current_id) ~= "" and r.id:sub(-#S(q.current_id) - 1) == "-" .. S(q.current_id))
+                or (S(q.current_id) == "" and first_item ~= "" and r.name == first_item)) then
+              local bits = {}
+              for part in r.materials:gmatch("[^,]+") do
+                part = part:gsub("^%s+", ""):gsub("%s+$", "")
+                local need, name = part:match("^(%d+)x%s+(.+)$")
+                local bit = part
+                if need and MATS then
+                  local got = 0
+                  for _, m in ipairs(MATS) do if S(m.name) == name then got = got + N(m.qty) end end
+                  bit = part .. " (have " .. comma(got) .. ")"
+                end
+                bits[#bits + 1] = bit
+              end
+              why = why .. " - needs " .. table.concat(bits, ", ")
+              break
+            end
+          end
+        end
+        prod[#prod + 1] = "> " .. row(col("warning,bold", "STALLED"), col("warning", flat(why)))
+      end
+    end
+  end
+  put("s.prod", prod)
+
+  -- gathering and refining: working toward a time, stopped for the server's own reason, or idle
+  local work = {}
+  for _, w in ipairs(WORK) do
+    if type(w) == "table" then
+      local left = N(w.due) - now()
+      if S(w.reason) ~= "" then
+        work[#work + 1] = row(tx(w.building), tx(w.material), "stopped", "warning")
+        work[#work + 1] = "> " .. row(col("warning", flat(w.reason)))
+      elseif left > 0 then
+        work[#work + 1] = row(tx(w.building), tx(w.material), span(left), "warning")
+      elseif N(w.due) > 0 then
+        work[#work + 1] = row(tx(w.building), tx(w.material), "due now", "success")
+      else
+        work[#work + 1] = row(tx(w.building), tx(w.material), "idle", "dim")
+      end
+    end
+  end
+  put("s.work", work)
+
+  -- refineries: the building (click: crefine), then a sub-row a stage it has open - the
+  -- material is the link, with its share menu on the right button, as on the text page
+  local refs = {}
+  for _, r in ipairs(refineries()) do
+    if r.tier > 0 then
+      local realm = building_realm(r.name)
+      if not realm and MATS then
+        for _, st in ipairs(r.stages) do
+          for _, m in ipairs(MATS) do if S(m.name) == st.material and S(m.realm) ~= "" then realm = S(m.realm) end end
+        end
+      end
+      local colour = REALM_COLOUR[realm or ""] or "accent"
+      refs[#refs + 1] = row("@{" .. colour .. ",bold,click=crefine}" .. tx(r.name) .. "@{}",
+                            "stages 1-" .. r.max .. " of " .. r.top,
+                            #r.alloc > 0 and "" or "no split set", #r.alloc > 0 and "" or "dim")
+      table.sort(r.stages, function(a, b) return a.tier < b.tier end)
+      for _, st in ipairs(r.stages) do
+        if st.tier <= r.max then
+          local link
+          if st.material:find("[,;|@{}=]") then
+            link = col(colour, flat(st.material))
+          else
+            local menu = ""
+            if IS_REALM[realm or ""] then
+              local pcts = { 0, 20, 40, 50, 60, 80, 100 }
+              if ALLOC_PCT then pcts[#pcts + 1] = ALLOC_PCT end
+              local e = {}
+              for _, n in ipairs(pcts) do
+                e[#e + 1] = n .. "%|crefine allocate " .. realm:lower() .. " " .. st.material:lower() .. " " .. n
+              end
+              menu = "menu=" .. table.concat(e, ";") .. ","
+            end
+            link = "@{" .. colour .. "," .. menu .. "click=crefine}" .. flat(st.material) .. "@{}"
+          end
+          refs[#refs + 1] = "> " .. row(link, "T" .. st.tier, st.pct .. "%", st.pct > 0 and "success" or "dim")
+        end
+      end
+    end
+  end
+  put("s.refs", refs)
+  note("s.refs_note", #refs > 0 and ("click: crefine" .. DOT .. "right-click a material: allocate") or "")
+
+  -- finished and waiting to be collected
+  local rdy = {}
+  for _, r in ipairs(ready()) do
+    if type(r) == "table" then
+      local exp, colour = "", ""
+      if has(r, "expires") then
+        local left = N(r.expires) - now()
+        if left > 0 then exp = "expires in " .. span(left) else exp, colour = "expired", "warning" end
+      end
+      rdy[#rdy + 1] = row(tx(r.name), tx(quality_name(r.quality)), exp, colour)
+    end
+  end
+  put("s.ready", rdy)
+
+  -- under construction, and what is asked for and waiting on tokens
+  local bld = {}
+  for _, b in ipairs(builds()) do
+    local badge, colour = due_badge(b.due)
+    bld[#bld + 1] = row(tx(S(b.building) .. "  T" .. S(b.tier)), N(b.due) > now() and ("done " .. os.date("%H:%M", N(b.due))) or "", badge, colour)
+  end
+  for _, p in ipairs(pending()) do
+    if type(p) == "table" then
+      bld[#bld + 1] = row(tx(S(p.building) .. "  T" .. S(p.tier)), tx(need_text(p)), "pending", "warning")
+    end
+  end
+  put("s.build", bld)
+
+  -- the buildings, grouped by realm under a heading that folds (click: crafthud fold <realm>)
+  local list = {}
+  for _, grp in ipairs(all_buildings()) do
+    if #grp.items > 0 then
+      local folded = FOLD[grp.realm:lower()] == true
+      local built = 0
+      for _, name in ipairs(grp.items) do if tier_of(name) > 0 then built = built + 1 end end
+      local hcol = REALM_COLOUR[grp.realm] or "dim"
+      local head = grp.realm:find("^%a+$")
+        and ("@{" .. hcol .. ",click=crafthud fold " .. grp.realm:lower() .. "}" .. grp.realm .. "@{}")
+        or col(hcol, flat(grp.realm))
+      list[#list + 1] = "# " .. row(head, built .. " of " .. #grp.items .. " built" .. (folded and "  (folded)" or ""))
+      for _, name in ipairs(folded and {} or grp.items) do
+        local tier, b = tier_of(name), build_of(name)
+        local what
+        if b then what = col("warning", "building T" .. S(b.tier) .. ", " .. span(N(b.due) - now()))
+        else
+          local p = pending_of(name)
+          if p then what = col("warning", "pending T" .. S(p.tier)) .. col("dim", ", " .. flat(need_text(p)))
+          else what = tx(next_step(name, tier, grp.realm)) end
+        end
+        list[#list + 1] = row(building_link(name, tier, b ~= nil, grp.realm), what, "T" .. tier, hue(TIER_COLOUR[tier] or "#FF5FA2"))
+      end
+    end
+  end
+  put("s.bldgs", list)
+  note("s.bldg_note", (have_bldgs and (#BLDGS .. " built") or "not listed yet") .. DOT .. "click: info" .. DOT .. "right-click: build")
+
+  -- the realms: level at the right, xp, bonus and the three drop numbers as the note
+  local realms = {}
+  for _, name in ipairs(realm_names()) do
+    local r = type(INFO.realms) == "table" and INFO.realms[name] or nil
+    local d = type(INFO.standing) == "table" and INFO.standing[name] or nil
+    local bits = {}
+    if type(r) == "table" then bits[#bits + 1] = "xp " .. comma(r.xp); bits[#bits + 1] = "bonus " .. S(r.bonus) end
+    if type(d) == "table" then bits[#bits + 1] = "drops " .. S(d.drop_rank) .. " / " .. S(d.drop_extra) .. " / " .. S(d.drop_bump) end
+    realms[#realms + 1] = row(col(REALM_COLOUR[cap1(name)] or "text", flat(name)), tx(table.concat(bits, DOT)),
+                              type(r) == "table" and ("level " .. S(r.level)) or "")
+  end
+  put("s.realms", realms)
+
+  local bonus = {}
+  if type(INFO.bonuses) == "table" then
+    local keys = {}
+    for k in pairs(INFO.bonuses) do keys[#keys + 1] = k end
+    table.sort(keys)
+    for i, k in ipairs(keys) do
+      if i > 1 and (i - 1) % 3 == 0 then bonus[#bonus + 1] = "" end
+      bonus[#bonus + 1] = row(tx((S(k):gsub("_", " "))), tx(INFO.bonuses[k]))
+    end
+  end
+  put("s.bonus", bonus)
+end
+
+local function rich_materials()
+  local last = ""
+  if filled(EVENT.materials) then
+    local bits = {}
+    for _, m in ipairs(EVENT.materials) do
+      if type(m) == "table" then bits[#bits + 1] = "+" .. comma(m.qty) .. " " .. S(m.name) end
+    end
+    last = "last in: " .. table.concat(bits, ", ")
+  end
+  if not MATS then
+    note("m.note", col("dim", "waiting for the materials (Craft.Statedata)..."))
+    note("m.head", ""); note("m.on", ""); note("m.last", last ~= "" and col("dim", flat(last)) or ""); put("m.list", {})
+    return
+  end
+  local list, total = {}, 0
+  for _, m in ipairs(MATS) do list[#list + 1] = m; total = total + N(m.qty) end
+  table.sort(list, function(a, b)
+    if S(a.category) ~= S(b.category) then return S(a.category) < S(b.category) end
+    return S(a.name) < S(b.name)
+  end)
+  -- grouped by category; a material in its realm's colour, the quantity at the right, and
+  -- the server's own "best" and qualities as the note
+  local rows, cat = {}, nil
+  for _, m in ipairs(list) do
+    if S(m.category) ~= cat then
+      cat = S(m.category)
+      rows[#rows + 1] = "# " .. row(tx(cat))
+    end
+    local q = {}
+    if S(m.best) ~= "" then q[#q + 1] = "best " .. S(m.best) end
+    if S(m.quality) ~= "" then q[#q + 1] = S(m.quality) end
+    rows[#rows + 1] = row(col(REALM_COLOUR[S(m.realm)] or "text", flat(m.name)), tx(table.concat(q, DOT)), comma(m.qty))
+  end
+  note("m.note", #list == 0 and col("dim", "nothing in store") or "")
+  note("m.head", #list .. " material" .. (#list == 1 and "" or "s") .. DOT .. comma(total) .. " in store")
+  note("m.on", "1")
+  note("m.last", last ~= "" and col("dim", flat(last)) or "")
+  put("m.list", rows)
+end
+
+-- the tokens: a row of tiles a realm, tier 1 at the left, each the token's name over how
+-- many; a tier's colour when there are some, dim when there are none
+local TOKEN_REALMS = { "chaos", "fantasy", "science" }
+local function rich_tokens()
+  local keys = {}
+  for k in pairs(TOKENS) do keys[#keys + 1] = k end
+  table.sort(keys)
+  note("t.note", #keys == 0 and col("dim", "waiting for Craft.Statedata...") or "")
+  local function tiles(k)
+    local list, rows = {}, {}
+    for _, t in ipairs(TOKENS[k] or {}) do list[#list + 1] = t end
+    table.sort(list, function(a, b) return N(a.level) < N(b.level) end)
+    for _, t in ipairs(list) do
+      rows[#rows + 1] = row(tx(S(t.name) ~= "" and S(t.name) or ("T" .. S(t.level))), comma(t.qty),
+                            N(t.qty) > 0 and hue(TIER_COLOUR[N(t.level)] or "accent") or "dim")
+    end
+    return rows
+  end
+  local known = {}
+  for _, r in ipairs(TOKEN_REALMS) do
+    known["tokens_" .. r] = true
+    put("t." .. r, tiles("tokens_" .. r))
+  end
+  -- a realm this file does not know gets its tiles under one heading, a row a realm
+  local other = {}
+  for _, k in ipairs(keys) do
+    if not known[k] then
+      if #other > 0 then other[#other + 1] = "" end
+      for _, l in ipairs(tiles(k)) do other[#other + 1] = l end
+    end
+  end
+  put("t.other", other)
+  note("t.total", #keys > 0 and (comma(token_total()) .. " in all") or "")
+end
+
+local function rich_skills()
+  local by, total = {}, 0
+  for name, s in pairs(SKILLS) do
+    local r = skill_realm(s)
+    by[r] = by[r] or {}
+    by[r][#by[r] + 1] = name
+    total = total + 1
+  end
+  note("k.note", total == 0 and col("dim", "waiting for Craft.Skills...") or "")
+  note("k.on", total > 0 and "1" or "")
+  if total == 0 then put("k.list", {}); note("k.head", ""); return end
+  local count = { [0] = 0, [1] = 0, [2] = 0 }
+  local rows = {}
+  for _, realm in ipairs(SKILL_GROUPS) do
+    local names = by[realm]
+    if names then
+      table.sort(names, function(a, b)
+        local ga, gb = skill_group(SKILLS[a]), skill_group(SKILLS[b])
+        if ga ~= gb then return ga < gb end
+        local ra, rb = N(SKILLS[a].rank), N(SKILLS[b].rank)
+        if ra ~= rb then return ra > rb end
+        local ia, ib = N(SKILLS[a].into), N(SKILLS[b].into)
+        if ia ~= ib then return ia > ib end
+        return a < b
+      end)
+      local colour = IS_REALM[realm] and REALM_COLOUR[realm] or ANY_COLOUR
+      local fkey = realm:lower():gsub("%W", "")
+      local folded = FOLD["skills_" .. fkey] == true
+      local ready = 0
+      for _, k in ipairs(names) do if skill_group(SKILLS[k]) == 0 then ready = ready + 1 end end
+      -- the heading folds its realm: the count, and what is ready, stay on it either way
+      rows[#rows + 1] = "# " .. row("@{" .. colour .. ",click=crafthud foldskills " .. fkey .. "}" .. realm .. "@{}",
+        #names .. " skill" .. (#names == 1 and "" or "s") .. (ready > 0 and (DOT .. ready .. " xp ready") or "") .. (folded and "  (folded)" or ""))
+      for _, k in ipairs(names) do
+        local s = SKILLS[k]
+        local g = skill_group(s)
+        count[g] = count[g] + 1
+        if not folded then
+          local rank = "rank " .. S(s.rank)
+          if N(s.xp_rank) > N(s.rank) then rank = rank .. " (xp " .. S(s.xp_rank) .. ")" end
+          local xp = comma(s.into) .. "/" .. comma(N(s.into) + N(s.to_next))
+          local cost = S(s.train_cost) .. " " .. S(s.train_abbr) .. (N(s.train_tier) > 0 and (" T" .. S(s.train_tier)) or "")
+          local bits = { rank, xp, cost }
+          if g == 0 and has(s, "train_have") then bits[#bits + 1] = "have " .. comma(s.train_have) end
+          if N(s.autotrain) ~= 0 then bits[#bits + 1] = "auto" end
+          if g == 2 then
+            rows[#rows + 1] = row(skill_link(k, "dim", true), tx(table.concat(bits, DOT)), "locked", "dim")
+          else
+            rows[#rows + 1] = row(skill_link(k, colour, false), tx(table.concat(bits, DOT)),
+                                  g == 0 and "xp ready" or "", g == 0 and "success" or "")
+          end
+        end
+      end
+    end
+  end
+  put("k.list", rows)
+  note("k.head", count[0] .. " to train" .. DOT .. count[1] .. " open" .. DOT .. count[2] .. " locked")
+end
+
+local function rich_market()
+  local have = next(MARKET) ~= nil
+  note("x.note", have and "" or col("dim", "waiting for Craft.Market..."))
+  -- token exchanges: who, what is given for what, and how long it has stood
+  local ex = {}
+  for _, x in ipairs(have and type(MARKET.exchanges) == "table" and MARKET.exchanges or {}) do
+    if type(x) == "table" then
+      ex[#ex + 1] = row(tx(S(x.player)), tx("#" .. S(x.id) .. (has(x, "created") and (DOT .. span(now() - N(x.created))) or "")),
+                        tx(comma(x.give_qty) .. " " .. token_name(x.give_token) .. " for " .. comma(x.want_qty) .. " " .. token_name(x.want_token)))
+    end
+  end
+  put("x.exchanges", ex)
+  local function orders(key, list)
+    local rows = {}
+    for _, o in ipairs(have and type(list) == "table" and list or {}) do
+      if type(o) == "table" then
+        local item = has(o, "material_name") and (comma(o.qty) .. " " .. S(o.material_name)) or S(o.recipe_name)
+        local bits = { "#" .. S(o.id), S(o.type), S(o.player) }
+        if has(o, "created") then bits[#bits + 1] = span(now() - N(o.created)) end
+        rows[#rows + 1] = row(tx(item), tx(table.concat(bits, DOT)), comma(o.price))
+      end
+    end
+    put(key, rows)
+  end
+  orders("x.materials", MARKET.material_orders)
+  orders("x.scrolls", MARKET.scroll_orders)
+  -- the other lists have only ever arrived empty: counted, and whole on the Raw tab
+  local others, keys = {}, {}
+  for k, v in pairs(MARKET) do if not MARKET_NAMED[k] and type(v) == "table" then keys[#keys + 1] = k end end
+  table.sort(keys)
+  for i, k in ipairs(keys) do
+    if i > 1 and (i - 1) % 2 == 0 then others[#others + 1] = "" end
+    others[#others + 1] = row(tx((k:gsub("_", " "))), #MARKET[k])
+  end
+  put("x.others", others)
+  note("x.on", have and "1" or "")
+  note("x.count", have and (#ex .. " open") or "")
+end
+
+local function rich_recipes()
+  local refs = refinery_set()
+  local list, known = {}, {}
+  for _, b in ipairs(recipe_buildings()) do if not refs[b.name] then list[#list + 1] = b end end
+  for _, r in ipairs(known_recipes()) do if not refs[r.building] then known[#known + 1] = r end end
+  local have = #list > 0 or #known > 0
+  note("r.note", have and "" or col("dim", "waiting for Craft.Recipes..."))
+  -- what you know, under its building: the recipe is the link (click: crecipes, the make
+  -- menu on the right button), its materials and time the note, its rank at the right
+  local rows, kb = {}, nil
+  for _, r in ipairs(known) do
+    local colour = REALM_COLOUR[r.realm] or "accent"
+    if r.building ~= kb then
+      kb = r.building
+      rows[#rows + 1] = "# " .. row(col(colour, flat(r.building)))
+    end
+    rows[#rows + 1] = row(recipe_link(r, colour), tx(r.materials .. (r.time > 0 and (DOT .. span(r.time)) or "")), "r" .. r.rank)
+  end
+  put("r.known", rows)
+  note("r.known_note", #known > 0 and (#known .. " known" .. DOT .. "click: crecipes" .. DOT .. "right-click: make") or "")
+  -- the catalogue: a row a building, grouped by realm; one you have built says so
+  local cat, total, last = {}, 0, nil
+  for _, b in ipairs(list) do
+    total = total + b.n
+    local colour = REALM_COLOUR[b.realm] or "accent"
+    if b.realm ~= last then
+      last = b.realm
+      cat[#cat + 1] = "# " .. row(col(colour, flat(b.realm)))
+    end
+    local built = owned(b.name)
+    cat[#cat + 1] = row(col(colour .. (built and ",bold" or ""), flat(b.name)),
+                        b.n .. " recipe" .. (b.n == 1 and "" or "s") .. DOT .. "ranks " .. b.lo .. "-" .. b.hi,
+                        built and "built" or "", built and "success" or "")
+  end
+  put("r.cat", cat)
+  note("r.cat_note", #list > 0 and (comma(total) .. " recipes in " .. #list .. " buildings") or "")
+end
+
+-- a tab's text page, and its drawn one where there is a host to draw it. build_status is
+-- also called by name once a second while something counts down, so it is the name itself
+-- that is given the drawn page as well.
+local function both(text_page, drawn_page)
+  if not RICH then return text_page end
+  return function()
+    text_page()
+    drawn_page()
+  end
+end
+build_status = both(build_status, rich_status)
+
 local BUILDERS = {
-  status = build_status, tokens = build_tokens, skills = build_skills,
-  market = build_market, recipes = build_recipes, raw = build_raw, materials = build_materials,
+  status = build_status, tokens = both(build_tokens, rich_tokens), skills = both(build_skills, rich_skills),
+  market = both(build_market, rich_market), recipes = both(build_recipes, rich_recipes), raw = build_raw,
+  materials = both(build_materials, rich_materials),
 }
 local ALL = { "status", "materials", "tokens", "skills", "market", "recipes", "raw" }
 
@@ -1848,6 +2380,65 @@ scrye.addAlias{ pattern = "^crafthud recipes$", regex = true, run = function() p
 scrye.addAlias{ pattern = "^crafthud recipes (.+)$", regex = true, run = function(what) print_recipes(what) end }
 
 -- --------------------------------------------------------------- panel
+-- On a Scrye with plugin API 1.26 every tab but Raw is drawn. A heading with `value` hides
+-- while that state is empty, so Production, Refineries and the rest are only there when
+-- there is something under them. An older Scrye gets the text panel it always had.
+local function sect(text, value, bind, colour)
+  return { type = "section", text = text, value = value and (P .. value) or nil, bind = bind and (P .. bind) or nil, color = colour }
+end
+local function list(key) return { type = "entries", bind = P .. key, style = "compact" } end
+if RICH then
+  scrye.addPanel{
+    title = "Crafting",
+    width = 440,
+    accent = "#B5894A",          -- signature: worked brass
+    tabs = {
+      { title = "Status", widgets = {
+          { type = "text",   bind = P .. "s.note" },
+          { type = "meters", bind = P .. "s.bars" },
+          list("s.glance"),
+          sect("Production", "s.prod"), list("s.prod"),
+          sect("Gathering and refining", "s.work"), list("s.work"),
+          sect("Refineries", "s.refs", "s.refs_note"), list("s.refs"),
+          sect("Ready to collect", "s.ready"), list("s.ready"),
+          sect("Under construction", "s.build"), list("s.build"),
+          sect("Buildings", "s.on", "s.bldg_note"), list("s.bldgs"),
+          sect("Realms", "s.realms"), list("s.realms"),
+          sect("Bonuses", "s.bonus"), { type = "stats", bind = P .. "s.bonus", style = "compact" },
+      } },
+      { title = "Materials", widgets = {
+          { type = "text", bind = P .. "m.note" },
+          sect("In store", "m.on", "m.head"),
+          { type = "text", bind = P .. "m.last" },
+          list("m.list"),
+      } },
+      { title = "Skills", widgets = {
+          { type = "text", bind = P .. "k.note" },
+          sect("Skills", "k.on", "k.head"), list("k.list"),
+      } },
+      { title = "Tokens", widgets = {
+          { type = "text", bind = P .. "t.note" },
+          sect("Chaos", "t.chaos", nil, REALM_COLOUR.Chaos), { type = "stats", bind = P .. "t.chaos" },
+          sect("Fantasy", "t.fantasy", nil, REALM_COLOUR.Fantasy), { type = "stats", bind = P .. "t.fantasy" },
+          sect("Science", "t.science", "t.total", REALM_COLOUR.Science), { type = "stats", bind = P .. "t.science" },
+          sect("Other", "t.other"), { type = "stats", bind = P .. "t.other" },
+      } },
+      { title = "Market", widgets = {
+          { type = "text", bind = P .. "x.note" },
+          sect("Token exchanges", "x.on", "x.count"), list("x.exchanges"),
+          sect("Material orders", "x.materials"), list("x.materials"),
+          sect("Scroll orders", "x.scrolls"), list("x.scrolls"),
+          sect("Other lists", "x.others"), { type = "stats", bind = P .. "x.others", style = "compact" },
+      } },
+      { title = "Recipes", widgets = {
+          { type = "text", bind = P .. "r.note" },
+          sect("You know", "r.known", "r.known_note"), list("r.known"),
+          sect("The catalogue", "r.cat", "r.cat_note"), list("r.cat"),
+      } },
+      { title = "Raw", widgets = { { type = "text", bind = P .. "raw" } } },
+    },
+  }
+else
 scrye.addPanel{
   title = "Crafting",
   width = 440,
@@ -1883,6 +2474,7 @@ scrye.addPanel{
     { title = "Raw", widgets = { { type = "text", bind = P .. "raw" } } },
   },
 }
+end
 
 -- ------------------------------------------------------------------ init
 for _, s in ipairs(ALL) do dirty[s] = true end
