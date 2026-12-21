@@ -21,7 +21,10 @@
 --                    being"), enemy_condition - seen as perfect, bruises, bleeding,
 --                    emergency, Death, in that order - rage_state, rage_prime, rage_pct
 --   Guild.Blood      bonded, and the bloodkin's vitals once there is one
---   Guild.Undead     follower_state, familiar_name, familiar_kind, corpses
+--   Guild.Undead     follower_state (none / unraised / raised) and, once raised,
+--                    follower_name, follower_kind, follower_hp_pct; familiar_name,
+--                    familiar_kind; corpses (preserved, on you) and follower_corpses (on the
+--                    follower) - two counts that never overlap (capture of 19 Dec 2026)
 --   Guild.Cooldowns  powers[]: name, available, charges, form_locked, and `until` on
 --                    Corpsecion. PAGED at login (2 pages), and a later change is a delta
 --                    that carries ONLY the row that changed - so a delta's rows are merged
@@ -40,7 +43,8 @@
 --                    the CLASS of the fifteen listed added up (58,105 and 64,280 in the
 --                    capture are exactly those sums), not a count. PAGED, four pages, on
 --                    every kill: the list on the first three, the two numbers on the last.
---   Guild.Triggers   wimpy, comtrance, shadowsave as shadowsave_command / _hp / _pct
+--   Guild.Triggers   wimpy, comtrance, comtrance2 with comtrance2_stat / _pct / _value,
+--                    shadowsave as shadowsave_command / _hp / _pct
 --                    (deathguard is taken to come the same way), and the hscan / gscan /
 --                    highlight / gbrief / gore toggles
 --
@@ -396,7 +400,8 @@ local function build_powers()
 end
 
 -- ------------------------------------------------------------- Undead tab
-local KNOWN_UNDEAD = { follower_state = 1, familiar_name = 1, familiar_kind = 1, corpses = 1 }
+local KNOWN_UNDEAD = { follower_state = 1, familiar_name = 1, familiar_kind = 1, corpses = 1,
+  follower_name = 1, follower_kind = 1, follower_hp_pct = 1, follower_corpses = 1 }
 
 -- a kill: when, what, and its class. The server lists them oldest first; the panel turns
 -- that round, so the kill just made is the top row.
@@ -416,13 +421,29 @@ local function build_undead()
 
   add("-- Undead --")
   local fs = S(UN.follower_state)
-  add("Follower     " .. ((fs == "" or fs == "none") and col("dim", "none") or esc(fs)))
+  -- follower_state is none, unraised or raised (capture of 19 Dec 2026); a raised one comes
+  -- with its name, its kind and its health
+  if fs == "" or fs == "none" then add("Follower     " .. col("dim", "none"))
+  elseif fs == "unraised" then add("Follower     " .. col("warning", "not raised"))
+  else
+    local nm, kind = S(UN.follower_name), S(UN.follower_kind)
+    local line = "Follower     " .. esc(nm ~= "" and nm or (kind ~= "" and kind or fs))
+    if kind ~= "" and nm ~= "" and not nm:lower():find(kind:lower(), 1, true) then line = line .. col("dim", "   " .. kind) end
+    if fs ~= "raised" then line = line .. col("dim", "   " .. fs) end
+    if has(UN, "follower_hp_pct") then line = line .. "   " .. col(pctcol(UN.follower_hp_pct), comma(UN.follower_hp_pct) .. "%") end
+    add(line)
+  end
   if S(UN.familiar_name) ~= "" or S(UN.familiar_kind) ~= "" then
     local nm, kind = S(UN.familiar_name), S(UN.familiar_kind)
     add("Familiar     " .. esc(nm ~= "" and nm or kind)
         .. ((kind ~= "" and nm ~= "" and not nm:lower():find(kind:lower(), 1, true)) and col("dim", "   " .. kind) or ""))
   end
-  if has(UN, "corpses") then add("Corpses      " .. esc(comma(UN.corpses)) .. col("dim", "   preserved, carried")) end
+  -- preserved corpses: what you carry and what the follower carries are two counts, and
+  -- neither holds the other (17, then 12 and 4, then 4 and 12 as he handed them over)
+  if has(UN, "corpses") or has(UN, "follower_corpses") then
+    add("Corpses      " .. esc(comma(UN.corpses)) .. col("dim", " on you")
+        .. (has(UN, "follower_corpses") and ("   " .. esc(comma(UN.follower_corpses)) .. col("dim", " on the follower")) or ""))
+  end
   for _, k in ipairs(sorted_keys(UN)) do
     if not KNOWN_UNDEAD[k] and type(UN[k]) ~= "table" then add(esc(string.format("%-12s %s", nice(k), S(UN[k])))) end
   end
@@ -475,6 +496,7 @@ local KNOWN_COMBAT = { enemy = 1, enemy_condition = 1, rage_state = 1, rage_prim
 local KNOWN_TRIG = {}
 for _, r in ipairs(THRESHOLDS) do KNOWN_TRIG[r[1]] = 1 end
 for _, k in ipairs(TOGGLES) do KNOWN_TRIG[k] = 1 end
+for _, k in ipairs({ "comtrance2", "comtrance2_stat", "comtrance2_pct", "comtrance2_value" }) do KNOWN_TRIG[k] = 1 end
 for _, r in ipairs(SAVES) do
   for _, suf in ipairs({ "", "_command", "_hp", "_pct" }) do KNOWN_TRIG[r[1] .. suf] = 1 end
 end
@@ -515,6 +537,21 @@ local function build_setup()
     if has(TR, r[1]) then
       local v = S(TR[r[1]])
       add(esc(string.format("%-12s ", r[2])) .. ((v == "" or v == "0") and col("dim", "not set") or col("info", v)))
+    end
+  end
+  -- the second comtrance: a command, and the stat it watches with the value it fires at
+  if has(TR, "comtrance2") or has(TR, "comtrance2_stat") then
+    local cmd, stat = S(TR.comtrance2), S(TR.comtrance2_stat)
+    if cmd == "" or cmd == "0" then add("Comtrance 2  " .. col("dim", "not set"))
+    else
+      local at = ""
+      if stat ~= "" and has(TR, "comtrance2_value") then
+        at = "   " .. esc(stat .. " at " .. comma(TR.comtrance2_value))
+             .. (N(TR.comtrance2_pct) > 0 and col("dim", " (" .. comma(TR.comtrance2_pct) .. "%)") or "")
+      elseif stat ~= "" and N(TR.comtrance2_pct) > 0 then
+        at = "   " .. esc(stat .. " at " .. comma(TR.comtrance2_pct) .. "%")
+      end
+      add("Comtrance 2  " .. col("info", cmd) .. at)
     end
   end
   for _, r in ipairs(SAVES) do
