@@ -4794,5 +4794,69 @@ do
   HOST_API = nil
 end
 
+-- THE ROOMS LOOK (plugin API 1.27, 22 Dec 2026): the flat map drawn as rooms with borders and
+-- blue connectors. The grid's text, clicks and icons are untouched; an older host gets
+-- exactly the widgets it always got.
+do
+  local function grid_of(api)
+    fresh_client() ; scrye.api = api ; load_plugin()
+    for _, w in ipairs(panel.tabs[1].widgets) do
+      if w.type == "colorgrid" then return w end
+      if w.type == "scene3d" then return w.widgets[1], w end
+    end
+  end
+  local LINKS = { "-", "|", "/", "\\", "x" }
+  for _, api in ipairs({ false, "1.23", "1.26" }) do
+    local g, scene = grid_of(api or nil)
+    check(scene == nil or (scene.style == nil and scene.labels == nil and scene.icons == nil
+          and scene.palette["-"] == "dim" and scene.palette["|"] == "info" and scene.palette["#"] == "text"),
+          "rooms: a host at " .. tostring(api) .. " keeps its 3D view as it was")
+    check(g.style == nil and g.palette["-"] == "line" and g.palette["x"] == "line",
+          "rooms: a host at " .. tostring(api) .. " keeps the plain map and its grey lines")
+  end
+  local old = grid_of("1.26")
+  for _, api in ipairs({ "1.27", "2.0" }) do
+    local g, scene = grid_of(api)
+    check(g.style == "rooms" and g.weave == true, "rooms: API " .. api .. " draws the flat map as rooms")
+    for _, c in ipairs(LINKS) do
+      check(g.palette[c] == "#4A7DB8", "rooms: connector " .. c .. " is blue on " .. api)
+    end
+    check(scene and scene.style == "rooms" and scene.labels == g.labels and scene.icons == g.icons,
+          "rooms: the 3D map has the look too, with the flat map's marks and icons")
+    check(scene and scene.palette["-"] == "#4A7DB8" and scene.palette["|"] == "text" and scene.palette["#"] == "dim"
+          and g.palette["|"] == "#4A7DB8", "rooms: ...and its colours, a link between levels standing out")
+    local same = g.labels == old.labels and type(g.onClick) == "function" and type(g.onRightClick) == "function"
+             and type(g.onDrag) == "function" and type(g.onWheel) == "function" and type(g.onHover) == "function"
+    for k, v in pairs(old.palette) do
+      if not ("-|/\\x"):find(k, 1, true) and g.palette[k] ~= v then same = false end
+    end
+    for k, v in pairs(old.icons) do if g.icons[k] ~= v then same = false end end
+    check(same, "rooms: every other colour, mark, icon and action is as before on " .. api)
+  end
+  for _, c in ipairs({ { "1.26", nil }, { "1.27", 35 } }) do
+    fresh_client() ; scrye.api = c[1] ; load_plugin()
+    room('{ "num": 1, "name": "Hall", "area": "Keep", "exits": { "e": 2 } }')
+    mapg("view 3d")
+    local sc = decode(state["plugin.3s-map-gmcp.scene3d"] or "")
+    check(sc and #sc.nodes >= 1 and sc.yaw == c[2], "rooms: the 3D view starts turned 35 degrees, only where the host has the look (" .. c[1] .. ")")
+    local help = state["plugin.3s-map-gmcp.help.scene3d"] or ""
+    check(help:find("drag: turn", 1, true) and (help:find("red-brown: below", 1, true) ~= nil) == (c[2] ~= nil),
+          "rooms: the 3D help explains the level shades, only where there are any (" .. c[1] .. ")")
+  end
+  do
+    local function token() return decode(state["plugin.3s-map-gmcp.scene3d"]).view end
+    local first = token()
+    mapg("view 3d") ; check(token() == first, "rooms: asking for 3D while it is on leaves your angle alone")
+    mapg("view 2d") ; mapg("view 3d")
+    check(token() ~= first, "rooms: switched off and on, the 3D view opens at its starting angle again")
+  end
+  -- a colour name the host does not know draws as near-black: 'n' (a room with a note) had one
+  local known = {}
+  for t in ("accent text dim bg panel panelalt inset line success warning error info"):gmatch("%S+") do known[t] = true end
+  for k, v in pairs(grid_of("1.27").palette) do
+    check(known[v] or v:match("^#%x%x%x%x%x%x$") ~= nil, "rooms: the colour of '" .. k .. "' is one Scrye knows (" .. tostring(v) .. ")")
+  end
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

@@ -139,7 +139,7 @@ local PALETTE = { ["@"] = "accent", ["#"] = "dim", ["?"] = "warning", ["!"] = "w
   -- 'mapg fav', the Favs tab)
   ["b"] = "info",
   -- a room you wrote a note on ('mapg note', right-click a room)
-  ["n"] = "value",
+  ["n"] = "text",
   -- a room whose name matches 'mapg find'
   ["f"] = "warning" }
 local TILE_MARKS = "^v%>!APRn"
@@ -308,6 +308,9 @@ do
   local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
   maj, min = tonumber(maj), tonumber(min)
   HL.has3d = maj ~= nil and (maj > 1 or (maj == 1 and min >= 24))
+  HL.has_rooms = maj ~= nil and (maj > 1 or (maj == 1 and min >= 27))   -- style = "rooms" on the flat map
+  HL.LINK_COLOUR = "#4A7DB8"   -- a mid blue: clear of every scheme's ground, dark or light, and
+                               -- deeper than the light blue ('info') the route is marked in
 end
 -- Where exit `dir` of room `r` is known to lead: walked beats told; nil when neither says.
 function HL.known_end(r, dir, told)
@@ -1674,7 +1677,8 @@ function HL.scene_publish(L, me, ctx)
     end
   end
   local json = scrye.json.encode({ nodes = nodes, links = links, focus = index[here] or -1,
-                                   level = view_z or me.z, view = HL.view_token, zscale = 2.5 })
+                                   level = view_z or me.z, view = HL.view_token, zscale = 2.5,
+                                   yaw = HL.has_rooms and 35 or nil })   -- the slabs read as 3D at a corner; Center comes back to it
   if json ~= HL.scene_last then
     HL.scene_last = json
     scrye.setState(P .. "scene3d", json)
@@ -4010,11 +4014,29 @@ function HL.map_widget()
     -- and 'mapg zoom' / the Fit button still work there)
     onDrag = function(dcol, drow) HL.drag(dcol, drow) end,
     onWheel = function(col, row, way) HL.wheel(col, row, way) end }
+  -- Since plugin API 1.27 the flat map is drawn as rooms with borders, joined by blue
+  -- connectors, on a ground of its own. Only there: an older host would keep its flat tiles
+  -- and get the blue lines alone. A copy, because the 3D view and the legend read PALETTE.
+  if HL.has_rooms then
+    local pal = {}
+    for k, v in pairs(PALETTE) do pal[k] = v end
+    for c in ("-|/\\x"):gmatch(".") do pal[c] = HL.LINK_COLOUR end
+    grid.palette, grid.style = pal, "rooms"
+  end
   if not HL.has3d then return grid end
   -- the 3D view (host API 1.24) with the grid as its 2D stand-in: the host draws the grid
   -- while the scene is empty (the 2D setting), and the phone always draws the grid
   local function num_of(id) return tonumber(id) end
-  return { type = "scene3d", bind = P .. "scene3d", height = 300, palette = HL.PALETTE3D,
+  -- in the rooms look the 3D map takes the flat map's colours, marks and icons; '|' is a link
+  -- between levels, which the flat map never draws
+  local pal3d = HL.PALETTE3D
+  if HL.has_rooms then
+    pal3d = {}
+    for k, v in pairs(grid.palette) do pal3d[k] = v end
+    pal3d["|"] = "text"
+  end
+  return { type = "scene3d", bind = P .. "scene3d", height = 300, palette = pal3d,
+    style = grid.style, labels = HL.has_rooms and TILE_MARKS or nil, icons = HL.has_rooms and TILE_ICONS or nil,
     onHover = function(id)
       local num = num_of(id)
       HL.peek_room(num, num ~= nil and layout ~= nil and layout.set[num] ~= nil)
@@ -4034,6 +4056,8 @@ function HL.view_cmd(rest)
            .. (scrye.api and tostring(scrye.api) or "an older one"))
       return
     end
+    -- switched on, it opens at its starting angle, not at wherever it was last turned to
+    if rest == "3d" and not HL.view3d then HL.view_token = HL.view_token + 1 end
     HL.view3d = rest == "3d"
     scrye.store.set("view3d", HL.view3d and "1" or "0")
     HL.tools_label()
@@ -4069,7 +4093,7 @@ HL.HELP3D = table.concat({
   "right-click a room: its menu",
   "Up/Down: light another level",
   "Center: your level, start angle",
-}, "\n")
+}, "\n") .. (HL.has_rooms and "\npale level: above, red-brown: below" or "")
 function HL.help3d()
   scrye.setState(P .. "help.scene3d", HL.view3d and HL.HELP3D or "")
 end
