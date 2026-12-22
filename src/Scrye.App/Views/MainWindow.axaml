@@ -689,7 +689,7 @@
                                                                                 MaxCell="{Binding MaxCell}"
                                                                                 PendingMenu="{Binding PendingMenu}"
                                                                                 MenuChoiceCommand="{Binding MenuChoice}"
-                                                                                Weave="{Binding Weave}" Margin="0,3" />
+                                                                                Weave="{Binding Weave}" Look="{Binding Look}" Margin="0,3" />
                                                     </DataTemplate>
                                                     <!-- scene3d (API 1.24): the 3D view while the plugin binds a scene; its
                                                          2D stand-in (any widget, drawn by these same templates) while it
@@ -697,7 +697,8 @@
                                                     <DataTemplate DataType="vm:Scene3DWidgetViewModel">
                                                         <Panel Margin="0,3">
                                                             <controls:Scene3DView IsVisible="{Binding Has3D}"
-                                                                                  Scene="{Binding Scene}" Palette="{Binding Palette}"
+                                                                                  Scene="{Binding Scene}" Palette="{Binding Palette}" Look="{Binding Look}"
+                                                                                        LabelChars="{Binding LabelChars}" Icons="{Binding Icons}"
                                                                                   ViewHeight="{Binding Height}"
                                                                                   ClickCommand="{Binding ClickCommand}"
                                                                                   HoverCommand="{Binding HoverCommand}"

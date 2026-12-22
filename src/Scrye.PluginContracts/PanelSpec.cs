@@ -131,7 +131,13 @@ public sealed record WidgetSpec
     public bool Dim { get; init; }
 
     /// <summary>A named variant of the widget's look (API 1.26): <c>"compact"</c> on
-    /// <c>stats</c>, <c>"card"</c> or <c>"compact"</c> on <c>entries</c>. Null is the widget's
+    /// <c>stats</c>, <c>"card"</c> or <c>"compact"</c> on <c>entries</c>, and since API 1.27
+    /// <c>"rooms"</c> on a <c>colorgrid</c> with <see cref="Weave"/>: tiles are drawn as rooms
+    /// with a border in their colour, joined by connectors in theirs, on a framed ground - with
+    /// <c>.</c> a faint dot (nothing there), <c>?</c> a dashed outline (not seen yet) and
+    /// <c>@</c> a ringed tile (you). On a <c>scene3d</c> it is the same map standing on its
+    /// floors: rooms are slabs, and <see cref="Labels"/> and <see cref="Icons"/> are drawn on
+    /// them. Null is the widget's
     /// plain look, and a name a host does not know is drawn as the plain look - a style is
     /// never the difference between showing something and not.</summary>
     public string? Style { get; init; }

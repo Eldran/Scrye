@@ -261,7 +261,14 @@ public static class ScryeApi
     //      opens a monster's whole entry under its row.
     //      Additive: an older host draws an unknown widget as a label of its raw bound text,
     //      so plugins check scrye.api before using them and keep their text panel otherwise.
-    public static readonly Version Current = new(1, 26);
+    // 1.27 `style = "rooms"` on a weave colorgrid: a map drawn as rooms with borders and coloured
+    //      connectors, on a framed ground, instead of flat tiles. '.', '?' and '@' have a shape
+    //      of their own there (a dot, a dashed outline, a ringed tile). Cells, clicks, labels
+    //      and icons are unchanged. The same style on a scene3d draws rooms as slabs on a floor
+    //      per level, with the widget's `labels` and `icons` on them (a scene3d had neither),
+    //      and a scene's `yaw` (degrees) is the turn its view starts and resets at.
+    //      Additive: an older host ignores all of it.
+    public static readonly Version Current = new(1, 27);
 
     /// <summary>The API version as it appears in manifests and diagnostics ("1.5").</summary>
     public static string CurrentText => $"{Current.Major}.{Current.Minor}";

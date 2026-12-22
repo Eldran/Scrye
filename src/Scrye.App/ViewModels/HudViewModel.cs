@@ -559,7 +559,7 @@ public sealed class HudViewModel : IDisposable
             }
             case "colorgrid":
             {
-                var vm = new ColorGridWidgetViewModel(w.Palette, w.Labels, w.Weave, w.Icons, w.Cell, w.Images);
+                var vm = new ColorGridWidgetViewModel(w.Palette, w.Labels, w.Weave, w.Icons, w.Cell, w.Images, w.Style);
                 if (!string.IsNullOrEmpty(w.Action))
                 {
                     string actionId = w.Action;
@@ -609,7 +609,7 @@ public sealed class HudViewModel : IDisposable
                 // the bound scene is empty (the plugin's 2D setting), and the companion's only view.
                 object? standIn = w.Children is { Count: > 0 } kids
                     ? BuildWidget(pluginId, kids[0], subs, panelFg) : null;
-                var vm = new Scene3DWidgetViewModel(w.Palette, w.Height, standIn);
+                var vm = new Scene3DWidgetViewModel(w.Palette, w.Height, standIn, w.Style, w.Labels, w.Icons);
                 // Clicks, hovers and right-clicks go through the CHOICE path as (id, index): a
                 // point's id is a name from a dynamic set, which is what that path carries.
                 if (!string.IsNullOrEmpty(w.Action))
@@ -1574,6 +1574,10 @@ public sealed class ColorGridWidgetViewModel : ViewModelBase, IReThemable
     /// see WidgetSpec.Weave. Bound to ColorGridView.Weave.</summary>
     public bool Weave { get; }
 
+    /// <summary>The spec's style: "rooms" (API 1.27) draws a weave grid as a map; see
+    /// WidgetSpec.Style. Bound to ColorGridView.Look.</summary>
+    public string? Look { get; }
+
     /// <summary>Micro-icon map (API 1.8) — character to glyph name; see WidgetSpec.Icons.
     /// Bound to ColorGridView.Icons; null when the widget declared none.</summary>
     public Dictionary<char, string>? Icons { get; }
@@ -1589,8 +1593,9 @@ public sealed class ColorGridWidgetViewModel : ViewModelBase, IReThemable
 
     public ColorGridWidgetViewModel(IReadOnlyDictionary<string, string>? palette, string? labels = null,
         bool weave = false, IReadOnlyDictionary<string, string>? icons = null, double cell = 0,
-        IReadOnlyDictionary<string, string>? images = null)
+        IReadOnlyDictionary<string, string>? images = null, string? look = null)
     {
+        Look = look;
         MaxCell = cell > 0 ? System.Math.Clamp(cell, 3, 64) : 12;
         _paletteSpec = palette;
         _palette = ResolvePalette(palette);
@@ -1700,8 +1705,24 @@ public sealed class Scene3DWidgetViewModel : ViewModelBase, IReThemable
         }
     }
 
-    public Scene3DWidgetViewModel(IReadOnlyDictionary<string, string>? palette, int height, object? standIn)
+    /// <summary>The spec's style: "rooms" (API 1.27) draws slabs on floors; bound to
+    /// Scene3DView.Look, with the marks that look puts on a slab.</summary>
+    public string? Look { get; }
+    public string LabelChars { get; }
+    public Dictionary<char, string>? Icons { get; }
+
+    public Scene3DWidgetViewModel(IReadOnlyDictionary<string, string>? palette, int height, object? standIn,
+        string? look = null, string? labels = null, IReadOnlyDictionary<string, string>? icons = null)
     {
+        Look = look;
+        LabelChars = labels ?? "";
+        if (icons is { Count: > 0 })
+        {
+            Icons = new Dictionary<char, string>();
+            foreach ((string key, string val) in icons)
+                if (key.Length >= 1 && !string.IsNullOrWhiteSpace(val))
+                    Icons[key[0]] = val.Trim().ToLowerInvariant();
+        }
         _paletteSpec = palette;
         _palette = ResolvePalette(palette);
         Height = height > 0 ? System.Math.Clamp(height, 80, 2000) : 320;

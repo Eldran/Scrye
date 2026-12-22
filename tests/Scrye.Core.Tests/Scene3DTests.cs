@@ -270,4 +270,57 @@ public sealed class Scene3DTests
         cam.Zoom(0.000001);
         Assert.Equal(1.5, cam.RadiusOf(room));
     }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(70, -20)]
+    [InlineData(-230, 35)]
+    public void TheAxesAreWhatOneStepMovesARoomByOnScreen(double turn, double tilt)
+    {
+        // what lies flat on a level is drawn with these, so they must agree with where rooms land
+        Scene3D scene = Scene3D.Parse("""
+            {"nodes":[["o",0,0,0,"#"],["e",1,0,0,"#"],["n",0,1,0,"#"],["u",0,0,1,"#"]],"focus":0,"zscale":2.5}
+            """);
+        var cam = new SceneCamera();
+        cam.Sync(scene, 400, 300);
+        cam.Rotate(turn, tilt);
+        ProjectedNode[] p = cam.Project(scene, 400, 300);
+        var (ex, ey, nx, ny, uy) = cam.Axes();
+        Assert.Equal(p[1].X - p[0].X, ex, 6); Assert.Equal(p[1].Y - p[0].Y, ey, 6);
+        Assert.Equal(p[2].X - p[0].X, nx, 6); Assert.Equal(p[2].Y - p[0].Y, ny, 6);
+        Assert.Equal(p[3].X - p[0].X, 0, 6);  Assert.Equal(p[3].Y - p[0].Y, uy * 2.5, 6);   // a level is zscale units
+    }
+
+    [Fact]
+    public void LevelsComeLowestFirstAndOnceEach()
+    {
+        Scene3D scene = Scene3D.Parse("""{"nodes":[["a",0,0,2,"#"],["b",1,0,-1,"#"],["c",2,0,2,"#"],["d",0,0,0.5,"?"]]}""");
+        Assert.Equal(new[] { -1, 0.5, 2 }, SceneCamera.LevelsBottomUp(scene));
+        Assert.Empty(SceneCamera.LevelsBottomUp(Scene3D.Empty));
+    }
+
+    [Fact]
+    public void ASceneMaySayWhereItsViewStartsAndResets()
+    {
+        const string nodes = """ "nodes":[["a",0,0,0,"#"],["b",4,2,0,"#"]],"focus":0 """;
+        Scene3D turned = Scene3D.Parse("{" + nodes + ""","yaw":35,"view":1}""");
+        double start = 35 * Math.PI / 180;
+        var cam = new SceneCamera();
+        cam.Sync(turned, 400, 300);
+        Assert.Equal(start, cam.Yaw, 9);
+
+        cam.Rotate(80, 0);
+        double by_hand = cam.Yaw;
+        cam.Sync(turned, 400, 300);                   // the same view: your own turn is left alone
+        Assert.Equal(by_hand, cam.Yaw, 9);
+        cam.Reset();                                  // a double-click on empty space
+        Assert.Equal(start, cam.Yaw, 9);
+        cam.Rotate(80, 0);
+        cam.Sync(Scene3D.Parse("{" + nodes + ""","yaw":35,"view":2}"""), 400, 300);   // Center
+        Assert.Equal(start, cam.Yaw, 9);
+
+        Assert.Equal(0, Scene3D.Parse("{" + nodes + "}").StartYaw);                   // no yaw: north up
+        Assert.Equal(0, Scene3D.Parse("{" + nodes + ""","yaw":"x"}""").StartYaw);
+        Assert.Equal(-Math.PI / 2, Scene3D.Parse("{" + nodes + ""","yaw":630}""").StartYaw, 9);
+    }
 }

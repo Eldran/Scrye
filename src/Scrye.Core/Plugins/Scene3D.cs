@@ -24,7 +24,8 @@ public readonly record struct SceneLink(int A, int B, char Ch);
 ///   "focus": i,                                    // the node the view follows (you)
 ///   "level": z,                                    // nodes on other levels are dimmed
 ///   "view":  n,                                    // change it to reset the camera
-///   "zscale": 3 }                                  // how far apart levels are drawn
+///   "zscale": 3,                                   // how far apart levels are drawn
+///   "yaw": 35 }                                    // degrees the map starts turned by (API 1.27)
 /// </code>
 /// <para>An empty string (or one with no nodes) is "no scene": the widget then shows its 2D
 /// child, which is how a plugin switches between 2D and 3D without rebuilding its panel.</para>
@@ -45,6 +46,10 @@ public sealed class Scene3D
     public long View { get; }
     /// <summary>World units between levels, so floors stand apart (default 3, clamped 0.5-20).</summary>
     public double ZScale { get; }
+
+    /// <summary>The turn a fresh or reset view starts at, in radians (the JSON has degrees);
+    /// 0 = north straight away from you. Turning the map by hand is unaffected.</summary>
+    public double StartYaw { get; private init; }
 
     public bool IsEmpty => Nodes.Count == 0;
 
@@ -97,7 +102,9 @@ public sealed class Scene3D
             double zs = root.TryGetProperty("zscale", out JsonElement z) && z.ValueKind == JsonValueKind.Number
                 ? Math.Clamp(z.GetDouble(), 0.5, 20) : 3;
             if (double.IsNaN(zs)) zs = 3;
-            return new Scene3D(nodes, links, focus, level, view, zs);
+            double yaw = root.TryGetProperty("yaw", out JsonElement ye) && TryNum(ye, out double deg)
+                ? Math.IEEERemainder(deg, 360) * Math.PI / 180 : SceneCamera.DefaultYaw;
+            return new Scene3D(nodes, links, focus, level, view, zs) { StartYaw = yaw };
         }
         catch (JsonException) { return Empty; }
     }
@@ -171,9 +178,12 @@ public sealed class SceneCamera
     private long? _view;
     private string? _focusId;
 
+    private double _startYaw = DefaultYaw;
+
+    /// <summary>Back to the starting angle: the scene's own (<see cref="Scene3D.StartYaw"/>).</summary>
     public void Reset()
     {
-        Yaw = DefaultYaw; Pitch = DefaultPitch; PanX = 0; PanY = 0;
+        Yaw = _startYaw; Pitch = DefaultPitch; PanX = 0; PanY = 0;
     }
 
     /// <summary>Turn by a pointer drag: across turns about the vertical, up/down tilts.</summary>
@@ -205,6 +215,7 @@ public sealed class SceneCamera
         if (_view != scene.View && width > 0 && height > 0)
         {
             _view = scene.View;
+            _startYaw = scene.StartYaw;
             Reset();
             Fit(scene, width, height);
             reset = true;
@@ -246,6 +257,26 @@ public sealed class SceneCamera
         double cp = Math.Cos(Pitch), sp = Math.Sin(Pitch);
         return (rx, -(ry * cp) - pz * sp, pz * cp - ry * sp);
     }
+
+    /// <summary>One world unit along each axis as it lies on screen at the current angle and
+    /// zoom, in pixels (x right, y down): east, north, and straight up. The view is
+    /// orthographic, so these hold everywhere - whatever lies flat on a level is drawn with the
+    /// first two, and whatever stands on it with the third. <c>Up</c> is a plain unit, not a
+    /// level: levels are <see cref="Scene3D.ZScale"/> of them apart.</summary>
+    public (double EastX, double EastY, double NorthX, double NorthY, double UpY) Axes()
+    {
+        var o = (0d, 0d, 0d);
+        var (ex, ey, _) = View(1, 0, 0, o, 1);
+        var (nx, ny, _) = View(0, 1, 0, o, 1);
+        var (_, uy, _) = View(0, 0, 1, o, 1);
+        return (ex * Scale, ey * Scale, nx * Scale, ny * Scale, uy * Scale);
+    }
+
+    /// <summary>The scene's distinct heights, lowest first - the order to draw whole levels in.
+    /// The camera never looks from below (<see cref="MaxPitch"/>), so a lower level can never
+    /// cover a higher one, whatever the angle.</summary>
+    public static double[] LevelsBottomUp(Scene3D scene) =>
+        scene.Nodes.Select(n => n.Z).Distinct().OrderBy(z => z).ToArray();
 
     /// <summary>Zoom so the whole scene fits <paramref name="width"/> x <paramref name="height"/>
     /// around the target, with a margin; never past <see cref="MaxFitScale"/>.</summary>

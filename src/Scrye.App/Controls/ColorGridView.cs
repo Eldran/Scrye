@@ -80,6 +80,11 @@ public class ColorGridView : Control
     /// Icons win over <see cref="LabelChars"/> letters; below <see cref="MinIconCell"/> the
     /// cell falls back to the plain tile (and then the letter rules apply), so a dense grid
     /// degrades exactly like the letters do. Unknown glyph names render as plain tiles.</summary>
+    /// <summary>The widget's <c>style</c> (API 1.27). <c>"rooms"</c> on a weave grid draws it as
+    /// a map - see <see cref="RenderRooms"/>; anything else is the plain look.</summary>
+    public static readonly StyledProperty<string?> LookProperty =
+        AvaloniaProperty.Register<ColorGridView, string?>(nameof(Look));
+
     public static readonly StyledProperty<Dictionary<char, string>?> IconsProperty =
         AvaloniaProperty.Register<ColorGridView, Dictionary<char, string>?>(nameof(Icons));
 
@@ -133,6 +138,7 @@ public class ColorGridView : Control
     public ICommand? ContextCommand { get => GetValue(ContextCommandProperty); set => SetValue(ContextCommandProperty, value); }
     public string LabelChars { get => GetValue(LabelCharsProperty); set => SetValue(LabelCharsProperty, value); }
     public bool Weave { get => GetValue(WeaveProperty); set => SetValue(WeaveProperty, value); }
+    public string? Look { get => GetValue(LookProperty); set => SetValue(LookProperty, value); }
     public Dictionary<char, string>? Icons { get => GetValue(IconsProperty); set => SetValue(IconsProperty, value); }
     public double MaxCell { get => GetValue(MaxCellProperty); set => SetValue(MaxCellProperty, value); }
     public Dictionary<char, string>? Images { get => GetValue(ImagesProperty); set => SetValue(ImagesProperty, value); }
@@ -189,8 +195,8 @@ public class ColorGridView : Control
 
     static ColorGridView()
     {
-        AffectsMeasure<ColorGridView>(GridTextProperty, WeaveProperty, MaxCellProperty);
-        AffectsRender<ColorGridView>(GridTextProperty, PaletteProperty, LabelCharsProperty, WeaveProperty, IconsProperty, MaxCellProperty, ImagesProperty);
+        AffectsMeasure<ColorGridView>(GridTextProperty, WeaveProperty, MaxCellProperty, LookProperty);
+        AffectsRender<ColorGridView>(GridTextProperty, PaletteProperty, LabelCharsProperty, WeaveProperty, IconsProperty, MaxCellProperty, ImagesProperty, LookProperty);
     }
 
     // ---- micro-icon glyphs (API 1.8) ---------------------------------------------------
@@ -206,7 +212,7 @@ public class ColorGridView : Control
         "hammer", "cross", "dot",
     };
 
-    private static (string Fill, string Stroke) IconPaths(string name, double u) => name switch
+    internal static (string Fill, string Stroke) IconPaths(string name, double u) => name switch
     {
         "water" => ("", F("M{0},{1} q{2},{3} {4},0 t{4},0 t{4},0 M{0},{5} q{2},{3} {4},0 t{4},0 t{4},0",
                          1.5 * u, 4.5 * u, 1.5 * u, -2 * u, 3 * u, 8 * u)),
@@ -364,8 +370,10 @@ public class ColorGridView : Control
         double width = double.IsInfinity(availableSize.Width) ? double.PositiveInfinity : availableSize.Width;
         if (Weave)
         {
-            (double node, double edge) = WeaveCellsFor(rows, width);
-            return new Size(WeaveOffset(cols, node, edge), WeaveOffset(rows.Length, node, edge));
+            double pad = RoomsLook ? RoomsPad : 0;
+            (double node, double edge) = WeaveCellsFor(rows, Math.Max(0, width - 2 * pad));
+            if (node <= 0) return default;
+            return new Size(WeaveOffset(cols, node, edge) + 2 * pad, WeaveOffset(rows.Length, node, edge) + 2 * pad);
         }
         double cell = CellFor(rows, width);
         return new Size(cols * cell, rows.Length * cell);
@@ -383,6 +391,7 @@ public class ColorGridView : Control
             || DragCommand is not null || WheelCommand is not null)
             context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
 
+        if (RoomsLook) { RenderRooms(context, rows, palette); return; }
         if (Weave) { RenderWeave(context, rows, palette); return; }
 
         double cell = CellFor(rows, Bounds.Width);
@@ -513,6 +522,170 @@ public class ColorGridView : Control
         }
     }
 
+    // ---- the rooms look (API 1.27) -------------------------------------------------------
+    // style = "rooms" on a weave grid: a map rather than a mosaic. Tiles are rooms - a border in
+    // the tile's palette colour over a muted tint of it - joined by thin connectors that run
+    // under them, on a framed ground of its own. Three characters have a shape instead:
+    //   '.'  an empty square: a faint dot, so the area's outline shows and not the grid's
+    //   '?'  something not seen yet: a dashed outline, and the connector to it is dashed
+    //   '@'  you: a solid tile in a ring
+    // Cells, clicks, labels and icons mean exactly what they mean in the plain weave.
+
+    private const double RoomsPad = 8;            // frame to map, each side
+    private const double MinBorderCell = 8;       // below this a border would BE the room
+
+    private bool RoomsLook => Weave && string.Equals(Look, "rooms", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Cell sizes and where cell (0,0) starts: the control's corner in the plain weave;
+    /// in the rooms look, inside the frame and centred in the width. Drawing, clicking and
+    /// dragging all go through this, so they cannot disagree.</summary>
+    private (double Node, double Edge, Point Origin) WeaveLayout(string[] rows)
+    {
+        if (!RoomsLook)
+        {
+            (double n, double e) = WeaveCellsFor(rows, Bounds.Width);
+            return (n, e, default);
+        }
+        (double node, double edge) = WeaveCellsFor(rows, Math.Max(0, Bounds.Width - 2 * RoomsPad));
+        int cols = 0;
+        foreach (string r in rows) cols = Math.Max(cols, r.Length);
+        double left = Math.Max(RoomsPad, Math.Floor((Bounds.Width - WeaveOffset(cols, node, edge)) / 2));
+        return (node, edge, new Point(left, RoomsPad));
+    }
+
+    private sealed record RoomPaint(IImmutableBrush Tile, IImmutableBrush Fill, IImmutableBrush Ink,
+                                    ImmutablePen Border, ImmutablePen Dashed, ImmutablePen Glyph);
+    private readonly Dictionary<(char, double), RoomPaint> _roomInk = new();
+
+    private static Color Blend(Color a, Color b, double k) => Color.FromRgb(
+        (byte)(a.R + (b.R - a.R) * k), (byte)(a.G + (b.G - a.G) * k), (byte)(a.B + (b.B - a.B) * k));
+
+    private RoomPaint RoomInk(char ch, Dictionary<char, Color>? palette, Color ground, double node)
+    {
+        if (_roomInk.TryGetValue((ch, node), out RoomPaint? cached)) return cached;
+        Color c = palette is not null && palette.TryGetValue(ch, out Color pc) ? pc : Unknown.Color;
+        var tile = new ImmutableSolidColorBrush(c);
+        // the mark on a room: its colour pushed away from the ground, so it reads in Light too
+        bool light = IsLight(ground);
+        var ink = new ImmutableSolidColorBrush(Mix(c, light ? (byte)0 : (byte)255, light ? 0.35 : 0.6));
+        // the inside: halfway to the ground on a dark scheme (a deeper tint is lost against it),
+        // a pale wash on a light one
+        double pen = Math.Max(1, node * 0.11);
+        var made = new RoomPaint(tile, new ImmutableSolidColorBrush(Blend(c, ground, light ? 0.76 : 0.50)), ink,
+            new ImmutablePen(tile, pen),
+            new ImmutablePen(tile, pen, new ImmutableDashStyle(new[] { 1.8, 1.4 }, 0)),
+            new ImmutablePen(ink, PenWidth(node), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round));
+        _roomInk[(ch, node)] = made;
+        return made;
+    }
+
+    private void RenderRooms(DrawingContext context, string[] rows, Dictionary<char, Color>? palette)
+    {
+        (double node, double edge, Point origin) = WeaveLayout(rows);
+        if (node <= 0) return;
+
+        Color ground = HudDraw.Colour("inset", Color.FromRgb(0x10, 0x14, 0x1A));
+        Color line = HudDraw.Colour("line", Color.FromRgb(0x2C, 0x35, 0x42));
+        context.DrawRectangle(new ImmutableSolidColorBrush(ground), new ImmutablePen(new ImmutableSolidColorBrush(line), 1),
+            new RoundedRect(new Rect(Bounds.Size).Deflate(0.5), 6));
+
+        bool bordered = node >= MinBorderCell;
+        double tile = node - 1, radius = bordered ? node * 0.22 : 0;
+        double t = Math.Max(1.5, Math.Round(node * 0.21));
+        string labels = LabelChars ?? "";
+        bool drawLabels = labels.Length > 0 && node >= MinLabelCell;
+        double fontSize = Math.Floor(node * 0.78);
+        Dictionary<char, string>? icons = node >= MinIconCell ? Icons : null;
+        Dictionary<char, string>? images = node >= MinIconCell ? Images : null;
+
+        char At(int r, int c) => r >= 0 && r < rows.Length && c >= 0 && c < rows[r].Length ? rows[r][c] : ' ';
+        Rect CellRect(int r, int c) => new(origin.X + WeaveOffset(c, node, edge), origin.Y + WeaveOffset(r, node, edge),
+                                           c % 2 == 0 ? node : edge, r % 2 == 0 ? node : edge);
+        // the middle of a room's tile (which is a pixel short of its cell)
+        Point Middle(int r, int c) { Rect q = CellRect(r, c); return new Point(q.X + tile / 2, q.Y + tile / 2); }
+
+        // Connectors first, each from the middle of one room to the middle of the next: the
+        // rooms are drawn over their ends, so a line always meets the border it runs to.
+        void Link(char ch, int r1, int c1, int r2, int c2)
+        {
+            bool unseen = At(r1, c1) == '?' || At(r2, c2) == '?';
+            var brush = BrushFor(ch, palette);
+            context.DrawLine(unseen ? new ImmutablePen(brush, t, new ImmutableDashStyle(new[] { 0.8, 0.8 }, 0))
+                                    : PenFor(ch, palette, t), Middle(r1, c1), Middle(r2, c2));
+        }
+        for (int r = 0; r < rows.Length; r++)
+            for (int c = 0; c < rows[r].Length; c++)
+            {
+                char ch = rows[r][c];
+                if (!IsConnector(ch) || (r % 2 == 0 && c % 2 == 0)) continue;
+                if (ch == '-' && c % 2 == 1 && r % 2 == 0) Link(ch, r, c - 1, r, c + 1);
+                else if (ch == '|' && r % 2 == 1 && c % 2 == 0) Link(ch, r - 1, c, r + 1, c);
+                else if (r % 2 == 1 && c % 2 == 1)
+                {
+                    if (ch is '/' or 'x') Link(ch, r + 1, c - 1, r - 1, c + 1);
+                    if (ch is '\\' or 'x') Link(ch, r - 1, c - 1, r + 1, c + 1);
+                }
+            }
+
+        IImmutableBrush dot = new ImmutableSolidColorBrush(Blend(line, ground, 0.15));
+        IImmutableBrush groundBrush = new ImmutableSolidColorBrush(ground);
+        Rect? you = null;
+        for (int r = 0; r < rows.Length; r++)
+            for (int c = 0; c < rows[r].Length; c++)
+            {
+                char ch = rows[r][c];
+                bool isNode = r % 2 == 0 && c % 2 == 0;
+                if (ch == ' ' || (!isNode && IsConnector(ch))) continue;
+                Rect cell = CellRect(r, c);
+                var box = new Rect(cell.X, cell.Y, cell.Width - 1, cell.Height - 1);
+                if (!isNode) { context.FillRectangle(BrushFor(ch, palette), box); continue; }   // a stray character
+
+                if (ch == '.')
+                {
+                    double d = Math.Max(0.75, node * 0.075);
+                    context.DrawEllipse(dot, null, box.Center, d, d);
+                    continue;
+                }
+                if (ch == '@') { you = box; continue; }          // last, over its neighbours
+                if (images is not null && DrawImageTile(context, ch, box.X, box.Y, node, images)) continue;
+
+                RoomPaint paint = RoomInk(ch, palette, ground, node);
+                if (!bordered) { context.FillRectangle(paint.Tile, box); }
+                else
+                {
+                    Rect inner = box.Deflate(paint.Border.Thickness / 2);
+                    context.DrawRectangle(ch == '?' ? groundBrush : paint.Fill, ch == '?' ? paint.Dashed : paint.Border,
+                                          new RoundedRect(inner, radius));
+                }
+                if (ch == '?' && bordered) continue;
+
+                if (icons is not null && icons.TryGetValue(ch, out string? glyph))
+                {
+                    (Geometry? fill, Geometry? stroke) = IconGeo(glyph, node);
+                    if (fill is not null || stroke is not null)
+                    {
+                        using (context.PushTransform(Matrix.CreateTranslation(box.X - 0.5, box.Y - 0.5)))
+                        {
+                            if (fill is not null) context.DrawGeometry(paint.Ink, null, fill);
+                            if (stroke is not null) context.DrawGeometry(null, paint.Glyph, stroke);
+                        }
+                        continue;
+                    }
+                }
+                if (!drawLabels || labels.IndexOf(ch) < 0) continue;
+                var ft = new FormattedText(ch.ToString(), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    new Typeface("Cascadia Mono, Consolas, monospace", FontStyle.Normal, FontWeight.Bold), fontSize,
+                    bordered ? paint.Ink : IsLight(((ImmutableSolidColorBrush)paint.Tile).Color) ? LabelDark : LabelLight);
+                context.DrawText(ft, new Point(box.X + (tile - ft.Width) / 2, box.Y + (tile - ft.Height) / 2));
+            }
+
+        if (you is not { } me) return;
+        RoomPaint mine = RoomInk('@', palette, ground, node);
+        if (bordered)
+            context.DrawRectangle(groundBrush, mine.Border, new RoundedRect(me.Inflate(node * 0.09), radius * 1.5));
+        context.DrawRectangle(mine.Tile, null, new RoundedRect(bordered ? me.Deflate(node * 0.12) : me, radius * 0.6));
+    }
+
     // FormattedText is not cheap to build, and a 16x16 chart redraws on every feed tick, so
     // cache per (char, ink). The ink only has two values, so the cache stays tiny.
     private readonly Dictionary<(char, bool), FormattedText> _labels = new();
@@ -560,7 +733,7 @@ public class ColorGridView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == PaletteProperty) { _brushes.Clear(); _pens.Clear(); _labels.Clear(); _iconInk.Clear(); }   // palette swap: rebuild caches
+        if (change.Property == PaletteProperty) { _brushes.Clear(); _pens.Clear(); _labels.Clear(); _iconInk.Clear(); _roomInk.Clear(); }   // palette swap: rebuild caches
         if (change.Property == ImagesProperty) _bitmaps.Clear();   // new image map: reload on next render
         if (change.Property == PendingMenuProperty
             && change.GetNewValue<IReadOnlyList<Scrye.Core.Plugins.MenuEntry>?>() is { Count: > 0 } menu)
@@ -579,8 +752,10 @@ public class ColorGridView : Control
         int col, row;
         if (Weave)
         {
-            (double node, double edge) = WeaveCellsFor(rows, Bounds.Width);
+            (double node, double edge, Point origin) = WeaveLayout(rows);
             if (node <= 0) return null;
+            p -= origin;
+            if (p.X < 0 || p.Y < 0) return null;      // on the rooms look's frame, not a cell
             // a (node, edge) pair repeats; which half of the pair the point falls in
             // decides even (tile) vs odd (connector) index
             double pair = node + edge;
@@ -678,7 +853,7 @@ public class ColorGridView : Control
         string[] rows = Rows(GridText);
         if (Weave)
         {
-            (double node, double edge) = WeaveCellsFor(rows, Bounds.Width);
+            (double node, double edge, _) = WeaveLayout(rows);
             return node + edge;
         }
         return CellFor(rows, Bounds.Width);

@@ -21,7 +21,7 @@ namespace Scrye.App.Controls;
 /// answer with a menu (<see cref="PendingMenu"/>); moving onto a different room runs
 /// <see cref="HoverCommand"/> with its id, and with "" when the pointer leaves the rooms.</para>
 /// </summary>
-public class Scene3DView : Control
+public partial class Scene3DView : Control
 {
     public static readonly StyledProperty<Scene3D?> SceneProperty =
         AvaloniaProperty.Register<Scene3DView, Scene3D?>(nameof(Scene));
@@ -97,7 +97,7 @@ public class Scene3DView : Control
     static Scene3DView()
     {
         AffectsMeasure<Scene3DView>(ViewHeightProperty);
-        AffectsRender<Scene3DView>(SceneProperty, PaletteProperty);
+        AffectsRender<Scene3DView>(SceneProperty, PaletteProperty, LookProperty, LabelCharsProperty, IconsProperty);
         // NOT focusable, and the release is never marked handled: the window's "click anywhere
         // and just start typing" runs on the release bubbling up, and a map that kept the
         // focus would swallow what you type next. The view takes no keys, so it needs none.
@@ -140,6 +140,7 @@ public class Scene3DView : Control
     public override void Render(DrawingContext context)
     {
         var size = Bounds.Size;
+        if (RoomsLook) { RenderRooms(context, size); return; }
         // a backdrop the size of the view: it marks the area and makes all of it hit-testable
         context.FillRectangle(Backdrop, new Rect(size));
         Scene3D? scene = Scene;
@@ -186,7 +187,8 @@ public class Scene3DView : Control
     private int NodeAt(Point at)
     {
         if (_projected is null || _projectedScene is null || !ReferenceEquals(_projectedScene, Scene)) return -1;
-        return SceneCamera.Pick(_projectedScene, _projected, at.X, at.Y);
+        int hit = SceneCamera.Pick(_projectedScene, _projected, at.X, at.Y);
+        return RoomsLook && _ghosts.Contains(hit) ? PastGhosts(at, hit) : hit;
     }
 
     private string IdOf(int i) =>
@@ -311,7 +313,7 @@ public class Scene3DView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == PaletteProperty) { _brushes.Clear(); _pens.Clear(); }
+        if (change.Property == PaletteProperty) { _brushes.Clear(); _pens.Clear(); _paints.Clear(); }
         // the ring's index belongs to the old scene; the reported id stays, so a later move
         // off the rooms (or out of the view) still tells the plugin
         if (change.Property == SceneProperty) _hover = -1;
