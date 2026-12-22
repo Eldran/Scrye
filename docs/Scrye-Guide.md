@@ -1194,7 +1194,11 @@ standing on.
 
 ---
 
-On a Scrye with plugin API 1.26 (1.24.0) the panel's five tables — maps, favourites, found rooms, ways off the map and places — are striped lists. The map you stand on is written in the accent colour (the `>` of the table), its borders beside it and its room count at the right; a favourite you stand in says *here*. A click and a right‑click on a row do exactly what they did on the table. The map itself, the buttons and the boxes are unchanged.
+On a Scrye with plugin API 1.26 (1.24.0) the panel's five tables — maps, favourites, found rooms, ways off the map and places — are striped lists. The map you stand on is written in the accent colour (the `>` of the table), its borders beside it and its room count at the right; a favourite you stand in says *here*. A click and a right‑click on a row do exactly what they did on the table. The buttons and the boxes are unchanged.
+
+On a Scrye with plugin API 1.27 (1.25.0) the flat map is drawn as rooms rather than tiles: each room has a border in its colour over a muted tint of it, blue connectors join them, and the map sits in a frame of its own. An empty square is a faint dot, an unexplored exit a dashed outline on a dashed connector, and the room you stand in has a ring around it. The colours and marks mean what the legend says, and clicking, hovering, dragging and zooming work as before. Zoomed so far out that a room is under eight pixels, the borders are left off.
+
+The 3D view has the same look: rooms are slabs lying on the floor of their level, with the same colours, letters and icons on them, blue connectors run along the floor, and a pale line joins one level to the next. Your level is at full strength; levels above it are pale (light blue in the Light scheme), levels below a rusty red‑brown, and both are slightly see‑through. Marked rooms there — monsters, a route — keep most of their own colour. A room above that would lie over one of yours is only a faint outline, and a click there goes to your room. **Up** and **Down** light another level, and the shades then count from that one. It opens turned 35 degrees, which **Center** and a double‑click on empty space bring back. Turning, tilting, panning, zooming and clicking work as before.
 
 ### 3S Farmer — `farm`
 
@@ -1495,6 +1499,8 @@ On/Off, Step, Auto, Pause, Leave, Reset, Sea# −/+ and New Sea.
 The classic mapper (`csc`, 1.4.0) draws its status on a Scrye with plugin API 1.26: a heading with the bot's state as a coloured badge, and position, level, rooms, frontier, dives and the sea timer as a row of tiles. Its map, buttons and the hunt and sea lines are as they were.
 
 On a Scrye with plugin API 1.26 (2.9.0) the status banner of `cs` is drawn too: a heading with the bot's state as a coloured badge — *ready*, *walking*, *auto*, *fighting*, *resting*, *paused*, *following*, *lost*, *loop* — and the layer, rooms, kills and sea timer as a row of tiles.
+
+On a Scrye with plugin API 1.27 (2.10.0) both maps of `cs` have the look of 3S Map. The flat map shows your layer as bordered rooms *with the links between them*, 17 by 15 rooms around you: you are the ringed tile, an unexplored way is a dashed outline (or a room marked `f`, when the way leads to a square that has one), and `v` and `S` are as before. In 3D the rooms are slabs on their layer, the view opens turned 35 degrees, layers above yours are pale and layers below red‑brown, and they stand further apart than they did. A room above that would lie over one of yours is only a faint outline.
 
 ### 3S Chat — `chat`
 
@@ -3026,6 +3032,13 @@ runs its command as if typed - so a panel moved from text to rows keeps every cl
 tabbed panel's tabs are pills in the panel's accent, and the open tab is kept when a plugin
 rebuilds its panel.
 
+**1.27 adds `style = "rooms"` on a `weave` `colorgrid`**, which draws a map as bordered rooms and
+connectors on a framed ground instead of flat tiles. Three characters have a shape of their own
+there: `.` is a faint dot (nothing there), `?` a dashed outline (not seen yet) and `@` a ringed
+tile (you). The palette, labels, icons and every callback work as in the plain weave; an older
+Scrye ignores the style. The same style on a `scene3d` draws the rooms as slabs on a floor per
+level, and there the widget also takes `labels` and `icons`, drawn on the slabs.
+
 ## Permissions
 
 ```json
@@ -3310,7 +3323,7 @@ Each widget is a table with a `type`. Common fields: `text` (a label/prefix), `b
 | `button` | A clickable button. | `text`, `action = function() ... end`, `onRightClick = function() ... end` *(1.9)*, `color` *(1.13 — colours the label, so a button can show the STATE of what it controls)* |
 | `buttonrow` | Several buttons side by side (equal width). | `buttons = { {text=, action=, onRightClick=, color=}, ... }` |
 | `input` | An inline text field; **Enter** or the **Set** button submits. | `text` (label), `bind` (seed value), `onSubmit = function(text) ... end`, `width = N` *(1.23 — the field is N characters wide and sits beside its Set button; the labels of a panel's sized inputs share a column so the boxes line up. Unset, it stretches across the row)* |
-| `colorgrid` | A clickable grid of characters, colored by a palette. | `bind` (grid string), `palette = { ["#"]="#RRGGBB", ... }`, `onClick = function(col, row, ch) ... end`, `onHover = function(col, row, ch) ... end` *(1.6)*, `onRightClick = function(col, row, ch) ... end` *(1.9)*, `onDrag = function(dcol, drow) ... end` *(1.25)*, `onWheel = function(col, row, way) ... end` *(1.25)*, `weave = true` *(1.7 — even cells are tiles, odd cells draw `-` `\|` `/` `\` `x` as thin connector lines)*, `icons = { ["char"] = "glyph", ... }` *(1.8 — micro-icons; see the glyph vocabulary above)*, `cell = N` *(1.8 — cell-size ceiling in px, default 12, clamped 3–64)* |
+| `colorgrid` | A clickable grid of characters, colored by a palette. | `bind` (grid string), `palette = { ["#"]="#RRGGBB", ... }`, `onClick = function(col, row, ch) ... end`, `onHover = function(col, row, ch) ... end` *(1.6)*, `onRightClick = function(col, row, ch) ... end` *(1.9)*, `onDrag = function(dcol, drow) ... end` *(1.25)*, `onWheel = function(col, row, way) ... end` *(1.25)*, `weave = true` *(1.7 — even cells are tiles, odd cells draw `-` `\|` `/` `\` `x` as thin connector lines)*, `icons = { ["char"] = "glyph", ... }` *(1.8 — micro-icons; see the glyph vocabulary above)*, `cell = N` *(1.8 — cell-size ceiling in px, default 12, clamped 3–64)*, `style = "rooms"` *(1.27 — with `weave`: bordered rooms and connectors on a framed ground)* |
 | `list` | A dynamic list of rows: `label`, or `label \t value` with the value right‑aligned and dimmed. Grows and shrinks with the bound value. | `bind`; `separator` (default tab); `color` |
 | `table` | The same rows split into columns, with optional headers and per‑column alignment. | `bind`, `columns = {...}`, `align = "llr"`, `separator`; `color` |
 | `barlist` | A list of labelled bars from one bound value — a compact way to show several quantities against a common maximum. Rows are `label \t caption \t value \t max \t refined [\t tooltip [\t stages]]`; anything else in the bound value draws as plain text, so headers still work. | `bind`; `color` |
@@ -3330,7 +3343,8 @@ dropped rather than refused:
   "focus": i,       -- the node the view follows (you); a new focus drops the user's pan
   "level": z,       -- nodes on other levels are dimmed
   "view": n,        -- change it to reset the camera (a Center button)
-  "zscale": 3 }     -- how far apart levels are drawn, in grid steps
+  "zscale": 3,      -- how far apart levels are drawn, in grid steps
+  "yaw": 35 }       -- degrees the view starts and resets turned by (1.27; 0 = north straight up)
 ```
 
 A node's `id` is what the callbacks hear (`""` = not clickable); `"c"` is a palette character.
