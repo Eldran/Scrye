@@ -255,6 +255,8 @@ do
   maj, min = tonumber(maj), tonumber(min)
   V3.has = maj ~= nil and (maj > 1 or (maj == 1 and min >= 24))
   V3.on = V3.has and scrye.store.get("view3d") == "1"
+  -- plugin API 1.27 draws a map as rooms with borders and connectors, flat and in 3D (2.10.0)
+  V3.rooms = maj ~= nil and (maj > 1 or (maj == 1 and min >= 27))
 end
 
 -- the original drew ":: CSS ::" in red/grey/red before every message
@@ -3102,13 +3104,15 @@ function V3.publish()
     local from = index[key(e.x, e.y, e.z)]
     if t and from and not index[key(t.x, t.y, t.z)] and not fronts[key(t.x, t.y, t.z)] then
       fronts[key(t.x, t.y, t.z)] = true
-      nodes[#nodes + 1] = { "", t.x, t.y, t.z, "f", 0.6 }
+      nodes[#nodes + 1] = { "", t.x, t.y, t.z, V3.rooms and "?" or "f", 0.6 }   -- '?': a dashed outline
       links[#links + 1] = { from, #nodes - 1, "-" }
     end
   end
   table.sort(links, function(p, q) return p[1] < q[1] or (p[1] == q[1] and p[2] < q[2]) end)
   local json = scrye.json.encode({ nodes = nodes, links = links,
-    focus = index[key(pos.x, pos.y, pos.z)] or -1, level = pos.z, view = V3.token, zscale = 2.5 })
+    focus = index[key(pos.x, pos.y, pos.z)] or -1, level = pos.z, view = V3.token,
+    zscale = V3.rooms and 5 or 2.5,            -- layers lie straight under each other: apart, they can be read
+    yaw = V3.rooms and 35 or nil })            -- the rooms look reads as 3D from a corner
   if json ~= V3.last then
     V3.last = json
     scrye.setState(P .. "scene3d", json)
@@ -3124,6 +3128,8 @@ function V3.view(rest)
            .. (scrye.api and tostring(scrye.api) or "an older one"))
       return
     end
+    -- switched on, it opens at its starting angle, not at wherever it was last turned to
+    if rest == "3d" and not V3.on then V3.token = V3.token + 1 end
     V3.on = rest == "3d"
     scrye.store.set("view3d", V3.on and "1" or "0")
     cs_draw()
@@ -3136,6 +3142,63 @@ end
 
 -- ---------- HUD panel state (replaces the miniwindow) ----------
 local COLS, ROWS = 20, 16   -- same viewport as the original 280x224 @ 14px cells
+
+-- The flat map in the rooms look (2.10.0): the layer you are on, you in the middle, with the
+-- links between its rooms. The host draws even rows and columns as rooms and the odd ones
+-- between them as connectors, so every room square is two characters on from the last. A few
+-- rooms fewer than the plain map shows, so that each is still big enough for its border.
+-- An unexplored target is '?' (a dashed outline); one aimed at a square the map already has a
+-- room on is 'f', that room in the frontier's amber.
+V3.COLS, V3.ROWS = 17, 15
+function V3.flat(zt, fronts)
+  local COLS, ROWS = V3.COLS, V3.ROWS
+  local x0, y0 = pos.x - COLS // 2, pos.y + ROWS // 2
+  local g = {}
+  for r = 0, 2 * ROWS - 2 do
+    g[r] = {}
+    for c = 0, 2 * COLS - 2 do g[r][c] = (r % 2 == 0 and c % 2 == 0) and "." or " " end
+  end
+  local function room_at(x, y) return zt[x] and zt[x][y] end
+  -- a connector between two squares a step apart, when both are in view
+  local function link(x1, y1, x2, y2)
+    local c1, r1, c2, r2 = 2 * (x1 - x0), 2 * (y0 - y1), 2 * (x2 - x0), 2 * (y0 - y2)
+    if not (g[r1] and g[r1][c1] and g[r2] and g[r2][c2]) then return end
+    local dc, dr = c2 - c1, r2 - r1
+    if math.abs(dc) > 2 or math.abs(dr) > 2 or (dc == 0 and dr == 0) then return end
+    local ch = dr == 0 and "-" or dc == 0 and "|" or ((dc > 0) == (dr > 0) and "\\" or "/")
+    local r, c = r1 + dr // 2, c1 + dc // 2
+    local was = g[r][c]
+    if (was == "/" and ch == "\\") or (was == "\\" and ch == "/") or was == "x" then ch = "x" end
+    g[r][c] = ch
+  end
+  for cy = 0, ROWS - 1 do
+    for cx = 0, COLS - 1 do
+      local x, y = x0 + cx, y0 - cy
+      local room = room_at(x, y)
+      local ch = "."
+      if room then
+        ch = (room.exits.d or room.exits.down) and "v" or "#"
+        for dir in pairs(room.exits) do
+          local t = moved({ x = x, y = y, z = pos.z }, dir)
+          if t and t.z == pos.z and room_at(t.x, t.y) then link(x, y, t.x, t.y) end
+        end
+      end
+      if x == 0 and y == 0 and pos.z == 0 and room then ch = "S" end
+      if fronts[x .. "|" .. y] then ch = room and "f" or "?" end
+      if x == pos.x and y == pos.y then ch = "@" end
+      g[2 * cy][2 * cx] = ch
+    end
+  end
+  for _, e in ipairs(frontier) do
+    if e.z == pos.z then
+      local t = moved({ x = e.x, y = e.y, z = e.z }, e.dir)
+      if t and t.z == pos.z then link(e.x, e.y, t.x, t.y) end
+    end
+  end
+  local out = {}
+  for r = 0, 2 * ROWS - 2 do out[#out + 1] = table.concat(g[r], "", 0, 2 * COLS - 2) end
+  return table.concat(out, "\n")
+end
 
 cs_draw = function()
   -- exposed for other plugins, as the original did with SetVariable
@@ -3258,7 +3321,7 @@ cs_draw = function()
     end
     grid[#grid + 1] = table.concat(row)
   end
-  scrye.setState(P .. "map", table.concat(grid, "\n"))
+  scrye.setState(P .. "map", V3.rooms and V3.flat(zt, fronts) or table.concat(grid, "\n"))
   V3.publish()
   mark_dirty()
 end
@@ -3280,10 +3343,27 @@ local MAP_PALETTE = {
   ["|"] = "#3BAECE",   -- a way down (3D view: the down-exit cyan)
 }
 
+-- The rooms look's colours: Scrye's own, so the map follows the colour scheme - the frames,
+-- letters and connectors of 3S Map, with this map's letters.
+V3.PALETTE = {
+  ["."] = "inset", ["#"] = "dim", ["v"] = "info", ["S"] = "text", ["@"] = "success",
+  ["?"] = "warning", ["f"] = "warning",
+  ["-"] = "#4A7DB8", ["/"] = "#4A7DB8", ["\\"] = "#4A7DB8", ["x"] = "#4A7DB8",
+  ["|"] = "#4A7DB8",           -- flat: a link north-south
+}
+V3.PALETTE3D = {}
+for k, v in pairs(V3.PALETTE) do V3.PALETTE3D[k] = v end
+V3.PALETTE3D["|"] = "text"     -- 3D: a way down
+
 -- The map widget: the 2D grid, or - on a Scrye that can draw it - the 3D view with the
 -- grid as its 2D stand-in (drawn while the scene is empty, and always on the phone).
 function V3.widget(grid)
   if not V3.has then return grid end
+  if V3.rooms then
+    grid.palette, grid.labels, grid.weave, grid.style = V3.PALETTE, "fvS", true, "rooms"
+    return { type = "scene3d", bind = P .. "scene3d", height = 280, palette = V3.PALETTE3D,
+             style = "rooms", labels = "fvS", widgets = { grid } }
+  end
   return { type = "scene3d", bind = P .. "scene3d", height = 280, palette = MAP_PALETTE,
            widgets = { grid } }
 end
@@ -3317,10 +3397,10 @@ scrye.addPanel{
     -- letters on their tiles, so the markers never rely on colour alone.
     V3.widget({ type = "colorgrid", bind = P .. "map", labels = "@fvS", palette = MAP_PALETTE }),
     -- legend, each entry in its own map color
-    { type = "label", text = "@ you",       color = "#6BEF75" },
-    { type = "label", text = "f frontier",  color = "#DA950B" },
-    { type = "label", text = "v down exit", color = "#3BAECE" },
-    { type = "label", text = "S start",     color = "#FFFFFF" },
+    { type = "label", text = V3.rooms and "ringed: you" or "@ you", color = V3.rooms and "success" or "#6BEF75" },
+    { type = "label", text = V3.rooms and "dashed or f: frontier" or "f frontier", color = V3.rooms and "warning" or "#DA950B" },
+    { type = "label", text = "v down exit", color = V3.rooms and "info" or "#3BAECE" },
+    { type = "label", text = "S start",     color = V3.rooms and "text" or "#FFFFFF" },
     -- "hunt", not "kills": this row is what the bot is LOOKING for, and the stats row above
     -- now carries an actual kill count. Two rows labelled kills would be a puzzle.
     { type = "value", text = "hunt: ",  bind = P .. "hunt", color = "error" },

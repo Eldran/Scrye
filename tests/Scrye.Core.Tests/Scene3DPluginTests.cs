@@ -134,7 +134,11 @@ public sealed class Scene3DPluginTests
         Assert.False(s.IsEmpty);
         Assert.True(s.Focus >= 0);
         Assert.Equal('@', s.Nodes[s.Focus].Ch);
-        Assert.Equal(2, s.Nodes.Count(n => n.Ch == 'f'));                     // n and s, unexplored
+        Assert.Equal(2, s.Nodes.Count(n => n.Ch == '?'));                     // n and s, unexplored (dashed, API 1.27)
+        Assert.Equal(35 * Math.PI / 180, s.StartYaw, 9);
+        Assert.Equal("rooms", scene.Style);
+        Assert.Equal("rooms", scene.Children![0].Style);
+        Assert.True(scene.Children[0].Weave);
         Assert.All(s.Nodes, n => Assert.Equal("", n.Id));                     // nothing to click
         // the panel was rebuilt with its 3D button lit
         WidgetSpec three = host.Panels[^1].Widgets

@@ -3733,5 +3733,80 @@ do
   HOST_API = nil
 end
 
+-- THE ROOMS LOOK (plugin API 1.27, 2.10.0): the flat map with links between its rooms, and the
+-- 3D view as slabs that open turned 35 degrees. An older host keeps both maps exactly.
+do
+  local PRE = "plugin.3s-chaossea."
+  local function widget(want)
+    local function walk(n)
+      if type(n) ~= "table" then return nil end
+      if n.type == want then return n end
+      for _, v in pairs(n) do local hit = walk(v) ; if hit then return hit end end
+    end
+    return walk(panel)
+  end
+  local function L3(ex) return '{ "exits": ' .. ex .. ', "area": "Unknown", "name": "Layer three of the Sea of Chaos", "num": 60494 }' end
+  -- a small sea: start with ways n and se; a room south that also leads e; one far off
+  local function sea(api, view)
+    HOST_API = nil
+    fresh_client() ; scrye.api = api ; if view then store["view3d"] = "1" end ; dofile(PLUGIN)
+    csg("enable")
+    csg("set 5 5 0") ; room(L3('{ "d": 0 }')) ; arm()
+    csg("set 0 1 0") ; room(L3('{ "s": 60494 }')) ; arm()
+    csg("set 0 -1 0") ; room(L3('{ "e": 0, "n": 60494 }')) ; arm()
+    csg("set 0 0 0") ; room(L3('{ "n": 60494, "s": 60494, "se": 0 }')) ; arm()
+  end
+  local function lines() local t = {} ; for l in ((state[PRE .. "map"] or "") .. "\n"):gmatch("([^\n]*)\n") do t[#t + 1] = l end ; return t end
+
+  sea("1.26")
+  local g, w = widget("colorgrid"), widget("scene3d")
+  local t = lines()
+  check(g.style == nil and g.weave == nil and g.labels == "@fvS" and g.palette["#"] == "#856D52" and w.style == nil and w.labels == nil,
+        "rooms: a 1.26 host keeps the plain maps and their colours")
+  check(#t == 16 and #t[1] == 20 and not state[PRE .. "map"]:find("[%-|/\\?]"), "rooms: ...and the plain 20 by 16 map, no links in it")
+
+  sea("1.27")
+  g, w = widget("colorgrid"), widget("scene3d")
+  check(g.style == "rooms" and g.weave == true and w.style == "rooms" and w.labels == "fvS" and g.labels == "fvS", "rooms: a 1.27 host draws both maps as rooms")
+  check(g.palette["#"] == "dim" and g.palette["|"] == "#4A7DB8" and w.palette["|"] == "text", "rooms: in the scheme's colours, a way down standing out in 3D")
+  t = lines()
+  local wide = true
+  for _, l in ipairs(t) do if #l ~= 33 then wide = false end end
+  check(#t == 29 and wide, "rooms: 17 by 15 rooms, with the links between them (" .. #t .. ")")
+  local function at(x, y) return t[15 - 2 * y]:sub(17 + 2 * x, 17 + 2 * x) end   -- you are in the middle
+  check(at(0, 0) == "@" and at(0, 1) == "#" and at(0, -1) == "#" and at(5, 5) == "v", "rooms: you in the middle, rooms around you, a down exit marked")
+  check(at(0, 0.5) == "|" and at(0, -0.5) == "|", "rooms: rooms that know each other are linked")
+  check(at(1, -1) == "?" and at(0.5, -0.5) == "\\" and at(0.5, -1) == "-", "rooms: an unexplored way is a '?' with a link from each room that leads there")
+  check(at(5, 4.5) == " " and at(1, 0) == "." and at(0.5, 0) == " ", "rooms: nothing is drawn where nothing is known")
+  local names = {}
+  for _, x in ipairs(panel.widgets) do if x.type == "label" then names[#names + 1] = x.text end end
+  check(table.concat(names, "|"):find("ringed: you|dashed or f: frontier|v down exit|S start", 1, true) ~= nil, "rooms: the legend names the shapes")
+
+  -- crossing diagonals, the start marked, a target on a square that has a room
+  csg("set 1 -1 0") ; room(L3('{ "nw": 60494, "w": 60494 }')) ; arm()
+  csg("set 1 0 0") ; room(L3('{ "sw": 60494, "w": 0 }')) ; arm()
+  t = lines()
+  local function rel(x, y) return t[15 - 2 * y]:sub(17 + 2 * (x - 1), 17 + 2 * (x - 1)) end   -- now standing on 1 0
+  check(rel(0.5, -0.5) == "x", "rooms: two diagonals that cross are one x")
+  check(rel(0, 0) == "f", "rooms: a target on a square with a room is that room, marked f (" .. rel(0, 0) .. ")")
+
+  -- an exit that leads to no known room and is not a target either draws nothing
+  fresh_client() ; scrye.api = "1.27" ; store["map"] = "0|0|0|e,n\n0|0|1|s" ; dofile(PLUGIN) ; csg("enable")
+  t = lines()
+  check(at(0, 0.5) == "|" and at(0.5, 0) == " " and at(1, 0) == ".", "rooms: a way that leads nowhere known is not drawn as a link")
+
+  sea("1.27", true)
+  local sc = decode(state[PRE .. "scene3d"])
+  local q = 0
+  for _, n in ipairs(sc.nodes) do if n[5] == "?" then q = q + 1 end ; check(n[5] ~= "f", "rooms: in 3D a target is a dashed outline too") end
+  check(sc.yaw == 35 and sc.zscale == 5 and q >= 1, "rooms: the 3D sea opens turned 35 degrees, its layers well apart")
+  local v0 = sc.view
+  csg("view 2d") ; csg("view 3d")
+  check(decode(state[PRE .. "scene3d"]).view ~= v0, "rooms: switched off and on, it opens at that angle again")
+  sea("1.26", true)
+  sc = decode(state[PRE .. "scene3d"])
+  check(sc.yaw == nil and sc.zscale == 2.5, "rooms: an older host is sent the scene it always was")
+end
+
 print(string.format("\n%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
