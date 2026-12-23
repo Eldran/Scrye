@@ -369,7 +369,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         try
         {
             string? extra = Scrye.Core.Plugins.PluginCatalog.NormaliseRoot(Services.PluginPreferences.ExtraRoot);
-            string bundled = System.IO.Path.Combine(System.AppContext.BaseDirectory, "plugins");
+            string bundled = Scrye.Core.Plugins.BundledPlugins.Find(System.AppContext.BaseDirectory);
             string user = System.IO.Path.Combine(
                 System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "Scrye", "plugins");
             var pending = await System.Threading.Tasks.Task.Run(async () =>

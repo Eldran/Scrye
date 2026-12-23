@@ -3,7 +3,7 @@ name: Release
 # Turns a version tag into something a stranger can actually run.
 #
 # ci.yml answers "does it build?" — this answers "can someone download it?". Push a tag
-# and it publishes a self-contained build for each platform, packs it, and attaches both
+# and it publishes a self-contained build for each platform, packs it, and attaches them
 # to a GitHub Release, so the repo's front page offers a download instead of a build
 # instruction. The target machine needs nothing installed: no .NET, no runtime.
 #
@@ -19,12 +19,9 @@ name: Release
 # The release is created as a DRAFT: nothing is public until you look at the assets and
 # press Publish. To make tags publish immediately, drop `--draft` from the gh call below.
 #
-# macOS is deliberately absent, and not because the app doesn't work there — it compiles
-# (ci.yml builds it weekly) and has been run without problems. The blocker is distribution:
-# an unsigned, un-notarized .app gets a harder refusal from Gatekeeper than SmartScreen
-# gives on Windows, so shipping one would mostly generate "it won't open" reports. Adding
-# a matrix entry is the easy half; a Developer ID certificate and a notarization step are
-# the real work. Until then macOS users build from source.
+# The macOS downloads are signed ad-hoc, not with an Apple Developer ID, and are not
+# notarized. Gatekeeper therefore blocks the first launch until the user allows it in System
+# Settings; .github/release-body.md says how. packaging/macos/make-app.sh makes them.
 
 on:
   push:
@@ -56,6 +53,12 @@ jobs:
             rid: win-x64
           - os: ubuntu-latest
             rid: linux-x64
+          # Both on the Apple silicon runner: nothing here compiles native code, so the
+          # Intel build comes out the same there.
+          - os: macos-latest
+            rid: osx-arm64
+          - os: macos-latest
+            rid: osx-x64
 
     steps:
       - uses: actions/checkout@v7
@@ -92,7 +95,9 @@ jobs:
       #
       # Everything else — self-contained, single-file, trimming off — comes from the
       # profile, so this stays in step with a local ./publish-win.ps1 run.
+      # The Mac jobs skip it: make-app.sh publishes straight into the app it is building.
       - name: Publish
+        if: runner.os != 'macOS'
         shell: bash
         run: >
           dotnet publish src/Scrye.App/Scrye.App.csproj
@@ -122,6 +127,31 @@ jobs:
           tar -czf "dist/Scrye-${{ steps.v.outputs.version }}-${{ matrix.rid }}.tar.gz" \
             -C "src/Scrye.App/publish/${{ matrix.rid }}" .
 
+      - name: Build the app and .dmg (macOS)
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/make-app.sh "${{ matrix.rid }}" "${{ steps.v.outputs.version }}"
+
+      # The one platform Scrye is not developed or played on, so the build has to prove it
+      # starts. The Intel one runs under Rosetta, where the runner has it.
+      - name: Start it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          if [ "${{ matrix.rid }}" = osx-x64 ] && ! arch -x86_64 /usr/bin/true; then
+            echo "::warning::No Rosetta on this runner, so the Intel build was not started."
+            exit 0
+          fi
+          bash packaging/macos/smoke-test.sh dist/*.dmg "screenshot-${{ matrix.rid }}.png"
+
+      # Not called Scrye-*, so the release job leaves it alone: it is for looking at.
+      - name: Upload the screenshot (macOS)
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-${{ matrix.rid }}
+          path: screenshot-*.png
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
@@ -148,6 +178,7 @@ jobs:
       - name: Collect the archives
         uses: actions/download-artifact@v8
         with:
+          pattern: Scrye-*
           path: dist
           merge-multiple: true
 
@@ -212,7 +243,7 @@ jobs:
             *)   PRERELEASE="" ;;
           esac
           gh release create "${VERSION}" \
-            dist/Scrye-*.zip dist/Scrye-*.tar.gz dist/SHA256SUMS.txt \
+            dist/Scrye-*.zip dist/Scrye-*.tar.gz dist/Scrye-*.dmg dist/SHA256SUMS.txt \
             --title "Scrye ${VERSION}" \
             --notes "$(cat body.md)" \
             --generate-notes \

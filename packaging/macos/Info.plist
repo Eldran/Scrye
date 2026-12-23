@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Scrye</string>
+    <key>CFBundleDisplayName</key>
+    <string>Scrye</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.eldran.scrye</string>
+    <key>CFBundleExecutable</key>
+    <string>Scrye.App</string>
+    <key>CFBundleIconFile</key>
+    <string>Scrye</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.role-playing-games</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Scrye uses your local network to reach a MUD running on it, and for the phone companion.</string>
+</dict>
+</plist>

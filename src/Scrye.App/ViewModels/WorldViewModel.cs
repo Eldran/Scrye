@@ -872,7 +872,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         // wins and the folder you pointed at appears to do nothing.
         string? extraRoot = PluginCatalog.NormaliseRoot(Services.PluginPreferences.ExtraRoot);
         if (extraRoot is not null) roots.Add(extraRoot);
-        roots.Add(Path.Combine(AppContext.BaseDirectory, "plugins"));                           // bundled (next to exe)
+        roots.Add(BundledPlugins.Find(AppContext.BaseDirectory));                               // bundled with Scrye
         roots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "Scrye", "plugins"));                                                               // user plugins
         // Past the extra folder, the NEWEST copy of an id loads (a tie goes to the bundled one):

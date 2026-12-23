@@ -6,8 +6,9 @@
 #     ./publish-win.ps1 -Rid linux-x64       # Linux x64, cross-published from Windows
 #
 # Any RID with a matching <rid>.pubxml under src/Scrye.App/Properties/PublishProfiles
-# works; to add one (win-arm64, linux-arm64, osx-arm64), copy the nearest profile and
-# change its RuntimeIdentifier and PublishDir.
+# works; to add one (win-arm64, linux-arm64), copy the nearest profile and
+# change its RuntimeIdentifier and PublishDir. The Mac profiles are not for this script: a
+# Mac app has to be signed on a Mac, by packaging/macos/make-app.sh.
 #
 # (The name says "win" for historical reasons - it publishes FROM Windows, not only FOR
 # Windows.)
@@ -27,6 +28,10 @@ $proj       = Join-Path $root 'src/Scrye.App/Scrye.App.csproj'
 $profileXml = Join-Path $root "src/Scrye.App/Properties/PublishProfiles/$Rid.pubxml"
 $publishDir = Join-Path $root "src/Scrye.App/bin/publish/$Rid"
 $distDir    = Join-Path $root 'dist'
+
+if ($Rid.StartsWith('osx')) {
+    throw "A Mac app cannot be made on Windows. Run packaging/macos/make-app.sh $Rid on a Mac, or start the Release workflow on GitHub."
+}
 
 if (-not (Test-Path $profileXml)) {
     throw "No publish profile for '$Rid'. Expected $profileXml - copy an existing .pubxml and change its RuntimeIdentifier and PublishDir."

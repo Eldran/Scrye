@@ -21,9 +21,10 @@
 |---|---|---|
 | **Windows 10/11 (x64)** | `Scrye-{{VERSION}}-win-x64.zip` | Unzip anywhere, run `Scrye.App.exe` |
 | **Linux (x64)** | `Scrye-{{VERSION}}-linux-x64.tar.gz` | `tar -xzf` it, run `./Scrye.App` |
+| **Mac, Apple silicon (M1 or newer)** | `Scrye-{{VERSION}}-osx-arm64.dmg` | Open it, drag Scrye to Applications |
+| **Mac, Intel** | `Scrye-{{VERSION}}-osx-x64.dmg` | Open it, drag Scrye to Applications |
 
-Both builds are **self-contained** — no .NET install, no runtime, nothing to set up. Unzip
-and run. Settings and profiles are written to your user profile, not the program folder,
+All of them are **self-contained** — no .NET install, no runtime, nothing to set up. Settings and profiles are written to your user profile, not the program folder,
 so you can keep it on a USB stick or delete the folder to uninstall.
 
 ### First launch on Windows
@@ -44,25 +45,19 @@ font picker enumerates the monospaced fonts it can find and looks broken without
 To get Scrye in your applications menu with its icon, run `sh install-desktop-entry.sh` in
 the unpacked folder (`--remove` takes it away again).
 
-### macOS
+### First launch on macOS
 
-Works, but you have to build it yourself — there is no macOS download here. Shipping one
-needs a signed, notarized `.app` or Gatekeeper refuses to open it, and that isn't set up.
+Open the `.dmg` and drag Scrye onto Applications. The app is not registered with Apple, so
+macOS blocks it the first time:
 
-Needs the .NET 10 SDK (`brew install --cask dotnet-sdk`):
+1. Open Scrye. macOS says it could not check the app. Click **Done**, not *Move to Trash*.
+2. Open **System Settings → Privacy & Security**, scroll down to the message about Scrye and
+   click **Open Anyway**, then confirm.
 
-```
-git clone {{REPO}}.git
-cd Scrye
-dotnet publish src/Scrye.App -c Release -r osx-arm64 --self-contained \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-```
+You do this once per version you download. Scrye needs macOS 14 or newer.
 
-Use `-r osx-x64` on an Intel Mac. The binary lands in `src/Scrye.App/bin/Release/net10.0/osx-arm64/publish/`.
-
-Text-to-speech and saved auto-login passwords are not implemented on macOS; both decline
-politely rather than crashing. Everything else behaves as it does elsewhere — and please
-open an issue if it doesn't.
+The Mac build is new and has been used far less than the other two, so please open an issue
+if something is off. Text-to-speech and saved auto-login passwords do not work on macOS yet.
 
 ## What's bundled
 
