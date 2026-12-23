@@ -53,12 +53,11 @@ jobs:
             rid: win-x64
           - os: ubuntu-latest
             rid: linux-x64
-          # Both on the Apple silicon runner: nothing here compiles native code, so the
-          # Intel build comes out the same there.
+          # Both Mac builds in one job, because GitHub is often short of Macs and one is
+          # easier to get than two. It is an Apple silicon runner: nothing here compiles
+          # native code, so the Intel build comes out the same there.
           - os: macos-latest
-            rid: osx-arm64
-          - os: macos-latest
-            rid: osx-x64
+            rid: osx
 
     steps:
       - uses: actions/checkout@v7
@@ -95,7 +94,7 @@ jobs:
       #
       # Everything else — self-contained, single-file, trimming off — comes from the
       # profile, so this stays in step with a local ./publish-win.ps1 run.
-      # The Mac jobs skip it: make-app.sh publishes straight into the app it is building.
+      # The Mac job skips it: make-app.sh publishes straight into the app it is building.
       - name: Publish
         if: runner.os != 'macOS'
         shell: bash
@@ -127,32 +126,70 @@ jobs:
           tar -czf "dist/Scrye-${{ steps.v.outputs.version }}-${{ matrix.rid }}.tar.gz" \
             -C "src/Scrye.App/publish/${{ matrix.rid }}" .
 
-      - name: Build the app and .dmg (macOS)
+      # The Mac steps. Each build is made, started and uploaded on its own conditions, so one
+      # going wrong turns the job red without hiding how the other did.
+      #
+      # Scrye is not developed or played on a Mac, so a build has to prove it opens a window
+      # before it is uploaded. overwrite is for "Re-run failed jobs", which does both again.
+      - name: "Mac, Apple silicon: build the .dmg"
+        id: build_arm64
         if: runner.os == 'macOS'
-        run: bash packaging/macos/make-app.sh "${{ matrix.rid }}" "${{ steps.v.outputs.version }}"
+        run: bash packaging/macos/make-app.sh osx-arm64 "${{ steps.v.outputs.version }}"
 
-      # The one platform Scrye is not developed or played on, so the build has to prove it
-      # starts. The Intel one runs under Rosetta, where the runner has it.
-      - name: Start it (macOS)
-        if: runner.os == 'macOS'
+      - name: "Mac, Apple silicon: start it"
+        id: start_arm64
+        if: ${{ !cancelled() && steps.build_arm64.outcome == 'success' }}
+        run: bash packaging/macos/smoke-test.sh dist/Scrye-*-osx-arm64.dmg screenshot-osx-arm64.png
+
+      - name: "Mac, Apple silicon: upload"
+        if: ${{ !cancelled() && steps.start_arm64.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Scrye-osx-arm64
+          path: dist/Scrye-*-osx-arm64.dmg
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+      - name: "Mac, Intel: build the .dmg"
+        id: build_x64
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.v.outcome == 'success' }}
+        run: bash packaging/macos/make-app.sh osx-x64 "${{ steps.v.outputs.version }}"
+
+      - name: "Mac, Intel: start it"
+        id: start_x64
+        if: ${{ !cancelled() && steps.build_x64.outcome == 'success' }}
+        # Under Rosetta, where the runner has it.
         run: |
-          if [ "${{ matrix.rid }}" = osx-x64 ] && ! arch -x86_64 /usr/bin/true; then
+          if ! arch -x86_64 /usr/bin/true; then
             echo "::warning::No Rosetta on this runner, so the Intel build was not started."
             exit 0
           fi
-          bash packaging/macos/smoke-test.sh dist/*.dmg "screenshot-${{ matrix.rid }}.png"
+          bash packaging/macos/smoke-test.sh dist/Scrye-*-osx-x64.dmg screenshot-osx-x64.png
 
-      # Not called Scrye-*, so the release job leaves it alone: it is for looking at.
-      - name: Upload the screenshot (macOS)
-        if: always() && runner.os == 'macOS'
+      - name: "Mac, Intel: upload"
+        if: ${{ !cancelled() && steps.start_x64.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: screenshot-${{ matrix.rid }}
+          name: Scrye-osx-x64
+          path: dist/Scrye-*-osx-x64.dmg
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+      # Not called Scrye-*, so the release job leaves it alone: it is for looking at.
+      - name: "Mac: upload the screenshots"
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-mac
           path: screenshot-*.png
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: true
 
       - name: Upload
+        if: runner.os != 'macOS'
         uses: actions/upload-artifact@v7
         with:
           name: Scrye-${{ matrix.rid }}
