@@ -4,6 +4,8 @@
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The icon on Scrye.App.exe itself. Drawn from packaging/icons (make-icons.py). -->
+    <ApplicationIcon>Assets\scrye.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,5 +32,18 @@
   <ItemGroup>
     <!-- Bundled plugins: copied next to the exe so they auto-load on run. -->
     <Content Include="plugins\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Embedded, for the window and taskbar icon (avares://Scrye.App/Assets/scrye.ico). -->
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux'))">
+    <!-- A Linux binary cannot carry an icon, so the published folder gets the picture and a
+         small script that adds a menu entry. Kept out of the single file: they are for the
+         user, not the app. -->
+    <None Include="..\..\packaging\linux\*" Link="%(Filename)%(Extension)"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

@@ -41,6 +41,9 @@ Any desktop distro already has what Avalonia needs. A minimal or container image
 `libx11-6`, `libice6`, `libsm6`, `libfontconfig1`, plus at least one monospaced font — the
 font picker enumerates the monospaced fonts it can find and looks broken without any.
 
+To get Scrye in your applications menu with its icon, run `sh install-desktop-entry.sh` in
+the unpacked folder (`--remove` takes it away again).
+
 ### macOS
 
 Works, but you have to build it yourself — there is no macOS download here. Shipping one

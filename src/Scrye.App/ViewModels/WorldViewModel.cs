@@ -358,6 +358,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
             Height = 400,
             Content = terminal,
             Background = Avalonia.Media.Brushes.Black,
+            Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://Scrye.App/Assets/scrye.ico"))),
         };
         _floatWindows[pane] = win;
         win.Closed += (_, _) =>

@@ -1,0 +1,3 @@
+# A shell script with Windows line endings does not run, and this one is packed into the
+# Linux download even when that is published from Windows.
+packaging/linux/*.sh text eol=lf
