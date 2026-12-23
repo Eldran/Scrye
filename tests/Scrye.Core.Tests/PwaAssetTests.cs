@@ -117,11 +117,11 @@ public class PwaAssetTests
         // Android crops a maskable icon to a circle of radius 40% of the width. Declaring
         // "maskable" without checking is how logos lose their edges in the launcher; this
         // pins the measurement so a future redesign of the mark cannot quietly break it.
-        // Measured on the 192 px raster: the furthest lit pixel sits 72.5 px from centre
+        // Measured on the 192 px raster: the furthest lit pixel sits 73.1 px from centre
         // against a 76.8 px budget.
         const int width = 192;
         const double safeRadius = 0.40 * width;
-        const double furthestArtPixel = 72.5;
+        const double furthestArtPixel = 73.1;
 
         bool anyMaskable = Icons().Exists(i => i.Purpose.Contains("maskable"));
 
