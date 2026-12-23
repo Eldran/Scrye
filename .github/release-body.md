@@ -24,8 +24,9 @@
 | **Mac, Apple silicon (M1 or newer)** | `Scrye-{{VERSION}}-osx-arm64.dmg` | Open it, drag Scrye to Applications |
 | **Mac, Intel** | `Scrye-{{VERSION}}-osx-x64.dmg` | Open it, drag Scrye to Applications |
 
-All of them are **self-contained** — no .NET install, no runtime, nothing to set up. Settings and profiles are written to your user profile, not the program folder,
-so you can keep it on a USB stick or delete the folder to uninstall.
+All of them are **self-contained** — no .NET install, no runtime, nothing to set up. Settings
+and profiles are written to your user profile, not the program folder, so you can delete the
+program to uninstall and keep them.
 
 ### First launch on Windows
 
@@ -61,15 +62,19 @@ if something is off. Text-to-speech and saved auto-login passwords do not work o
 
 ## What's bundled
 
-Seven 3Scapes plugins ship in the `plugins` folder next to the executable
-(`3s-chaossea`, `3s-chat`, `3s-map`, `3s-raid`, `3s-stepper`, `3s-viking-status`,
-`3s-vitals`). Plugins are **opt-in
-per character**, so if you play elsewhere they simply sit there unused — and they double as
-worked examples if you want to write your own.
+The plugins for [3Scapes](https://www.3scapes.org/) come with Scrye:
 
-`3s-build` and `3s-market` are also in the folder, but only as notices: the build planner is
-now the **Builds** tab of `3s-viking-status`, and the market scanner and auto-trader are its
-**Trade** tabs. If you had either enabled before, enable `3s-viking-status` and disable them.
+- **Getting around:** the 3S Map automapper, 3S Farmer, 3S Stepper and 3S Chaos Sea.
+- **Guild HUDs:** Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage,
+  Necromancer, Shaman and Viking, plus one for a hired mercenary.
+- **Everyday:** 3S Chat, 3S Vitals, 3S Crafting, the 3S Compendium hunting log and 3S Corpses.
+- **For fun:** 3S Balatro, a table for the card game.
+
+There is also a classic Chaos Sea bot for 3K-3Kingdoms.
+
+Plugins are **off until you turn them on, per character**, so if you play elsewhere they
+simply sit there unused. New versions show up under **Plugins → Catalogue** between releases.
+The [README]({{REPO}}#plugins) says more about them, and how to write your own.
 
 ## Getting started
 
