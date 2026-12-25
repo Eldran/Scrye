@@ -196,8 +196,9 @@ public sealed class PluginDataStore
 
     private string FileFor(string pluginId) => Path.Combine(_root, Sanitize(pluginId) + ".json");
 
-    /// <summary>Make a name safe as a file/folder name (invalid chars → '_').</summary>
-    private static string Sanitize(string name)
+    /// <summary>Make a name safe as a file/folder name (invalid chars → '_'). Public so the other per-character
+    /// folder (the plugin logs, see SessionPluginHost.LogPath) spells it the same way.</summary>
+    public static string Sanitize(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "_";
         char[] invalid = Path.GetInvalidFileNameChars();

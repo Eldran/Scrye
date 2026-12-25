@@ -42,6 +42,10 @@ public sealed class WorldLayout
 {
     public List<PaneLayoutEntry> Panes { get; set; } = new();
     public bool ShowTimestamps { get; set; }
+
+    /// <summary>Keep the typed commands and the tail of the output across closing the tab
+    /// (<c>.history on|off</c>). On unless turned off - also for a file from before it existed.</summary>
+    public bool KeepHistory { get; set; } = true;
     public List<HudPanelLayout> HudPanels { get; set; } = new();
 
     /// <summary>Panes the user closed by hand. A plugin that declares a pane in its manifest

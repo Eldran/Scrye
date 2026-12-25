@@ -381,7 +381,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     private void SaveLayout()
     {
         if (_restoringLayout) return;
-        var layout = new Services.WorldLayout { ShowTimestamps = ShowTimestamps };
+        var layout = new Services.WorldLayout { ShowTimestamps = ShowTimestamps, KeepHistory = _keepHistory };
         layout.ClosedPanes.AddRange(_closedPanes);
         foreach (CapturePaneViewModel p in _allPanes)
             layout.Panes.Add(new Services.PaneLayoutEntry { Name = p.Name, Dock = p.Dock.ToString() });
@@ -443,6 +443,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         try
         {
             ShowTimestamps = layout.ShowTimestamps;
+            _keepHistory = layout.KeepHistory;
             foreach (string closed in layout.ClosedPanes) _closedPanes.Add(closed);
             foreach (Services.PaneLayoutEntry entry in layout.Panes)
             {
@@ -662,7 +663,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     /// <summary>A broadcast command arriving at this world: echo it distinctly and send.</summary>
     public void ReceiveBroadcast(string text)
     {
-        _pending.Enqueue(Line.FromText("» " + text, EchoColour));
+        EchoTyped("» ", text);
         _session.Submit(text, _broadcastingFromHere ? IdleSource.Keyboard : IdleSource.Broadcast);
     }
 
@@ -712,7 +713,8 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     {
         Title = profile.Name;
         _session = new MudSession(profile);
-        _session.LineReady += line => _pending.Enqueue(line);
+        _session.LineReady += line => { _secrets.Observe(line.PlainText); _pending.Enqueue(line); };
+        _session.EchoModeChanged += _secrets.ServerEcho;
 
         // What the GMCP feed has looked like before, one file per MUD (scoped by host like
         // plugin-shared, so every character on the MUD reads one memory):
@@ -735,9 +737,11 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         _session.StateChanged += s =>
         {
             _pending.Enqueue(Line.FromText($"[{s}]", SystemColour));
+            if (s is not ConnectionState.Connected) _secrets.Reset();   // nobody is asking any more
             Dispatcher.UIThread.Post(() =>
             {
                 ConnState = s;   // status dot on the UI thread
+                if (s is ConnectionState.Disconnected or ConnectionState.Failed) SaveHistory();
 
                 // Keep every device's session picker honest about connect/disconnect.
                 Companion?.PublishSessionState(new SessionStateMessage(
@@ -1122,6 +1126,82 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         Sequence.SetAvailable(eff.Sequences.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n)));
         if (!string.IsNullOrWhiteSpace(eff.FontFamily)) OutputFontFamily = new Avalonia.Media.FontFamily(eff.FontFamily);
         if (eff.FontSize is > 0) OutputFontSize = eff.FontSize.Value;
+        RestoreHistory();
+    }
+
+    // ---- commands and output kept across closing the tab ----------------------
+    // A drop and a reconnect in the same tab never lost either; closing the tab or Scrye did.
+    // Saved profiles only: a quick-connect tab is session-only by design.
+
+    private readonly SecretInput _secrets = new();
+    private bool _keepHistory = true;      // ".history on|off", kept with the layout
+    private string? _historyFile;          // null on a quick-connect tab
+    private Line? _historyMarker;          // our "end of saved output" line; never saved itself
+    private bool _disposed;
+
+    /// <summary>Put back what the last session left. Runs in the constructor, before the flush
+    /// timer has ticked, so it lands ahead of anything the plugins printed while loading.</summary>
+    private void RestoreHistory()
+    {
+        Scrye.Core.Model.WorldProfile p = _session.Profile;
+        _historyFile = SessionHistory.PathFor(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Scrye", "session-history"),
+            p.Host.Trim(), p.Name);
+        if (!_keepHistory || SessionHistory.Load(_historyFile) is not { } saved) return;
+        foreach (string c in saved.Commands) { _history.Add(c); _completion.Observe(c); }
+        if (saved.Lines.Count == 0) return;
+        foreach (Line l in saved.Lines) _completion.Observe(l.PlainText);
+        _historyMarker = Line.FromText(
+            $"---- end of saved output, {saved.SavedUtc.ToLocalTime():yyyy-MM-dd HH:mm} ----", SystemColour);
+        var lines = new List<Line>(saved.Lines) { _historyMarker };
+        Scrollback.AddRange(lines);
+    }
+
+    /// <summary>Write the tail out. UI thread; on a disconnect and when the tab closes.</summary>
+    private void SaveHistory()
+    {
+        if (_disposed || !_keepHistory || _historyFile is null) return;
+        Flush();     // what has arrived but is not drawn yet belongs to it
+        SessionHistory.Save(_historyFile, _history.Items, Scrollback, _secrets,
+            _session.Profile.Password, DateTimeOffset.UtcNow, _historyMarker);
+    }
+
+    /// <summary><c>.history</c> - say whether they are kept; <c>on</c> / <c>off</c> switches it for
+    /// this character, and off also deletes what was saved.</summary>
+    private void HandleHistoryCommand(string arg)
+    {
+        if (_historyFile is null)
+        {
+            AppendSystem("history: a quick-connect tab keeps nothing when it closes - save the world as a profile for that");
+            return;
+        }
+        switch (arg.Trim().ToLowerInvariant())
+        {
+            case "": break;
+            case "on": _keepHistory = true; SaveLayout(); break;
+            case "off":
+                _keepHistory = false;
+                SaveLayout();
+                if (!SessionHistory.Delete(_historyFile))
+                {
+                    AppendSystem($"history: off, but the saved file could not be deleted: {_historyFile}");
+                    return;
+                }
+                break;
+            default: AppendSystem("usage: .history | .history on | .history off"); return;
+        }
+        AppendSystem(_keepHistory
+            ? $"history: on - your commands and the last {SessionHistory.MaxLines} lines of output are saved when you "
+              + "disconnect or close the tab, and come back next time (.history off stops it)"
+            : "history: off - nothing is kept when the tab closes, and nothing is saved on disk (.history on starts it)");
+    }
+
+    /// <summary>Echo typed text locally, noting it as secret when the server asked for a password.</summary>
+    private void EchoTyped(string prefix, string text)
+    {
+        Line echo = Line.FromText(prefix + text, EchoColour);
+        _secrets.Typed(text, echo, s_broadcastingSecret);
+        _pending.Enqueue(echo);
     }
 
     // ---- keyboard macros -----------------------------------------------------
@@ -1553,12 +1633,14 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     // Set while THIS world sends a broadcast, so its own copy counts as typing here and every
     // other world's copy counts as a broadcast.
     private bool _broadcastingFromHere;
+    [ThreadStatic] private static bool s_broadcastingSecret;   // the fan-out is one synchronous call
 
     private void BroadcastFromHere(string text)
     {
         _broadcastingFromHere = true;
+        s_broadcastingSecret = _secrets.Expected;   // a password echoed in every tab is one in every tab
         try { Broadcast?.Invoke(text); }
-        finally { _broadcastingFromHere = false; }
+        finally { _broadcastingFromHere = false; s_broadcastingSecret = false; }
     }
 
     public void AppendSystem(string text) => _pending.Enqueue(Line.FromText("* " + text, SystemColour));
@@ -1920,14 +2002,14 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         // guard themselves - they are you as surely as "look" is
         if (TryClientCommand(text))
         {
-            _pending.Enqueue(Line.FromText(text, EchoColour));
+            EchoTyped("", text);
             _session.NotePresence(SourceOf(origin), text);
             return CommandSubmitResult.Accepted;
         }
 
         if (isScript)
         {
-            _pending.Enqueue(Line.FromText(text, EchoColour));
+            EchoTyped("", text);
             _session.NotePresence(SourceOf(origin), text);
             _session.RunScript(text[1..]);
             return CommandSubmitResult.Accepted;
@@ -1944,7 +2026,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
             return CommandSubmitResult.Accepted;
         }
 
-        _pending.Enqueue(Line.FromText("> " + text, EchoColour));   // local echo
+        EchoTyped("> ", text);   // local echo
         _session.Submit(text, SourceOf(origin));
         return CommandSubmitResult.Accepted;
     }
@@ -1970,6 +2052,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
             case ".pause": _session.PauseSequence(); return true;
             case ".resume": _session.ResumeSequence(); return true;
             case ".log": HandleLogCommand(arg); return true;
+            case ".history": HandleHistoryCommand(arg); return true;
             case ".all":
                 if (arg.Length == 0) { AppendSystem("usage: .all <command> — send to every connected world"); return true; }
                 if (Broadcast is null) { AppendSystem("broadcast unavailable"); return true; }
@@ -2755,6 +2838,8 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _flushTimer.Stop();
+        SaveHistory();        // first, before any await: app exit only waits so long
+        _disposed = true;     // the Disconnected that the teardown raises has nothing to add
         _speech.Dispose();
         var floats = new List<Window>(_floatWindows.Values);
         _floatWindows.Clear();   // cleared first so Closed handlers don't re-dock during teardown
