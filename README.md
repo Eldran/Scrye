@@ -73,7 +73,7 @@ What's there today:
 - **Plugins** — Lua, JavaScript and WebAssembly plugins with a manifest, per-character opt-in, live reload, persistent per-world storage, and declarative HUD panels. An in-app **catalogue** installs and updates them from the release, checksum-verified, and Scrye tells you at startup when a plugin you use has a newer version.
 - **Updates** — Scrye knows its own version and says when a newer release is out.
 - **Coming from MUSHclient** — `.import` reads a MUSHclient world file or exported plugin and brings the triggers, aliases, timers, macros and variables across, saying what it left behind and why.
-- **Idle guard** — a dead-man's switch: when nobody has been at the keyboard for a while, timers, sequences and plugin bots stop.
+- **Idle guard** — a dead-man's switch: when nobody has been at the keyboard for a while, timers, sequences and plugin bots stop. Its opposite, the **anti-idle**, presses Enter for you when nothing has gone to the MUD for a few minutes (off by default).
 - **Output** — a virtualized renderer, find-in-scrollback, tab completion from seen words, command history, capture panes for routed lines (chat, tells), session logging, and recording/replay.
 - **Appearance** — themes, a monospace-only font picker with live preview, and a choice between the modern xterm and classic MUSHclient ANSI palettes.
 - **Text-to-speech** for incoming output (Windows only at runtime).
@@ -164,7 +164,7 @@ A plugin is a folder with a `plugin.json` manifest and an entry script:
 }
 ```
 
-The **plugin API is versioned independently of the client** (currently 1.25, and versioned as the
+The **plugin API is versioned independently of the client** (currently 1.28, and versioned as the
 `Scrye.PluginContracts` assembly), so a plugin declares what it needs and an incompatible build
 refuses it with a clear message instead of failing mysteriously mid-script. `permissions` are declarations shown to the user before they enable a
 plugin — informational today, not a sandbox; see the guide for what actually is and isn't bounded.
@@ -173,7 +173,7 @@ Plugins are loaded from `plugins/` next to the executable and from your user plu
 
 - **Getting around** — `3s-map-gmcp`, the automapper (rooms by the number the server gives them, with an auto-explore sweep, fast walk and a 3D view of every level); `3s-farmer`, an area farming bot that also searches an area for a player; `3s-stepper`, recorded routes; `3s-chaossea`, the chaos-sea bot, with `3s-pathfinder` doing its path search in Rust compiled to WebAssembly; and `3k-chaossea`, the classic bot kept for 3K-3Kingdoms.
 - **Guild HUDs** — the Viking guild as four plugins (`3s-viking-status-gmcp` for the settlement, `3s-viking-world` for the fleet, `3s-viking-kingdom` for the dynasty, `3s-viking-fx` for effect timers) plus `3s-raid-gmcp`, the auto-raider; and one each for Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage, Necromancer and Shaman, and `3s-merc` for a hired mercenary.
-- **Everyday** — `3s-chat`, every channel and tell in one capture pane with name watching; `3s-vitals`, compact gauges; `3s-craft`, a HUD for the crafting system (storage, builds, skills, tokens, the token market); `3s-compendium`, a hunting log that fills itself in — where each monster lives, how long a fight with it takes on each of your characters, what a kill pays in XP and coins, and your own notes and tags.
+- **Everyday** — `3s-chat`, every channel and tell in one capture pane with name watching; `3s-vitals`, compact gauges; `3s-craft`, a HUD for the crafting system (storage, builds, skills, tokens, the token market); `3s-compendium`, a hunting log that fills itself in — where each monster lives, how long a fight with it takes on each of your characters, what a kill pays in XP and coins, and your own notes and tags; `3s-corpses`, what a Necromancer does with a fresh corpse (coffin, preserve, absorb); `3s-balatro`, a table for the game's Balatro card game.
 
 HUD panels are **declarative** — a plugin describes widgets and binds them to state paths, and the host renders them:
 

@@ -4,7 +4,7 @@
 
 Scrye è un client MUD multipiattaforma (C# / .NET 10, interfaccia Avalonia). Si collega ai MUD testuali, ne mostra l'output ANSI/MXP e ti offre la consueta automazione (trigger, alias, timer, macro, evidenziazioni), più un sistema di profili, temi, pannelli di cattura, il flusso MIP, un sistema di **plugin** in Lua/JavaScript che può aggiungere comandi e **pannelli HUD** aggiornati dal vivo, e un **companion mobile** che riporta tutto questo sul telefono.
 
-**Questa è una selezione del manuale, tradotta in italiano** (2026-12-01, da Scrye 1.11.1). Copre ciò che ti serve la prima volta che configuri il client. Il resto del manuale è in inglese, in [Scrye-Guide.md](Scrye-Guide.md):
+**Questa è una selezione del manuale, tradotta in italiano** (2026-12-01, da Scrye 1.11.1; aggiornata il 2026-12-25). Copre ciò che ti serve la prima volta che configuri il client. Il resto del manuale è in inglese, in [Scrye-Guide.md](Scrye-Guide.md):
 
 - [la console di script](Scrye-Guide.md#the-script-console) e come una regola raggiunge un plugin
 - le funzioni avanzate dei trigger (variabili nei pattern, trigger su più righe, Copy Lua)
@@ -34,6 +34,17 @@ se non ci riesce dice perché. Il doppio clic su un personaggio la cui scheda è
 quella scheda e, se la connessione era caduta, la ricollega con il profilo com'è adesso (quindi
 viene usato l'host o la password che nel frattempo hai corretto), invece di aprire una seconda
 scheda.
+
+Se non vuoi che Scrye riprovi da solo, togli la spunta a **Reconnect automatically when the
+connection drops**, sotto i campi dell'accesso automatico nella scheda Connection del profilo.
+
+**La parte finale della sessione resta anche se chiudi la scheda o Scrye.** Per un profilo salvato,
+la cronologia dei comandi (Su/Giù) e le ultime 1000 righe di output, colori compresi, vengono
+salvate per personaggio quando ti scolleghi o chiudi la scheda. Le ritrovi la volta successiva che
+apri quel personaggio, sopra una riga *end of saved output*. Ciò che scrivi a un prompt della
+password non viene salvato. I pannelli di cattura non ne fanno parte (3S Chat conserva le proprie
+righe: vedi `chat history` nel manuale inglese), e nemmeno Quick connect. `.history off` lo
+disattiva per quel personaggio ed elimina ciò che era stato salvato.
 
 **TLS** cifra la connessione e verifica il certificato del server. Un server che usa un
 certificato fatto in proprio non supera quella verifica; per un server che sai essere così, spunta
@@ -65,6 +76,14 @@ e non quando arriva il testo successivo. Viene mostrato in anticipo solo ciò ch
 un prompt, cioè che termina con `>`, `:`, `?`, `]`, `)` o `#`; una frase a metà non viene mai
 tagliata, e l'a capo che il server invia dopo il prompt non aggiunge una riga vuota. Su un MUD che
 marca i propri prompt con GA/EOR questo meccanismo si fa da parte.
+
+**Testo che finisce sulla riga del prompt.** Sugli stessi MUD, qualcosa che accade subito dopo la
+risposta a un comando può arrivare prima che sia passato quel terzo di secondo, e senza un proprio
+a capo: `> Erm arrives, following Akida.`, cioè una riga sola e nessun prompt per chi lo sta
+aspettando. Il testo che arriva dietro un semplice `> ` in attesa chiude quindi prima il prompt come
+riga a sé, così il testo ha la propria riga e i trigger ancorati all'inizio della riga lo trovano.
+Vale solo per il semplice `> ` (non `HP: 100 >`, non `>text`), e non su un MUD che marca i propri
+prompt con GA/EOR.
 
 ## La finestra principale
 
@@ -159,16 +178,19 @@ sovrapporsi a uno di essi.
 | `.log` | **Inizia a registrare su file l'output di questa sessione.** Tutto ciò che appare nel pannello dell'output, come testo semplice. |
 | `.log html` | Lo stesso, ma in un file HTML autonomo che conserva i colori. |
 | `.log off` | Ferma la registrazione. Anche un semplice `.log` mentre si sta già registrando la ferma. |
+| `.history` | Se i comandi e l'output di questo personaggio vengono conservati quando la scheda si chiude. `.history on` / `.history off` lo attiva e disattiva (attivo per impostazione predefinita); off elimina anche ciò che era stato salvato. |
 | `.walk north;north;east x3;wait 2` | Esegue un percorso improvvisato. `x3` ripete un passo, `wait N` fa una pausa. |
 | `.seq <nome>` | Esegue una sequenza salvata; oppure sceglila nella **barra delle sequenze** sopra la riga di comando e premi Run. |
 | `.stop` · `.pause` · `.resume` | Controllano il percorso o la sequenza in esecuzione. Gli stessi tre pulsanti compaiono nella barra delle sequenze mentre qualcosa è in esecuzione. |
 | `.all <comando>` | Invia un comando a **tutti** i mondi collegati. |
 | `.idle` | Mostra o imposta l'idle guard (`.idle on`, `.idle off`, `.idle 300`, `.idle 10m`). Il pulsante **Idle** nella barra inferiore lo attiva e disattiva; il comando serve a impostare il limite. |
+| `.antiidle` | Mostra o imposta l'anti-idle, che preme Invio per te quando al MUD non è stato inviato nulla per tre minuti (`.antiidle on`, `.antiidle off`, `.antiidle 180`, `.antiidle 3m`, `.antiidle away 30`, `.antiidle away off`). Disattivato per impostazione predefinita. Il pulsante **Anti-idle** nella barra inferiore lo attiva e disattiva; il resto è nel [manuale inglese](Scrye-Guide.md#the-anti-idle). |
 | `.tts` | Attiva o disattiva la sintesi vocale (solo Windows). |
 | `.ts` / `.timestamps` | Attiva o disattiva la colonna HH:mm:ss nei pannelli dell'output e di cattura (oppure il pulsante **⏱ Time** nella barra inferiore). |
 | `.companion` | Il companion mobile: vedi la sua sezione più sotto. |
 | `.mip` | Controlla se la struttura del flusso MIP è cambiata (vedi il manuale inglese). |
 | `.mip fields` | Elenca ciò che questo personaggio riceve davvero: ogni campo, chiave e tipo di frame. |
+| `.gmcp` · `.mxp` · `.profile` | Che cosa contiene il flusso GMCP, quali tag MXP invia il server e dove va il tempo dei plugin (vedi il manuale inglese). |
 | `.import <file>` | Legge un file mondo di MUSHclient (`.mcl`) o un plugin esportato e dice che cosa verrebbe importato. Aggiungi `apply` per tenerlo. |
 | `.reconnect` | Ricollega subito questo mondo: dopo una caduta, mentre la riconnessione automatica è in attesa, o per sostituire una connessione che si comporta in modo strano. Il pulsante **⟳ Reconnect** a sinistra nella barra inferiore fa lo stesso e compare quando il mondo è scollegato. |
 
@@ -355,8 +377,7 @@ all'altro: i pannelli dei Vichinghi in un libro e, per esempio, Farmer, Map e Vi
   in cui ci passi. Una pagina il cui plugin disattivi lascia le schede e torna nel suo libro
   quando lo riattivi.
 - Un pannello che ha schede proprie (Viking Status, Farmer) le mantiene dentro la sua pagina.
-- Il pannello **Chat** resta fuori dai libri: è quello in cui scrivi, quindi resta in vista.
-  (Qualsiasi plugin può chiederlo con `solo = true` sul proprio pannello.)
+- Un plugin può tenere il proprio pannello fuori dai libri, se deve restare sempre in vista.
 
 I libri vengono salvati per mondo insieme al resto della disposizione.
 
@@ -373,6 +394,9 @@ I pannelli compaiono da soli. Un plugin che cattura in un pannello lo dichiara n
 - **Move to top** / **Move to bottom** / **Move to right side** – ancora il pannello sopra l'output, lungo il fondo o lungo il bordo destro. L'area superiore compare quando vi viene spostato un pannello (e scompare quando l'ultimo se ne va); trascina la linea tra essa e l'output per renderla più alta o più bassa.
 - **Float as window** – lo stacca in una finestra propria, comodo su un secondo monitor.
 - **Close pane** – chiude il pannello.
+
+**Un ⚙ sulla scheda di un pannello** apre le impostazioni del plugin che lo riempie: per Chats, i canali
+e i loro colori. Fai di nuovo clic su ⚙, oppure su **✕**, per chiuderle.
 
 Chiudere la finestra di un pannello staccato lo rimette dov'era ancorato prima (in alto, in basso o a destra).
 
@@ -490,6 +514,11 @@ così cambi le fonti senza ricordare alcuna sintassi. Le fonti incluse:
 | 3s-chaossea | Il bot si ferma: obiettivo trovato, wimpy, stanze finite, idle guard | attivo | `cs notify on\|off` |
 | 3s-stepper | Percorso finito / arrivato a casa / idle guard | attivo | `.set notify on\|off` |
 | 3s-viking-status-gmcp | Ogni carro inviato dal commercio automatico | spento | `atrade notify on\|off` |
+| 3s-viking-fx | Un effetto che sta per scadere | spento | `vfx notify on\|off` |
+| 3k-chaossea | Il bot classico si ferma: obiettivo trovato, wimpy, bloccato, stanze finite, idle guard | attivo | `csc notify on\|off` |
+
+Anche **3S Farmer** invia notifiche (quando si ferma o si parcheggia, e quando trova il giocatore che
+gli hai chiesto di cercare), ma non ha un interruttore proprio e quindi non ha una riga nella sezione.
 
 I plugin dei bot sono **attivi** per impostazione predefinita perché le loro notifiche arrivano
 proprio quando il bot si è fermato e ti aspetta; quelle delle razzie e del commercio automatico
@@ -516,7 +545,11 @@ Scrye conserva i propri dati sotto il tuo profilo utente:
 |---|---|
 | Profili | `%APPDATA%/Scrye/profiles` |
 | Archivio dei plugin (`scrye.store`) | `%APPDATA%/Scrye/plugin-data/<mondo>/<plugin-id>.json` |
-| Log dei plugin (`scrye.log`) | `%APPDATA%/Scrye/logs/plugins/<plugin-id>.log` |
+| Log dei plugin (`scrye.log`) | `%APPDATA%/Scrye/logs/plugins/<mondo>/<plugin-id>.log` |
+| Dati dei plugin condivisi dai personaggi di un MUD (per esempio 3S Map) | `%APPDATA%/Scrye/plugin-shared/<host>/<plugin-id>.json` |
+| File che i plugin esportano per te | `%APPDATA%/Scrye/exports` |
+| Disposizione dei pannelli | `%APPDATA%/Scrye/layouts/<mondo>.json` |
+| Comandi e output salvati | `%APPDATA%/Scrye/session-history/<host>/<personaggio>.json` |
 | Log di crash e di sessione | `%APPDATA%/Scrye/logs` |
 | Plugin personali | `%APPDATA%/Scrye/plugins` (caricati anche dalla cartella `plugins` accanto al programma) |
 | Suoni | `%APPDATA%/Scrye/sounds` |

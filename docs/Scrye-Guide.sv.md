@@ -4,7 +4,7 @@
 
 Scrye är en MUD-klient för flera plattformar (C# / .NET 10, gränssnitt i Avalonia). Den ansluter till textbaserade MUD:ar, visar deras ANSI/MXP-utdata och ger dig den vanliga automatiseringen – triggrar, alias, timrar, makron, markeringar – plus ett profilsystem, teman, fångstpaneler, MIP-flödet, ett **plugin**-system i Lua/JavaScript som kan lägga till kommandon och levande **HUD-paneler**, och en **mobilkompanjon** som speglar alltihop till telefonen.
 
-**Det här är ett urval ur handboken, översatt till svenska** (2026-12-01, från Scrye 1.11.1). Det täcker det du behöver första gången du sätter upp klienten. Resten av handboken finns på engelska i [Scrye-Guide.md](Scrye-Guide.md):
+**Det här är ett urval ur handboken, översatt till svenska** (2026-12-01, från Scrye 1.11.1; uppdaterat 2026-12-25). Det täcker det du behöver första gången du sätter upp klienten. Resten av handboken finns på engelska i [Scrye-Guide.md](Scrye-Guide.md):
 
 - [skriptkonsolen](Scrye-Guide.md#the-script-console) och hur en regel når en plugin
 - de avancerade triggerfunktionerna (variabler i mönster, triggrar över flera rader, Copy Lua)
@@ -35,6 +35,16 @@ den fliken – och, om den har tappat anslutningen, återansluter den med profil
 så att en värd eller ett lösenord du rättat sedan dess är det som används – i stället för att
 öppna en andra flik.
 
+Vill du inte att Scrye försöker igen på egen hand avmarkerar du **Reconnect automatically when the
+connection drops**, under fälten för automatisk inloggning på profilens flik Connection.
+
+**Slutet av sessionen finns kvar även när du stänger fliken eller Scrye.** För en sparad profil
+sparas kommandohistoriken (Upp/Ner) och de senaste 1000 raderna utdata, med färger, per karaktär när
+du kopplar från eller stänger fliken. Nästa gång du öppnar karaktären finns de där, ovanför en rad
+som säger *end of saved output*. Det du skriver vid en lösenordsprompt sparas inte. Fångstpaneler
+ingår inte (3S Chat sparar sina egna rader – se `chat history` i den engelska handboken), och inte
+heller Quick connect. `.history off` stänger av det för karaktären och tar bort det som sparats.
+
 **TLS** krypterar anslutningen och kontrollerar serverns certifikat. En server som använder ett
 certifikat den själv har utfärdat klarar inte den kontrollen; för en server du vet gör så, kryssa
 i **Accept self-signed** bredvid TLS (i en profil eller i Quick Connect). Det är avstängt som
@@ -64,6 +74,14 @@ först när nästa text kommer. Bara sådant som ser ut som en prompt – som sl
 `]`, `)` eller `#` – visas i förväg; en halv mening klipps aldrig, och radbrytningen som servern
 skickar efter prompten ger ingen tom rad. På en MUD som markerar sina prompter med GA/EOR kliver
 det här åt sidan.
+
+**Text som hamnar på promptens rad.** På samma MUD:ar kan något som händer precis efter ett
+kommandos svar komma innan den tredjedels sekunden har gått, utan egen radbrytning:
+`> Erm arrives, following Akida.` – en enda rad, och ingen prompt för det som väntar på en. Text som
+kommer efter ett ensamt väntande `> ` avslutar därför prompten som en egen rad först, så att texten
+får sin egen rad och triggrar som är förankrade vid radens början hittar den. Det gäller bara det
+ensamma `> ` (inte `HP: 100 >`, inte `>text`), och inte på en MUD som markerar sina prompter med
+GA/EOR.
 
 ## Huvudfönstret
 
@@ -153,16 +171,19 @@ alla med en punkt, och de fångas upp innan plugins ser dem, så en plugin kan i
 | `.log` | **Börja logga sessionens utdata till en fil.** Allt som visas i utdatapanelen, som ren text. |
 | `.log html` | Samma sak, men en fristående HTML-fil som behåller färgerna. |
 | `.log off` | Sluta logga. Ett ensamt `.log` medan loggning pågår stoppar den också. |
+| `.history` | Om karaktärens kommandon och utdata ska finnas kvar när fliken stängs. `.history on` / `.history off` slår på och av (påslaget som standard); av tar också bort det som sparats. |
 | `.walk north;north;east x3;wait 2` | Kör en tillfällig vandring. `x3` upprepar ett steg, `wait N` pausar. |
 | `.seq <namn>` | Kör en sparad sekvens – eller välj den i **sekvensraden** ovanför inmatningen och tryck Run. |
 | `.stop` · `.pause` · `.resume` | Styr den vandring eller sekvens som körs. Samma tre knappar finns i sekvensraden medan något körs. |
 | `.all <kommando>` | Skicka ett kommando till **alla** anslutna världar. |
 | `.idle` | Visa eller ställ in idle guard (`.idle on`, `.idle off`, `.idle 300`, `.idle 10m`). Knappen **Idle** i den nedre raden slår av och på; kommandot är sättet att ställa in gränsen. |
+| `.antiidle` | Visa eller ställ in anti-idle, som trycker Enter åt dig när inget har skickats till MUD:en på tre minuter (`.antiidle on`, `.antiidle off`, `.antiidle 180`, `.antiidle 3m`, `.antiidle away 30`, `.antiidle away off`). Avstängt som standard. Knappen **Anti-idle** i den nedre raden slår av och på; mer står i [den engelska handboken](Scrye-Guide.md#the-anti-idle). |
 | `.tts` | Slå av eller på text till tal (endast Windows). |
 | `.ts` / `.timestamps` | Slå av eller på kolumnen med HH:mm:ss i utdata- och fångstpanelerna (eller knappen **⏱ Time** i den nedre raden). |
 | `.companion` | Mobilkompanjonen – se dess eget avsnitt nedan. |
 | `.mip` | Granska MIP-flödet efter strukturförändringar (se den engelska handboken). |
 | `.mip fields` | Lista vad den här karaktären faktiskt tar emot – varje fält, nyckel och ramtyp. |
+| `.gmcp` · `.mxp` · `.profile` | Vad GMCP-flödet innehåller, vilka MXP-taggar servern skickar och var pluginernas tid går (se den engelska handboken). |
 | `.import <fil>` | Läs en världsfil från MUSHclient (`.mcl`) eller en exporterad plugin och säg vad som skulle följa med. Lägg till `apply` för att behålla det. |
 | `.reconnect` | Anslut den här världen igen nu – efter att den tappats, medan den automatiska återanslutningen väntar, eller för att ersätta en anslutning som blivit konstig. Knappen **⟳ Reconnect** längst till vänster i den nedre raden gör samma sak och visas när världen är nere. |
 
@@ -341,8 +362,7 @@ till exempel Farmer, Map och Vitals i en annan.
   dess timrar fortsätter, så den är aktuell i samma stund du växlar till den. En sida vars plugin
   du stänger av lämnar flikarna och kommer tillbaka till sin bok när du slår på den igen.
 - En panel som har egna flikar (Viking Status, Farmer) behåller dem inuti sin sida.
-- Panelen **Chat** hålls utanför böcker – det är den du skriver i, så den ska alltid synas.
-  (Vilken plugin som helst kan be om det med `solo = true` på sin panel.)
+- En plugin kan hålla sin panel utanför böcker, om den alltid ska synas.
 
 Böcker sparas per värld med resten av layouten.
 
@@ -359,6 +379,9 @@ Paneler dyker upp av sig själva. En plugin som fångar till en panel deklarerar
 - **Move to top** / **Move to bottom** / **Move to right side** – docka panelen ovanför utdatan, längs nederkanten eller längs högerkanten. Den övre ytan visas när en panel flyttas dit (och försvinner när den sista lämnar); dra i linjen mellan den och utdatan för att göra den högre eller lägre.
 - **Float as window** – lyft ut den i ett eget fönster, praktiskt på en andra skärm.
 - **Close pane** – stäng panelen.
+
+**Ett ⚙ på en panels flik** öppnar inställningarna för den plugin som fyller panelen – för Chats är det
+kanalerna och deras färger. Klicka på det igen, eller på **✕**, för att stänga dem.
 
 Stänger du fönstret för en utlyft panel hamnar den där den var dockad förut (uppe, nere eller till höger).
 
@@ -476,6 +499,11 @@ någon syntax. De medföljande källorna:
 | 3s-chaossea | Boten pausar: mål hittat, wimpy, slut på rum, idle guard | på | `cs notify on\|off` |
 | 3s-stepper | Rutten klar / hemma igen / idle guard | på | `.set notify on\|off` |
 | 3s-viking-status-gmcp | Varje vagn som autohandlaren skickar | av | `atrade notify on\|off` |
+| 3s-viking-fx | En effekt som snart går ut | av | `vfx notify on\|off` |
+| 3k-chaossea | Den klassiska boten pausar: mål hittat, wimpy, fast, slut på rum, idle guard | på | `csc notify on\|off` |
+
+**3S Farmer** aviserar också – när den stannar eller parkerar, och när den hittar spelaren du bett
+den leta efter – men har ingen egen av/på-knapp och därför ingen rad i avsnittet.
 
 Botpluginerna är **på** som standard eftersom deras aviseringar kommer precis när boten har
 stannat och väntar på dig; räd- och autohandelsaviseringarna är **av** som standard eftersom de
@@ -501,7 +529,11 @@ Scrye sparar sina data under din användarprofil:
 |---|---|
 | Profiler | `%APPDATA%/Scrye/profiles` |
 | Pluginernas lagring (`scrye.store`) | `%APPDATA%/Scrye/plugin-data/<värld>/<plugin-id>.json` |
-| Pluginernas loggar (`scrye.log`) | `%APPDATA%/Scrye/logs/plugins/<plugin-id>.log` |
+| Pluginernas loggar (`scrye.log`) | `%APPDATA%/Scrye/logs/plugins/<värld>/<plugin-id>.log` |
+| Plugindata som delas av karaktärerna på en MUD (till exempel 3S Map) | `%APPDATA%/Scrye/plugin-shared/<host>/<plugin-id>.json` |
+| Filer som plugins exporterar åt dig | `%APPDATA%/Scrye/exports` |
+| Panelernas layout | `%APPDATA%/Scrye/layouts/<värld>.json` |
+| Sparade kommandon och utdata | `%APPDATA%/Scrye/session-history/<host>/<karaktär>.json` |
 | Krasch- och sessionsloggar | `%APPDATA%/Scrye/logs` |
 | Egna plugins | `%APPDATA%/Scrye/plugins` (laddas också från mappen `plugins` bredvid programmet) |
 | Ljud | `%APPDATA%/Scrye/sounds` |

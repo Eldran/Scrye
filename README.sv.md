@@ -78,7 +78,7 @@ Det här finns i dag:
 - **Plugins** – plugins i Lua, JavaScript och WebAssembly med manifest, aktivering per karaktär, omladdning under körning, beständig lagring per värld och deklarativa HUD-paneler. En inbyggd **katalog** installerar och uppdaterar dem från versionen, med kontrollsummor, och Scrye säger till vid start när en plugin du använder finns i nyare version.
 - **Uppdateringar** – Scrye känner till sin egen version och säger till när en nyare finns ute.
 - **Kommer du från MUSHclient** – `.import` läser en världsfil eller en exporterad plugin från MUSHclient och tar med triggrar, alias, timrar, makron och variabler, och berättar vad som lämnades kvar och varför.
-- **Idle guard** – ett dödmansgrepp: när ingen har suttit vid tangentbordet på ett tag stannar timrar, sekvenser och pluginbottar.
+- **Idle guard** – ett dödmansgrepp: när ingen har suttit vid tangentbordet på ett tag stannar timrar, sekvenser och pluginbottar. Motsatsen, **anti-idle**, trycker Enter åt dig när inget har skickats till MUD:en på några minuter (avstängt som standard).
 - **Utdata** – virtualiserad rendering, sökning i historiken, tabbkomplettering från ord som setts, kommandohistorik, fångstpaneler för omdirigerade rader (chatt, tells), sessionsloggning samt inspelning och uppspelning.
 - **Utseende** – teman, en typsnittsväljare med enbart fastbreddstypsnitt och förhandsvisning, och valet mellan den moderna xterm-paletten och MUSHclients klassiska ANSI-palett.
 - **Text till tal** för inkommande utdata (endast Windows vid körning).
@@ -169,7 +169,7 @@ En plugin är en mapp med ett manifest, `plugin.json`, och ett startskript:
 }
 ```
 
-**Plugin-API:et versioneras oberoende av klienten** (just nu 1.25, och versioneras som
+**Plugin-API:et versioneras oberoende av klienten** (just nu 1.28, och versioneras som
 assemblyn `Scrye.PluginContracts`), så en plugin anger vad den behöver och ett inkompatibelt bygge
 avvisar den med ett tydligt meddelande i stället för att gå sönder oförklarligt mitt i ett skript.
 `permissions` är deklarationer som visas för användaren innan en plugin aktiveras – i dag
@@ -179,7 +179,7 @@ Plugins laddas från `plugins/` bredvid programfilen och från din egen pluginma
 
 - **Ta sig runt** – `3s-map-gmcp`, automatkartan (rum efter det nummer servern ger dem, med automatisk utforskning, snabbgång och en 3D-vy av alla nivåer); `3s-farmer`, en bot som farmar ett område och även kan leta efter en spelare i det; `3s-stepper`, inspelade rutter; `3s-chaossea`, kaoshavsboten, där `3s-pathfinder` gör vägsökningen i Rust kompilerad till WebAssembly; och `3k-chaossea`, den klassiska boten som finns kvar för 3K-3Kingdoms.
 - **Gillenas HUD:ar** – vikingagillet som fyra plugins (`3s-viking-status-gmcp` för bosättningen, `3s-viking-world` för flottan, `3s-viking-kingdom` för dynastin, `3s-viking-fx` för effekttimrar) plus `3s-raid-gmcp`, den automatiska rädaren; och en var för Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage, Necromancer och Shaman, samt `3s-merc` för en hyrd legosoldat.
-- **Vardag** – `3s-chat`, alla kanaler och tells i en fångstpanel med namnbevakning; `3s-vitals`, kompakta mätare; `3s-craft`, en HUD för hantverkssystemet (lager, byggen, färdigheter, tokens, tokenmarknaden); `3s-compendium`, en jaktlogg som fyller i sig själv – var varje monster håller till, hur lång tid en strid mot det tar för var och en av dina karaktärer, vad ett dödat monster ger i XP och mynt, och dina egna anteckningar och taggar.
+- **Vardag** – `3s-chat`, alla kanaler och tells i en fångstpanel med namnbevakning; `3s-vitals`, kompakta mätare; `3s-craft`, en HUD för hantverkssystemet (lager, byggen, färdigheter, tokens, tokenmarknaden); `3s-compendium`, en jaktlogg som fyller i sig själv – var varje monster håller till, hur lång tid en strid mot det tar för var och en av dina karaktärer, vad ett dödat monster ger i XP och mynt, och dina egna anteckningar och taggar; `3s-corpses`, vad en Necromancer gör med ett färskt lik (kista, bevara, absorbera); `3s-balatro`, ett spelbord för spelets kortspel Balatro.
 
 HUD-paneler är **deklarativa** – en plugin beskriver widgetar och binder dem till tillståndssökvägar, och värden ritar dem:
 

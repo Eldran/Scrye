@@ -79,7 +79,7 @@ Che cosa c'è oggi:
 - **Plugin** – plugin in Lua, JavaScript e WebAssembly con manifest, attivazione per personaggio, ricaricamento a caldo, archiviazione persistente per mondo e pannelli HUD dichiarativi. Un **catalogo** integrato li installa e li aggiorna dalla versione rilasciata, con verifica dei checksum, e all'avvio Scrye avvisa quando un plugin che usi ha una versione più recente.
 - **Aggiornamenti** – Scrye conosce la propria versione e avvisa quando ne esce una più recente.
 - **Per chi arriva da MUSHclient** – `.import` legge un file mondo o un plugin esportato da MUSHclient e porta con sé trigger, alias, timer, macro e variabili, dicendo che cosa ha lasciato indietro e perché.
-- **Idle guard** – un dispositivo "uomo morto": quando nessuno è alla tastiera da un po', timer, sequenze e bot dei plugin si fermano.
+- **Idle guard** – un dispositivo "uomo morto": quando nessuno è alla tastiera da un po', timer, sequenze e bot dei plugin si fermano. Il suo opposto, l'**anti-idle**, preme Invio per te quando al MUD non è stato inviato nulla per qualche minuto (disattivato per impostazione predefinita).
 - **Output** – un renderer virtualizzato, ricerca nello storico, completamento con Tab dalle parole già viste, cronologia dei comandi, pannelli di cattura per le righe instradate (chat, tell), log di sessione, registrazione e riproduzione.
 - **Aspetto** – temi, un selettore di caratteri solo a spaziatura fissa con anteprima dal vivo, e la scelta tra la tavolozza moderna xterm e quella ANSI classica di MUSHclient.
 - **Sintesi vocale** per l'output in arrivo (solo su Windows, in esecuzione).
@@ -170,7 +170,7 @@ Un plugin è una cartella con un manifest `plugin.json` e uno script di ingresso
 }
 ```
 
-**L'API dei plugin ha una versione indipendente da quella del client** (oggi 1.25, e coincide con
+**L'API dei plugin ha una versione indipendente da quella del client** (oggi 1.28, e coincide con
 la versione dell'assembly `Scrye.PluginContracts`), quindi un plugin dichiara ciò di cui ha bisogno
 e una build incompatibile lo rifiuta con un messaggio chiaro, invece di fallire misteriosamente a
 metà script. I `permissions` sono dichiarazioni mostrate all'utente prima di attivare un plugin:
@@ -180,7 +180,7 @@ I plugin vengono caricati da `plugins/` accanto all'eseguibile e dalla tua carte
 
 - **Muoversi** – `3s-map-gmcp`, la mappa automatica (stanze secondo il numero assegnato dal server, con esplorazione automatica, camminata veloce e una vista 3D di tutti i livelli); `3s-farmer`, un bot che fa farming in un'area e sa anche cercarvi un giocatore; `3s-stepper`, percorsi registrati; `3s-chaossea`, il bot del mare del caos, con `3s-pathfinder` che esegue la ricerca del percorso in Rust compilato in WebAssembly; e `3k-chaossea`, il bot classico mantenuto per 3K-3Kingdoms.
 - **HUD delle gilde** – la gilda dei Vichinghi in quattro plugin (`3s-viking-status-gmcp` per l'insediamento, `3s-viking-world` per la flotta, `3s-viking-kingdom` per la dinastia, `3s-viking-fx` per i timer degli effetti) più `3s-raid-gmcp`, il razziatore automatico; e uno ciascuno per Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage, Necromancer e Shaman, oltre a `3s-merc` per un mercenario assoldato.
-- **Tutti i giorni** – `3s-chat`, tutti i canali e i tell in un unico pannello di cattura, con sorveglianza dei nomi; `3s-vitals`, indicatori compatti; `3s-craft`, un HUD per il sistema di crafting (magazzino, costruzioni, abilità, token, il mercato dei token); `3s-compendium`, un registro di caccia che si compila da solo: dove vive ogni mostro, quanto dura un combattimento con ciascuno dei tuoi personaggi, quanto rende un'uccisione in XP e monete, e le tue note e i tuoi tag.
+- **Tutti i giorni** – `3s-chat`, tutti i canali e i tell in un unico pannello di cattura, con sorveglianza dei nomi; `3s-vitals`, indicatori compatti; `3s-craft`, un HUD per il sistema di crafting (magazzino, costruzioni, abilità, token, il mercato dei token); `3s-compendium`, un registro di caccia che si compila da solo: dove vive ogni mostro, quanto dura un combattimento con ciascuno dei tuoi personaggi, quanto rende un'uccisione in XP e monete, e le tue note e i tuoi tag; `3s-corpses`, che cosa fa un Necromancer con un cadavere fresco (bara, conservazione, assorbimento); `3s-balatro`, un tavolo per il gioco di carte Balatro del MUD.
 
 I pannelli HUD sono **dichiarativi**: un plugin descrive i widget e li collega a percorsi dello stato, e l'host li disegna:
 

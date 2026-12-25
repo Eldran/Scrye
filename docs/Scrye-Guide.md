@@ -29,6 +29,18 @@ says why. Double-clicking a character whose tab is already open goes to that tab
 has dropped, reconnects it with the profile as it is now, so a host or password you have fixed
 since is the one used — rather than opening a second tab.
 
+To stop the automatic retries, untick **Reconnect automatically when the connection drops**, under
+the auto-login fields on the Connection tab of the profile. The tab then stays down until you press
+Reconnect. Set on a MUD it covers its accounts and characters, unless one of them is set
+differently. It takes hold in open tabs as soon as you save. On by default.
+
+**Closing the tab or Scrye keeps the end of it too.** For a saved profile, your command history
+(Up/Down) and the last 1000 lines of output, colours and all, are saved per character when you
+disconnect or close the tab, and are back the next time you open that character, above an *end of
+saved output* line. What you type at a password prompt is left out. Capture panes are not part of
+it (3S Chat keeps its own — see `chat history`), and neither are quick connects. `.history off`
+turns it off for the character and deletes what was saved.
+
 **TLS** encrypts the connection and checks the server's certificate. A server that uses a
 certificate of its own making fails that check; for one you know does, tick **Accept
 self-signed** beside TLS (in a profile or in Quick Connect). It is off by default, because it
@@ -220,6 +232,7 @@ with a dot, and they're intercepted before plugins see them, so a plugin can't s
 | `.log` | **Start logging this session's output to a file.** Everything that appears in the output pane, as plain text. |
 | `.log html` | Same, but a self-contained HTML file that keeps the colours. |
 | `.log off` | Stop logging. A bare `.log` while already logging also stops it. |
+| `.history` | Whether this character's commands and output are kept when the tab closes. `.history on` / `.history off` switches it (default on); off also deletes what was saved. |
 | `.walk north;north;east x3;wait 2` | Run an ad-hoc walk. `x3` repeats a step, `wait N` pauses. |
 | `.seq <name>` | Run a saved sequence — or pick it from the **sequence strip** above the input line and press Run. |
 | `.stop` · `.pause` · `.resume` | Control the running walk or sequence. The same three buttons appear in the sequence strip while one is running. |
@@ -231,6 +244,9 @@ with a dot, and they're intercepted before plugins see them, so a plugin can't s
 | `.companion` | The mobile companion — see its own section below. |
 | `.mip` | Audit the MIP feed for structural drift — see below. |
 | `.mip fields` | List what this character actually receives — every field, key and frame type. |
+| `.gmcp` | What the GMCP feed offers and what has arrived — see [Seeing what actually arrives](#seeing-what-actually-arrives--gmcp). |
+| `.mxp` | Which MXP tags the server sends and which Scrye uses — see [Seeing what the server actually sends](#seeing-what-the-server-actually-sends--mxp). |
+| `.profile` | Where the plugins' time goes — see [Where the time goes](#where-the-time-goes--profile). |
 | `.import <file>` | Read a MUSHclient world file (`.mcl`) or exported plugin and say what would come across. Add `apply` to keep it. |
 | `.reconnect` | Connect this world again now — after it dropped, while auto-reconnect is waiting, or to replace a connection that has gone strange. The **⟳ Reconnect** button at the left of the bottom bar does the same and shows whenever the world is down. |
 
@@ -531,8 +547,7 @@ the Viking panels in one book, the Farmer, Map and Vitals in another, say.
   values and its timers carry on, so it's up to date the moment you flip to it. A page whose
   plugin you turn off leaves the tabs and comes back into its book when you turn it on again.
 - A panel that has tabs of its own (Viking Status, the Farmer) keeps them inside its page.
-- The **Chat** panel stays out of books — it is the one you type into, so it stays in view.
-  (Any plugin can ask for that with `solo = true` on its panel.)
+- A plugin can keep its panel out of books with `solo = true`, for one that should always be in view.
 
 Books are saved per world with the rest of the layout.
 
@@ -910,6 +925,9 @@ Panes appear on their own. A plugin that captures into one declares it in its ma
 - **Float as window** — pop it out into its own window, handy on a second monitor.
 - **Close pane**.
 
+**A ⚙ on a pane's tab** opens the settings of the plugin that fills it — for Chats, the channels and
+their colours. Click it again, or **✕**, to close them.
+
 Closing a floated pane's window puts it back where it was docked before (top, bottom or right).
 
 ## Plugins
@@ -995,11 +1013,13 @@ doesn't exist on 3K, so nothing was left for them to read.)
 | `jug` | 3S Juggernaut |
 | `gt` · `gtsys` | 3S Gentech |
 | `elhud` | 3S Elemental |
+| `clhud` | 3S Changeling |
 | `bshud` | 3S Bladesinger |
 | `nchud` | 3S Necromancer |
 | `corpses` | 3S Corpses |
 | `shhud` · `shaman skill` | 3S Shaman |
 | `balhud` | 3S Balatro |
+| `wf` | 3S Warfields |
 | `mhud` | 3S Mercenary |
 | `crafthud` | 3S Crafting |
 | `mdb` | 3S Compendium |
@@ -1508,8 +1528,9 @@ Collects every chat channel and tell into the **Chats** capture pane — one lin
 and coloured per channel, with a dim timestamp. The pane starts empty every time Scrye runs, so the
 plugin keeps the last 100 lines itself and replays them **when it loads**, between markers — you
 come back to the tail of last session rather than a blank pane. A dim date line stands wherever the
-day changes, so yesterday's lines do not read as today's. Everything is written to the plugin's log
-file too.
+day changes, so yesterday's lines do not read as today's. Everything is also written to a log file
+of the character's own, `%APPDATA%/Scrye/logs/plugins/<character>/3s-chat.log`, unless you turn that
+off with `chat log off`.
 
 The `[tag]` on a line is the channel's name **as the game shows it** — the banner the MUD opens
 the line with (`[PARTY]`, `-~* Crafting *~-`, `[Corp Notify]`) — not the feed's command for the
@@ -1536,6 +1557,7 @@ one you're playing.
 | `chat cooldown <seconds>` | The least time between two notifications from one subscribed channel, so a busy channel does not beep for every line. Default **30**; `0` notifies on every line. Tells and watched names are never held back. `chat cooldown` alone reports. |
 | `chat sound on\|off` | The PC beep half only — the phone push is unaffected. Default **on**. `chat sound` alone reports. |
 | `chat history <lines>` | How many lines of each pane are kept for the next session: 0 (none) to 1000. Default **100**. `chat history` alone reports. |
+| `chat log on\|off` | Whether chat and tells are written to this character's log file. Default **on**. Separate from `chat history`: turning one off leaves the other alone, and `chat log off` keeps what is already in the file. `chat log` alone reports. |
 | `chat pane tells on\|off` | Give tells a **Tells** pane of their own *instead of* Chats, so they do not scroll away under channel chatter. Tells you send go there too, as do tells relayed from another world. The tells already in the history open the new pane. |
 | `chat pane <channel> on\|off` | The same for a channel — `chat pane party on` makes a **Party** pane. Each pane keeps its own history. Turning it off sends the lines back to Chats; the emptied pane is yours to close. `chat pane` alone lists them. The **▾** beside the **Panes** button does the same by mouse: it lists Tells and Party with an on/off button each, plus any other channel that has a pane of its own. |
 | `chat clear` | Clear the saved history that gets replayed at load (the pane itself is cleared from the pane). |
@@ -1544,7 +1566,13 @@ one you're playing.
 | `chat forget <channel>` | Take a channel off the list, with its colour and hidden/shown choice. It is listed afresh if it ever speaks again. |
 | `chat color <channel> <name\|#RRGGBB\|token\|->` | Give a channel its own colour: one of sixteen names (`chat colors` shows them), a theme token (`dim`, `accent`, `info`, `success`, `warning`, `error`), or a hex; `-` puts the built-in default back. `colour` works too. |
 
-The **Chat** panel does the same by mouse, the Trade tab's way: the left column lists every
+**The settings are in the Chats pane.** Click the **⚙** on the **Chats** tab: they open beside the
+messages, and the ⚙ or **✕** closes them again. A colour or a hidden channel applies to the lines
+that come from then on; those already in the pane stay as they are. In a pane docked on the right or floating in a window of its own they open under the
+messages. (On a Scrye before plugin API 1.28 they are a **Chat** panel on the HUD instead, and the
+phone still shows them as one, on its Panels tab.)
+
+They do the same by mouse as the commands above, the Trade tab's way: the left column lists every
 channel in its colour — click one to *pick* it (it turns bold with a `>`), then click a colour
 in the right column to paint it. Each channel line carries its own `hide`/`show` link, a `pane` link
 (dim while the channel shares Chats, lit once it has a pane of its own) and a `notify` switch
@@ -2163,6 +2191,29 @@ clock), `phase_rank` (how far your experiments are phased — raised with resear
 
 On a Scrye with plugin API 1.26 (1.2.0) the five tabs are drawn rather than written. PU, the PU store, CPC, medkits, timeslides, guild exp and echelons are bars over the Status list. **Systems** is a row a system: its setting and time left, and *on* or *off* as a green or grey dot. The other pages are striped lists under their headings; the two-column blocks (autoguild order, rates, bonus factors) stay as lines of text inside them. On an older Scrye the text pages stay, and the alias prints the same text either way.
 
+### 3S Changeling — `clhud`
+
+The Changeling guild HUD, from the guild's GMCP feed. Three tabs:
+
+- **Status** — protoplasm and stamina as bars, super with the time its count comes to, and
+  bioplasts; the dissipate, thermotaxis, adrenalize and hyperproliferate abilities, on or off;
+  your two instincts and what sets them off; and the form you are in and for how long.
+- **Form** — the form's group, form points, time in it, intimacy and perform; what the next form
+  costs (marked when your points cover it) and what the last one did, complex and ingested; and
+  your familiar.
+- **Record** — kills, relinquishes, best kill and arch foe with their class numbers, your guild age
+  and how much of it was spent in combat.
+
+`clhud` prints the Status page into the output window.
+
+Built from one capture. **Super** (counts down, about one step every two seconds) and **Reset** are
+shown as the server's own numbers until their meaning is confirmed, and the instincts had not been
+seen set. Another guild's packages are never read as a changeling's.
+
+---
+
+On a Scrye with plugin API 1.26 (1.1.0) the three tabs are drawn rather than written: protoplasm and stamina are bars, and the rest of each page is a striped list under its headings. On an older Scrye the text pages stay, and the alias prints the same text either way.
+
 ### 3S Elemental — `elhud`
 
 The Elemental guild HUD, from the guild's GMCP feed. Four tabs:
@@ -2464,6 +2515,92 @@ will be checked against the real thing when a capture has them.
 
 On a Scrye with plugin API 1.26 (0.4.0) the four tabs are drawn rather than written: the run's figures, the blinds (the one that is up in blue, its state as a badge), the poker hands with their level at the right, your Jokers and consumables with what they sell for, and the shop's shelves with the price as a badge — green while your money covers it, red when it does not. Names keep their links and right-click menus. The cards in your hand and the deck count stay as lines of text, which is what lets you click single cards. On an older Scrye the text pages stay.
 
+### 3S Warfields — `wf`
+
+A HUD for the Warfields, the battles beyond the War Gate. The area sends no GMCP of its own, so
+the plugin **reads what the game prints**: send `warstatus`, `warmap`, `warmap local`, `warlog`
+or `honours` yourself, or press the button on a tab, and the framed box that comes back fills
+that tab. Nothing is sent for you unless you press a button, type `wf refresh` or have it walk
+(below).
+
+| Tab | What it shows |
+|---|---|
+| **Battle** | The battle, its size and how hard it is, your side, the scale, each side's players / sectors / colours, and every regiment still in the field with its strength and morale. |
+| **Map** | The field as `warmap` printed it: you in yellow, your side's units in blue capitals, the enemy's in red small letters, the unit list under it. It notes how many rooms you have walked since it was read. |
+| **Here** | The soldiers in your room, grouped by regiment, with the officer, the colour-bearer and the drummer pointed out. Once `warstatus` has been read each regiment is marked yours or the enemy's. |
+| **Log** | The war log, and news from the `[Warfields]` line as it comes. |
+| **Honours** | Remembrance, rank in the Order, battles seen and won. |
+
+| Command | Effect |
+|---|---|
+| `wf` | The battle in a line. |
+| `wf refresh` | Sends `warstatus` and `warmap` (on a field only). |
+| `wf forget` | Clears what was read of the last battle. |
+| `wf walk` | Walks to the nearest enemy unit and leaves the fighting to you; walks on when the room is clear. |
+| `wf fight` | Walks there and fights as well. |
+| `wf objectives` | Reads this battle's briefing; in the Hall of Gates, every battle's. |
+| `wf camp` | Walks back to the room you came in by. |
+| `wf stop` | Stops any of them. |
+| `wf colours on\|off` | Whether `wf fight` carries a taken colour to your camp and plants it (on unless you change it). |
+| `wf hp <under%> <until%>` | The HP floor, `50 90` unless you change it; `wf hp 0` for none. |
+
+**Walking and fighting** *(0.3.0)*. The Map tab has a button for each mode, one for the way
+back to camp and one for Stop, and a
+click on the map walks to that square, or to the unit on it (that walk ends when you are there, or
+when the unit is gone). The walker reads `warmap` as it goes, without showing it on your screen,
+and goes round walls, water and other enemy units where it can. One square of the map is 2 x 2
+rooms, so it may look through a square before it finds the unit marked there.
+Since the units move, the map is read again as soon as a room is finished, and when the room it
+came to for a unit is empty. When nothing is marked it goes looking *(0.4.0)*: at anybody in sight
+who is not one of your units, where the scouts on the `[Warfields]` line say, towards the enemy's
+camp *(0.4.1: `warmap` marks only the units you can see, and at the start that may be none of
+theirs)*, then over the ground it has not seen. That is how a scattered regiment's men are found, who are on no map.
+
+- **Walk** stops as soon as an enemy is in the room, says who is there, and never attacks. Under the
+  HP floor it does not lead you to the next fight, but it does not pull you out of one either.
+- **Walk and fight** attacks with `kill` and the enemy army's word (`kill confederate`), or a
+  name's last word. When no word works it says so and leaves the start to you. A soldier whose side is not known is not attacked. Under the floor it
+  steps back the way it came until no enemy is in the room, rests, and goes back at the upper number.
+- The game does not send the room's list again when men fall or march in, so the walker sends
+  `look` after each fight, when a regiment arrives, and now and then while enemies stand by.
+- **The way out** *(0.3.1)*. You choose your side with `enlist` at the muster ground, and the room
+  that sends you to is remembered: it is where `muster` leaves a battle that is not yet decided.
+  Its square is green on the map, and `wf camp` (or **To camp**) walks back to it, not held up by
+  low HP or by an enemy it can walk away from. It does not send `muster` for you, since leaving
+  early strikes you from the battle's rolls.
+- **Colours** *(0.4.0)*. When you take a regiment's colour, **Walk and fight** finishes the room,
+  carries the colour to the room you came in by, sends `plant colour` and goes back to the fight.
+  (You can carry one at a time: a second is lost.) **Walk** only reminds you.
+- When the battle is decided it finishes the room and stops.
+- It stops, and tells you, when your wimpy carries you off, when it cannot get on, and when the
+  idle guard fires; and it stops when you leave the field.
+
+Every room of a battle's field shares one room number, like the Sea of Chaos, so 3S Map is
+**held** while you are on a field and let go when you step back to the muster ground. The first
+time on a new battle's field the hold starts with your first step out of the camp.
+
+**How a battle is won**, from `help warfields`: when the scale tips fully, when every unit of the
+enemy's army has fallen with none left to send, or, in some battles, when their commander falls.
+Kills, officers, broken units, colours taken and planted, and ground taken all tip the scale, but
+only what players do decides it.
+
+Each side also has a task of its own, told in the battle's briefing (`battles <number>`). The Battle
+tab shows yours under **To win** *(0.5.0)*, with the odds and the enemy's commander. Press
+**Objectives** once in the Hall of Gates and every briefing is read and kept, off your screen; one
+you read yourself is kept too. The briefings seen so far do not say that a task done wins the battle.
+
+Not read yet: the hall's `battles` board, volleys and charges, and the map's ground colours (which
+side holds what). Whose a regiment is comes from its soldiers' names, from
+the camp you enlisted into, from who attacks you, and from the regiment lists in `warstatus`; one that neither places, or whose name
+fits a regiment of each army, is shown as "side not known" rather than guessed.
+
+On a Scrye with plugin API 1.26 (0.2.0) the tabs are drawn: the battle as a heading with your side
+as its badge, regiments and units as striped lists with their morale in colour, the soldiers in your
+room under their regiment, and the map as a grid of tiles in the colours of the ground with each
+unit's letter on it. The Log stays as text. On an older Scrye the text pages stay.
+
+---
+
 ### 3S Mage — `mage`
 
 The Mage guild HUD, built from a capture of Joakim's own mage. Six tabs:
@@ -2676,6 +2813,11 @@ command, so you flip sources without remembering any syntax. The bundled sources
 | 3s-chaossea | Bot pauses: goal found, wimpy, out of rooms, idle guard | on | `cs notify on\|off` |
 | 3s-stepper | Route done / arrived home / idle guard | on | `.set notify on\|off` |
 | 3s-viking-status-gmcp | Each cart the auto-trader sends | off | `atrade notify on\|off` |
+| 3s-viking-fx | An effect about to expire | off | `vfx notify on\|off` |
+| 3k-chaossea | The classic bot pauses: goal found, wimpy, stuck, out of rooms, idle guard | on | `csc notify on\|off` |
+
+**3S Farmer** also notifies — when it stops or parks, and when it finds the player you asked it to
+look for — but has no switch of its own, so it has no row in that section.
 
 The bot plugins default **on** because their notifies fire exactly when the bot has stopped
 and is waiting for you; the raid and auto-trade ones default **off** because they fire during
@@ -2718,7 +2860,13 @@ Scrye stores its data under your user profile:
 |---|---|
 | Profiles | `%APPDATA%/Scrye/profiles` |
 | Plugin storage (`scrye.store`) | `%APPDATA%/Scrye/plugin-data/<world>/<plugin-id>.json` |
-| Plugin logs (`scrye.log`) | `%APPDATA%/Scrye/logs/plugins/<plugin-id>.log` |
+| Plugin logs (`scrye.log`) | `%APPDATA%/Scrye/logs/plugins/<world>/<plugin-id>.log` — a folder per character, like the storage above. A `<plugin-id>.log` directly in `plugins` is from an older Scrye and is no longer written to. |
+| Plugin data shared by a MUD's characters (`scrye.shared`: the 3S Map, for one) | `%APPDATA%/Scrye/plugin-shared/<host>/<plugin-id>.json` |
+| Files plugins export for you (`scrye.exports`) | `%APPDATA%/Scrye/exports` |
+| Pane and HUD layout | `%APPDATA%/Scrye/layouts/<world>.json` |
+| What the GMCP feed has looked like (`.gmcp`) | `%APPDATA%/Scrye/gmcp-shape/<host>.json` |
+| Debugger recordings | `%APPDATA%/Scrye/recordings` |
+| Saved commands and output | `%APPDATA%/Scrye/session-history/<host>/<character>.json` |
 | Crash / session logs | `%APPDATA%/Scrye/logs` |
 | User plugins | `%APPDATA%/Scrye/plugins` (also loaded from the `plugins` folder next to the app) |
 | Sounds | `%APPDATA%/Scrye/sounds` |
@@ -3039,6 +3187,9 @@ tile (you). The palette, labels, icons and every callback work as in the plain w
 Scrye ignores the style. The same style on a `scene3d` draws the rooms as slabs on a floor per
 level, and there the widget also takes `labels` and `icons`, drawn on the slabs.
 
+**1.28 adds `pane` on `scrye.addPanel`**, a panel drawn inside a capture pane instead of on the HUD
+(see [HUD panels](#hud-panels-1)).
+
 ## Permissions
 
 ```json
@@ -3066,6 +3217,7 @@ sensitive in the manager.
 | `state.read` / `state.write` | Read character state / publish into the state tree |
 | `timers.manage` | Run code on a timer |
 | `storage.private` | Save data between sessions |
+| `storage.shared` | Save data shared by every character on this MUD |
 | `notifications.show` | Show notifications (and push to your phone) |
 | `sound.play` | Play sounds |
 | `capture.write` | Route lines into capture panes |
@@ -3119,7 +3271,7 @@ Everything runs on the session's loop thread, so your script never re‑enters c
 | `scrye.print(text)` | Echo a line to the local output, tagged with your plugin id. |
 | `scrye.api` | *(1.24)* The plugin API version this Scrye speaks, as a string (`"1.24"`). Older hosts have no `scrye.api`, so `if scrye.api then` is the test for "1.24 or newer". Lua and JavaScript. |
 | `scrye.send(text)` | Send a command to the MUD. |
-| `scrye.log(text)` | Append a line to your plugin's log file. |
+| `scrye.log(text)` | Append a line to your plugin's log file (one per character). |
 
 ### State & variables
 The **state tree** is a shared key/value space the whole app reads from. Game feeds publish into it (e.g. `character.health.current`, `enemy.name`, and MUD‑specific feeds like `vik.*`). Plugins publish their own derived state under `plugin.<id>.*` and bind HUD widgets to it.
@@ -3222,6 +3374,21 @@ plugin's whole store file, which is fine for a counter and quadratic for a mappe
 area keys; that is what `setMany` is for. Unchanged values in a batch are skipped, and a batch
 that changes nothing writes nothing.
 
+### Storage shared by a MUD's characters — `scrye.shared` *(1.14)*
+The same functions as `scrye.store` — `get`, `set`, `setMany`, `delete`, `keys` — but one file for
+every character on the same MUD: `%APPDATA%/Scrye/plugin-shared/<host>/<id>.json`. Use it for what
+is true of the world whoever is playing (a map, a monster's habits), and keep `scrye.store` for what
+belongs to one character (settings, progress).
+
+```lua
+local world = scrye.shared or scrye.store    -- absent before 1.14: fall back to per character
+world.set("rooms", scrye.json.encode(rooms))
+```
+
+It is still yours alone — another plugin has a file of its own. The scope is the profile's **Host**
+text, so two profiles that spell the same server differently get a file each. Declare
+`storage.shared`.
+
 ### Files the user keeps — `scrye.exports` *(1.21)*
 A plugin has no filesystem, with one exception: the exports folder, `%APPDATA%/Scrye/exports`,
 shared by every plugin and meant for the user — a map to hand to a friend, a picture, a table to
@@ -3308,6 +3475,14 @@ Content is either a flat `widgets` list **or** a set of `tabs`.
 `solo = true` *(1.22)* keeps the panel out of [books](#books--several-panels-in-one-place): the
 user cannot stack it with others. Use it for a panel that must stay in view, like the chat
 panel's channel list and input; most panels should leave it off, so the user can decide.
+
+`pane = "Chats"` *(1.28)* puts the panel **inside that capture pane** instead of on the HUD. The pane's
+tab gets a **⚙** that opens it beside the pane's lines, or under them where the pane is narrow. Use it
+for the settings of what the pane shows. Widgets and tabs work as usual; there is no title strip,
+nothing to drag or roll up, and a `row` whose widgets do not fit puts them under each other. While no
+pane of that name is open the panel is not drawn, so declare the pane in your manifest's
+[`panes`](#declaring-capture-panes--panes-api-111). An older Scrye ignores the field and floats the
+panel, and the companion always lists it among the panels.
 
 ## HUD widget reference
 
