@@ -110,6 +110,67 @@ public class ManualReconnectTests
     }
 
     [Fact]
+    public async Task With_auto_reconnect_off_in_the_profile_a_drop_stays_down_and_says_so()
+    {
+        (TcpListener listener, int port) = Listen();
+        var s = new MudSession(new WorldProfile { Host = "127.0.0.1", Port = port, AutoReconnect = false });
+        s.ReconnectPolicy.BaseDelay = s.ReconnectPolicy.MaxDelay = TimeSpan.FromMilliseconds(20);
+        var shown = new List<string>();
+        s.LineReady += l => { lock (shown) shown.Add(l.PlainText); };
+        try
+        {
+            Task<TcpClient> accept = listener.AcceptTcpClientAsync();
+            await s.ConnectAsync();
+            (await accept).Close();
+            await WaitFor(() => { lock (shown) return shown.Exists(l => l.Contains("automatic reconnect is off")); });
+            await Task.Delay(400);
+            lock (shown) Assert.Single(shown, l => l.StartsWith("[reconnect]"));
+            Assert.False(listener.Pending());
+        }
+        finally { await s.DisposeAsync(); listener.Stop(); }
+    }
+
+    [Fact]
+    public async Task Switching_auto_reconnect_off_stops_a_retry_that_is_waiting_and_on_again_works()
+    {
+        (TcpListener listener, int port) = Listen();
+        (MudSession s, TcpClient first, List<string> shown, _) = await Session(listener, port, x =>
+        {
+            x.ReconnectPolicy.BaseDelay = x.ReconnectPolicy.MaxDelay = TimeSpan.FromMilliseconds(600);
+            x.ReconnectPolicy.StableAfter = TimeSpan.Zero;
+        });
+        try
+        {
+            first.Close();
+            await WaitFor(() => { lock (shown) return shown.Exists(l => l.StartsWith("[reconnect] attempt 1")); });
+            s.ReconnectEnabled = false;
+            await Task.Delay(1200);
+            Assert.False(listener.Pending(), "the retry went ahead");
+            lock (shown) Assert.Contains(shown, l => l.Contains("switched off"));
+
+            s.ReconnectEnabled = true;
+            Task<TcpClient> a2 = listener.AcceptTcpClientAsync();
+            await s.ReconnectAsync();
+            using TcpClient second = await a2.WaitAsync(TimeSpan.FromSeconds(5));
+            Task<TcpClient> a3 = listener.AcceptTcpClientAsync();
+            second.Close();                                   // dropped again: it retries by itself
+            using TcpClient third = await a3.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { await s.DisposeAsync(); listener.Stop(); }
+    }
+
+    [Fact]
+    public void Auto_reconnect_is_on_unless_a_layer_says_otherwise_and_the_deepest_wins()
+    {
+        static bool On(params bool?[] layers) => Scrye.Core.Profiles.ProfileResolver.Resolve(
+            layers.Select(v => new Scrye.Core.Profiles.ProfileLayer { AutoReconnect = v }).ToArray()).World.AutoReconnect;
+        Assert.True(On(null, null));
+        Assert.False(On(false, null));
+        Assert.True(On(false, true));
+        Assert.False(On(null, false));
+    }
+
+    [Fact]
     public async Task Reconnect_after_the_connection_dropped_and_nothing_retried()
     {
         (TcpListener listener, int port) = Listen();

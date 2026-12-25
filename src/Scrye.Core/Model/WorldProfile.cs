@@ -33,6 +33,10 @@ public sealed class WorldProfile
     /// via the layer's PasswordRef. NEVER serialized — this type is runtime data.</summary>
     public string Password { get; set; } = "";
 
+    /// <summary>Connect again by itself when the connection drops (and then log in again, when
+    /// auto-login is set up). Off leaves the tab down until Reconnect is pressed.</summary>
+    public bool AutoReconnect { get; set; } = true;
+
     /// <summary>Accept MXP (telnet option 91: clickable links + inline markup) when the
     /// server offers it. Harmless when the server doesn't — negotiation-gated.</summary>
     public bool EnableMxp { get; set; } = true;

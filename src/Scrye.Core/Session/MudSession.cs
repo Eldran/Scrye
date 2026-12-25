@@ -123,8 +123,28 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
 
     /// <summary>Backoff schedule used when a live connection drops. Tune before connecting.</summary>
     public ReconnectPolicy ReconnectPolicy => _reconnect;
-    /// <summary>When true (default), a dropped connection triggers automatic reconnect with backoff.</summary>
-    public bool ReconnectEnabled { get; set; } = true;
+    /// <summary>When true (default), a dropped connection triggers automatic reconnect with
+    /// backoff. Starts as the profile's <see cref="WorldProfile.AutoReconnect"/>; switching it off
+    /// also stops a retry already under way. Safe from any thread.</summary>
+    public bool ReconnectEnabled
+    {
+        get => _reconnectEnabled;
+        set
+        {
+            if (_reconnectEnabled == value) return;
+            _reconnectEnabled = value;
+            if (value) return;                 // on: from the next drop
+            bool retrying;
+            lock (_reconnectLock)
+            {
+                retrying = _reconnectTask is { IsCompleted: false };
+                _reconnectCts?.Cancel();
+            }
+            if (retrying) _mailbox.Writer.TryWrite(new SessionMessage.SystemNotice(
+                "[reconnect] stopped - automatic reconnect was switched off"));
+        }
+    }
+    private volatile bool _reconnectEnabled = true;
 
     public Action<string, IReadOnlyList<string>>? ScriptDispatcher { get; set; }
     public Action<string>? ScriptExecutor { get; set; }
@@ -216,6 +236,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     public MudSession(WorldProfile profile)
     {
         Profile = profile;
+        _reconnectEnabled = profile.AutoReconnect;
         _encoding = profile.ResolveEncoding();
         _decoder = _encoding.GetDecoder();
         _ansi = new AnsiParser();
@@ -1529,6 +1550,9 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
                     _reconnectAttempt = 0;
                     _reconnectGaveUp = false;
                 }
+                if (!ReconnectEnabled && !_userClosing)
+                    _mailbox.Writer.TryWrite(new SessionMessage.SystemNotice(
+                        "[reconnect] automatic reconnect is off - Reconnect or .reconnect connects again"));
                 MaybeReconnect();
                 break;
             // Disconnecting is transient — no event.

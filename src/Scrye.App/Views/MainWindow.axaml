@@ -1438,6 +1438,9 @@
                                     <TextBlock Text="Password (auto-login, optional)" />
                                     <TextBox Text="{Binding Editor.Password}" PasswordChar="●"
                                              PlaceholderText="{Binding Editor.PasswordHint}" />
+                                    <CheckBox Content="Reconnect automatically when the connection drops"
+                                              IsChecked="{Binding Editor.AutoReconnect}"
+                                              ToolTip.Tip="On: Scrye connects again by itself, and logs in again when auto-login is filled in. Off: the tab stays down until you press Reconnect. Set on a MUD it covers its accounts and characters, unless one of them is set differently." />
                                     <TextBlock Text="Encoding" />
                                     <TextBox Text="{Binding Editor.Encoding}" />
                                     <TextBlock Text="Terminal type (blank = Scrye / XTERM / MTTS)" />

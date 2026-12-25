@@ -88,6 +88,10 @@ public sealed class ProfileLayer
     /// back: 0 is never, anything else is clamped to 10..60. Null inherits, then defaults to 0.</summary>
     public int? AntiIdleAwayMinutes { get; set; }
 
+    /// <summary>Connect again by itself after a drop. Null inherits, then defaults to on; see
+    /// <see cref="Scrye.Core.Model.WorldProfile.AutoReconnect"/>.</summary>
+    public bool? AutoReconnect { get; set; }
+
     /// <summary>Start a transcript automatically on connect. Null inherits; see
     /// <see cref="Scrye.Core.Model.WorldProfile.AutoLog"/>. Set it on a Character layer to log
     /// that character's sessions only.</summary>

@@ -455,7 +455,8 @@ public sealed class MainWindowViewModel : ViewModelBase
         OpenQuickConnectCommand = new RelayCommand(() => QuickConnectOpen = true);
         CancelQuickConnectCommand = new RelayCommand(() => QuickConnectOpen = false);
         NewMudCommand = new RelayCommand(() =>
-            Editor = new WorldEditorViewModel("New MUD", null, isNew: true, LayerKind.Mud));
+            Editor = new WorldEditorViewModel("New MUD", null, isNew: true, LayerKind.Mud,
+                                              inheritedAutoReconnect: InheritedAutoReconnect(null, null)));
         AddAccountCommand = new RelayCommand(AddAccount);
         AddCharacterCommand = new RelayCommand(AddCharacter);
         EditNodeCommand = new RelayCommand(EditNode);
@@ -504,7 +505,8 @@ public sealed class MainWindowViewModel : ViewModelBase
     {
         if (SelectedNode is null) return;   // any node identifies its MUD
         Editor = new WorldEditorViewModel("New Account", null, isNew: true,
-                                          LayerKind.Account, parentMud: SelectedNode.Mud);
+                                          LayerKind.Account, parentMud: SelectedNode.Mud,
+                                          inheritedAutoReconnect: InheritedAutoReconnect(SelectedNode.Mud, null));
     }
 
     private void AddCharacter()
@@ -518,7 +520,20 @@ public sealed class MainWindowViewModel : ViewModelBase
             _ => null,
         };
         Editor = new WorldEditorViewModel("New Character", null, isNew: true,
-                                          LayerKind.Character, parentMud: SelectedNode.Mud, parentAccount: account);
+                                          LayerKind.Character, parentMud: SelectedNode.Mud, parentAccount: account,
+                                          inheritedAutoReconnect: InheritedAutoReconnect(SelectedNode.Mud, account));
+    }
+
+    /// <summary>Auto-reconnect as the layers ABOVE a node have it: global only (no MUD), the MUD,
+    /// or the account. On when those cannot be read - the form then opens as a fresh one would.</summary>
+    private bool InheritedAutoReconnect(string? mud, string? account)
+    {
+        try
+        {
+            if (mud is null) return _store.LoadGlobal().AutoReconnect ?? true;
+            return (account is null ? _store.ResolveMud(mud) : _store.ResolveAccount(mud, account)).World.AutoReconnect;
+        }
+        catch (System.Exception ex) when (IsLoadProblem(ex)) { return true; }
     }
 
     /// <summary>A profile file that will not load (damaged JSON, a locked file) is said, not
@@ -549,11 +564,14 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             Editor = n.Kind switch
             {
-                LayerKind.Mud => new WorldEditorViewModel(n.Name, _store.LoadMud(n.Name), isNew: false, LayerKind.Mud),
+                LayerKind.Mud => new WorldEditorViewModel(n.Name, _store.LoadMud(n.Name), isNew: false, LayerKind.Mud,
+                                                          inheritedAutoReconnect: InheritedAutoReconnect(null, null)),
                 LayerKind.Account => new WorldEditorViewModel(n.Name, _store.LoadAccount(n.Mud, n.Name), isNew: false,
-                                                              LayerKind.Account, parentMud: n.Mud),
+                                                              LayerKind.Account, parentMud: n.Mud,
+                                                              inheritedAutoReconnect: InheritedAutoReconnect(n.Mud, null)),
                 _ => new WorldEditorViewModel(n.Name, _store.LoadCharacter(n.Mud, n.Account, n.Name), isNew: false,
-                                              LayerKind.Character, parentMud: n.Mud, parentAccount: n.Account),
+                                              LayerKind.Character, parentMud: n.Mud, parentAccount: n.Account,
+                                              inheritedAutoReconnect: InheritedAutoReconnect(n.Mud, n.Account)),
             };
         }
         catch (System.Exception ex) when (IsLoadProblem(ex))

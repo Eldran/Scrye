@@ -68,6 +68,7 @@ public static class ProfileResolver
             if (layer.AntiIdleSeconds is not null) antiIdleSeconds = layer.AntiIdleSeconds.Value;
             if (layer.AntiIdleAwayMinutes is not null) antiIdleAway = layer.AntiIdleAwayMinutes.Value;
             if (layer.RelayChannels is not null) world.RelayChannels = layer.RelayChannels;
+            if (layer.AutoReconnect is not null) world.AutoReconnect = layer.AutoReconnect.Value;
             if (layer.AutoLog is not null) world.AutoLog = layer.AutoLog.Value;
             if (layer.AutoLogFormat is not null) world.AutoLogFormat = layer.AutoLogFormat;
 

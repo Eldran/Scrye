@@ -1256,6 +1256,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     public void ReloadRules(EffectiveProfile eff)
     {
         _session.ReloadAutomation(eff);
+        _session.ReconnectEnabled = eff.World.AutoReconnect;   // ticked or unticked in the form: takes hold now
         LoadMacros(eff.Macros);   // keybindings re-resolve with the rest of the cascade
         Sequence.SetAvailable(eff.Sequences.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n)));
     }

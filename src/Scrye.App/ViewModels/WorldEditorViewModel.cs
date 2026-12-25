@@ -104,6 +104,13 @@ public sealed class WorldEditorViewModel : ViewModelBase
     private string _terminalType = "";
     public string TerminalType { get => _terminalType; set => SetField(ref _terminalType, value); }
 
+    /// <summary>Connect again by itself after a drop. The form shows what is in EFFECT, so on an
+    /// account or character that says nothing itself this is the MUD's choice; only a value that
+    /// differs from the inherited one is stored.</summary>
+    private bool _autoReconnect;
+    private readonly bool _inheritedAutoReconnect;
+    public bool AutoReconnect { get => _autoReconnect; set => SetField(ref _autoReconnect, value); }
+
     /// <summary>Write a transcript automatically whenever this world connects.</summary>
     private bool _autoLog;
     public bool AutoLog { get => _autoLog; set => SetField(ref _autoLog, value); }
@@ -174,7 +181,8 @@ public sealed class WorldEditorViewModel : ViewModelBase
 
     public WorldEditorViewModel(string name, ProfileLayer? layer, bool isNew,
                                 LayerKind kind = LayerKind.Mud,
-                                string? parentMud = null, string? parentAccount = null)
+                                string? parentMud = null, string? parentAccount = null,
+                                bool inheritedAutoReconnect = true)
     {
         IsNew = isNew;
         OriginalName = name;
@@ -197,6 +205,8 @@ public sealed class WorldEditorViewModel : ViewModelBase
         _enableMsp = _layer.EnableMsp ?? true;   // on by default; !!SOUND lines are unambiguous
         _terminalType = _layer.TerminalType ?? "";
         _relayChannels = _layer.RelayChannels ?? "";   // blank = inherit (resolves to "Tell")
+        _inheritedAutoReconnect = inheritedAutoReconnect;
+        _autoReconnect = _layer.AutoReconnect ?? inheritedAutoReconnect;
         _autoLog = _layer.AutoLog ?? false;
         _autoLogHtml = (_layer.AutoLogFormat ?? "").StartsWith("htm", StringComparison.OrdinalIgnoreCase);
 
@@ -319,6 +329,7 @@ public sealed class WorldEditorViewModel : ViewModelBase
         // shallower layer cannot un-say — an empty string would read as "inherit" on reload.
         // Off is the inherited default, so only an explicit ON is stored; the format only
         // matters when logging is on, so it is not written otherwise.
+        _layer.AutoReconnect = AutoReconnect == _inheritedAutoReconnect ? null : AutoReconnect;
         _layer.AutoLog = AutoLog ? true : null;
         _layer.AutoLogFormat = AutoLog ? (AutoLogHtml ? "html" : "text") : null;
         _layer.RelayChannels = string.IsNullOrWhiteSpace(RelayChannels)
