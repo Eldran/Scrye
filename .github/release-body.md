@@ -63,7 +63,8 @@ if something is off. Text-to-speech and saved auto-login passwords do not work o
 
 The plugins for [3Scapes](https://www.3scapes.org/) come with Scrye:
 
-- **Getting around:** the 3S Map automapper, 3S Farmer, 3S Stepper and 3S Chaos Sea.
+- **Getting around:** the 3S Map automapper, 3S Farmer, 3S Stepper, 3S Chaos Sea and
+  3S Warfields.
 - **Guild HUDs:** Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage,
   Necromancer, Shaman and Viking, plus one for a hired mercenary.
 - **Everyday:** 3S Chat, 3S Vitals, 3S Crafting, the 3S Compendium hunting log and 3S Corpses.
