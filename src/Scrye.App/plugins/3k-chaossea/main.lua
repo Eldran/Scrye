@@ -141,7 +141,7 @@ local notify_on = scrye.store.get("notify") ~= "0"
 
 local function publish_notify_state()
   scrye.setState(P .. "notify",
-    string.format("Bot pauses & finds\tgoal found / wimpy pause / out of rooms\t%s\tcs notify %s",
+    string.format("Bot pauses & finds\tgoal found / wimpy pause / out of rooms\t%s\tcsc notify %s",
       notify_on and "on" or "off", notify_on and "off" or "on"))
 end
 
@@ -1235,7 +1235,7 @@ function cs_interface(args)
     note("  csc leave              walk back to 0 0 0")
     note("  csc reset              wipe map        (map lives in the HUD panel)")
     note("  csc set/find <x> <y> <z>")
-    note("  csc kill <name>        cs exclude <mob long name>")
+    note("  csc kill <name>        csc exclude <mob long name>")
     note("  csc goal <word>        stop + open it when seen (default: cask)")
     note("  csc delay <secs>       pause after killing blows (default 2.5s)")
     note("  csc rest <seid> [secs] rest when Seid drops below <seid> (0 = off)")

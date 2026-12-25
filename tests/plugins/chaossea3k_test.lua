@@ -2,7 +2,7 @@
 --
 -- The plugin had no harness before 21 Dec 2026, when its status lines became a drawn heading
 -- and tiles on a Scrye with plugin API 1.26. This one loads the real plugin on an older host
--- and on a 1.26 host and holds the panel and the states behind it; the walking and mapping
+-- and on a 1.26 host and holds the panel and the states behind it, and the Companion's notify switch; the walking and mapping
 -- are not exercised here.
 --
 --   lua5.4 chaossea3k_test.lua      (from anywhere; tests/plugins/run.sh runs them all, as CI does)
@@ -64,6 +64,23 @@ check(#tiles == 6 and tiles[1] == "Pos\t0,0" and tiles[2] == "Level\t1" and tile
 check(tiles[6] == "Sea timer\tnone\tdim", "1.26: with no sea entered the timer tile says none (" .. tostring(tiles[6]) .. ")")
 check(tostring(state[P .. "status"]):find("^OFF") ~= nil and tostring(state[P .. "stats"]):find("^0,0  level 1") ~= nil,
       "1.26: the plain status and position are still written")
+
+-- 3. the Companion panel's notify switch (1.4.1): the command on the row is this plugin's
+-- own - it said "cs notify", which is the GMCP bot's - and running it flips the row
+local function notify_row() return tostring(state[P .. "notify"]):match("\t(%a+)\t([^\t]+)$") end
+local function run(cmd)
+  local arg = cmd:match("^csc%s+(.*)$")
+  if not arg then return false end
+  for _, a in ipairs(aliases) do if a.pattern:find("^csc", 1, true) then a.run(arg) ; return true end end
+  return false
+end
+local on, cmd = notify_row()
+check(on == "on" and cmd == "csc notify off", "notify: on by default, the switch sends csc notify off (" .. tostring(cmd) .. ")")
+check(run(cmd or ""), "notify: the command is taken by this plugin's own alias")
+on, cmd = notify_row()
+check(on == "off" and cmd == "csc notify on", "notify: it is off now, and the switch turns it on again (" .. tostring(on) .. ", " .. tostring(cmd) .. ")")
+printed = {} ; for _, a in ipairs(aliases) do if a.pattern:find("^csc", 1, true) then a.run("") end end
+check(not table.concat(printed, "\n"):find("%f[%w]cs %l"), "help: no line names the GMCP bot's cs")
 
 print(string.format("chaossea3k_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
