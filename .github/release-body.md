@@ -21,8 +21,7 @@
 |---|---|---|
 | **Windows 10/11 (x64)** | `Scrye-{{VERSION}}-win-x64.zip` | Unzip anywhere, run `Scrye.App.exe` |
 | **Linux (x64)** | `Scrye-{{VERSION}}-linux-x64.tar.gz` | `tar -xzf` it, run `./Scrye.App` |
-| **Mac, Apple silicon (M1 or newer)** | `Scrye-{{VERSION}}-osx-arm64.dmg` | Open it, drag Scrye to Applications |
-| **Mac, Intel** | `Scrye-{{VERSION}}-osx-x64.dmg` | Open it, drag Scrye to Applications |
+| **Mac (Apple silicon and Intel)** | `Scrye-{{VERSION}}-macos.dmg` | Open it, drag Scrye to Applications |
 
 All of them are **self-contained** — no .NET install, no runtime, nothing to set up. Settings
 and profiles are written to your user profile, not the program folder, so you can delete the

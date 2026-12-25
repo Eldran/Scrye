@@ -3,13 +3,20 @@
 # it is still running 10 seconds after that with nothing in its crash log. Used by the release
 # workflow. Needs Xcode's command line tools (for has-window.swift).
 #
-#     packaging/macos/smoke-test.sh dist/Scrye-v1.22.0-osx-arm64.dmg [screenshot.png]
+#     packaging/macos/smoke-test.sh dist/Scrye-v1.22.0-macos.dmg arm64 [screenshot.png]
+#     packaging/macos/smoke-test.sh dist/Scrye-v1.22.0-macos.dmg x86_64 [screenshot.png]
+#
+# The app holds a Scrye for each kind of Mac; the second word says which one to try. On an
+# Apple silicon Mac x86_64 needs Rosetta, and an Intel Mac can only try x86_64.
 #
 # It cannot see what Gatekeeper says to someone who downloaded the file: that is only asked
 # about files a browser marked as downloaded.
 set -euo pipefail
 
-dmg=${1:?usage: smoke-test.sh file.dmg [screenshot.png]}
+usage="usage: smoke-test.sh file.dmg arm64|x86_64 [screenshot.png]"
+dmg=${1:?$usage}
+arch=${2:?$usage}
+case "$arch" in arm64) expected=Scrye-arm64 ;; x86_64) expected=Scrye-x64 ;; *) echo "$usage" >&2; exit 1 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 pid=
@@ -31,7 +38,7 @@ codesign --verify --deep --strict "$work/Scrye.app"
 # itself goes by the second name. Crash logs are looked for in the real one too, in case.
 touch "$work/started"
 support="$HOME/Library/Application Support/Scrye"
-HOME=$work/home CFFIXED_USER_HOME=$work/home "$work/Scrye.app/Contents/MacOS/Scrye.App" > "$work/output.txt" 2>&1 &
+HOME=$work/home CFFIXED_USER_HOME=$work/home arch "-$arch" "$work/Scrye.app/Contents/MacOS/Scrye" > "$work/output.txt" 2>&1 &
 pid=$!
 
 # Running is not enough: a first version of this test passed while the Dock icon was still
@@ -48,9 +55,14 @@ done
 sleep 10
 
 kill -0 "$pid" 2>/dev/null || { ok=no; echo "Scrye is not running any more." >&2; pid=; }
+if [ -n "$pid" ]; then
+    # The path itself, because a title could be cut short.
+    running=$(ps -ww -p "$pid" -o comm=)
+    [ "$(basename "$running")" = "$expected" ] || { ok=no; echo "Expected $expected, but this runs: $running" >&2; }
+fi
 crash=$(find "$work/home" "$support" -name 'crash-*.log' -newer "$work/started" 2>/dev/null | head -1 || true)
 [ -z "$crash" ] || { ok=no; echo "Scrye wrote a crash log:" >&2; cat "$crash" >&2; }
-[ -z "${2:-}" ] || screencapture -x "$2" || echo "No screenshot: this session has no screen."
+[ -z "${3:-}" ] || screencapture -x "$3" || echo "No screenshot: this session has no screen."
 cat "$work/output.txt"
 [ "$ok" = yes ] || exit 1
-echo "Scrye opened its window and kept running."
+echo "$expected opened its window and kept running."

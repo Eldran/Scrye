@@ -30,7 +30,7 @@ $publishDir = Join-Path $root "src/Scrye.App/bin/publish/$Rid"
 $distDir    = Join-Path $root 'dist'
 
 if ($Rid.StartsWith('osx')) {
-    throw "A Mac app cannot be made on Windows. Run packaging/macos/make-app.sh $Rid on a Mac, or start the Release workflow on GitHub."
+    throw "A Mac app cannot be made on Windows. Run packaging/macos/make-app.sh on a Mac, or start the Release workflow on GitHub."
 }
 
 if (-not (Test-Path $profileXml)) {

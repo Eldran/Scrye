@@ -9,7 +9,7 @@
     <key>CFBundleIdentifier</key>
     <string>io.github.eldran.scrye</string>
     <key>CFBundleExecutable</key>
-    <string>Scrye.App</string>
+    <string>Scrye</string>
     <key>CFBundleIconFile</key>
     <string>Scrye</string>
     <key>CFBundlePackageType</key>

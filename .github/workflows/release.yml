@@ -53,9 +53,8 @@ jobs:
             rid: win-x64
           - os: ubuntu-latest
             rid: linux-x64
-          # Both Mac builds in one job, because GitHub is often short of Macs and one is
-          # easier to get than two. It is an Apple silicon runner: nothing here compiles
-          # native code, so the Intel build comes out the same there.
+          # One Mac makes the app for both kinds. It is an Apple silicon runner, which can
+          # start the Intel half too, under Rosetta.
           - os: macos-latest
             rid: osx
 
@@ -126,53 +125,38 @@ jobs:
           tar -czf "dist/Scrye-${{ steps.v.outputs.version }}-${{ matrix.rid }}.tar.gz" \
             -C "src/Scrye.App/publish/${{ matrix.rid }}" .
 
-      # The Mac steps. Each build is made, started and uploaded on its own conditions, so one
-      # going wrong turns the job red without hiding how the other did.
+      # The Mac steps. One .dmg with one app in it, for both kinds of Mac.
       #
-      # Scrye is not developed or played on a Mac, so a build has to prove it opens a window
-      # before it is uploaded. overwrite is for "Re-run failed jobs", which does both again.
-      - name: "Mac, Apple silicon: build the .dmg"
-        id: build_arm64
+      # Scrye is not developed or played on a Mac, so the app has to prove that it opens a
+      # window, once as each kind, before it is uploaded. The second is tried even when the
+      # first goes wrong, to see how both did. overwrite is for "Re-run failed jobs".
+      - name: "Mac: build the .dmg"
+        id: build_mac
         if: runner.os == 'macOS'
-        run: bash packaging/macos/make-app.sh osx-arm64 "${{ steps.v.outputs.version }}"
+        run: bash packaging/macos/make-app.sh "${{ steps.v.outputs.version }}"
 
-      - name: "Mac, Apple silicon: start it"
+      - name: "Mac: start it on Apple silicon"
         id: start_arm64
-        if: ${{ !cancelled() && steps.build_arm64.outcome == 'success' }}
-        run: bash packaging/macos/smoke-test.sh dist/Scrye-*-osx-arm64.dmg screenshot-osx-arm64.png
+        if: ${{ !cancelled() && steps.build_mac.outcome == 'success' }}
+        run: bash packaging/macos/smoke-test.sh dist/Scrye-*-macos.dmg arm64 screenshot-arm64.png
 
-      - name: "Mac, Apple silicon: upload"
-        if: ${{ !cancelled() && steps.start_arm64.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: Scrye-osx-arm64
-          path: dist/Scrye-*-osx-arm64.dmg
-          retention-days: 7
-          if-no-files-found: error
-          overwrite: true
-
-      - name: "Mac, Intel: build the .dmg"
-        id: build_x64
-        if: ${{ !cancelled() && runner.os == 'macOS' && steps.v.outcome == 'success' }}
-        run: bash packaging/macos/make-app.sh osx-x64 "${{ steps.v.outputs.version }}"
-
-      - name: "Mac, Intel: start it"
+      - name: "Mac: start it as on an Intel Mac"
         id: start_x64
-        if: ${{ !cancelled() && steps.build_x64.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build_mac.outcome == 'success' }}
         # Under Rosetta, where the runner has it.
         run: |
           if ! arch -x86_64 /usr/bin/true; then
-            echo "::warning::No Rosetta on this runner, so the Intel build was not started."
+            echo "::warning::No Rosetta on this runner, so the Intel half was not started."
             exit 0
           fi
-          bash packaging/macos/smoke-test.sh dist/Scrye-*-osx-x64.dmg screenshot-osx-x64.png
+          bash packaging/macos/smoke-test.sh dist/Scrye-*-macos.dmg x86_64 screenshot-x64.png
 
-      - name: "Mac, Intel: upload"
-        if: ${{ !cancelled() && steps.start_x64.outcome == 'success' }}
+      - name: "Mac: upload"
+        if: ${{ !cancelled() && steps.start_arm64.outcome == 'success' && steps.start_x64.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: Scrye-osx-x64
-          path: dist/Scrye-*-osx-x64.dmg
+          name: Scrye-macos
+          path: dist/Scrye-*-macos.dmg
           retention-days: 7
           if-no-files-found: error
           overwrite: true
