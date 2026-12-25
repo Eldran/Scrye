@@ -2549,7 +2549,8 @@ back to camp and one for Stop, and a
 click on the map walks to that square, or to the unit on it (that walk ends when you are there, or
 when the unit is gone). The walker reads `warmap` as it goes, without showing it on your screen,
 and goes round walls, water and other enemy units where it can. One square of the map is 2 x 2
-rooms, so it may look through a square before it finds the unit marked there.
+rooms on some fields and a single room on others; the plugin works out which from your steps
+*(0.5.1)*. Where it is 2 x 2 it may look through a square before it finds the unit marked there.
 Since the units move, the map is read again as soon as a room is finished, and when the room it
 came to for a unit is empty. When nothing is marked it goes looking *(0.4.0)*: at anybody in sight
 who is not one of your units, where the scouts on the `[Warfields]` line say, towards the enemy's
@@ -2570,6 +2571,10 @@ theirs)*, then over the ground it has not seen. That is how a scattered regiment
   early strikes you from the battle's rolls.
 - **Colours** *(0.4.0)*. When you take a regiment's colour, **Walk and fight** finishes the room,
   carries the colour to the room you came in by, sends `plant colour` and goes back to the fight.
+  It does not stop to fight on the way *(0.5.1)*, unless they do not let it by, and a target you
+  clicked before you took the colour waits until it is planted. A colour is planted in the room
+  named as your army's camp and in no other; if that is not where it was thought to be, the plugin
+  looks for it round about, and tells you when it cannot plant.
   (You can carry one at a time: a second is lost.) **Walk** only reminds you.
 - When the battle is decided it finishes the room and stops.
 - It stops, and tells you, when your wimpy carries you off, when it cannot get on, and when the

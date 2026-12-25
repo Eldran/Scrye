@@ -17,7 +17,7 @@
 --   * The [Warfields] news line is plain text, not on the channel feed.
 --
 -- NOT SEEN YET, and so not built or only guessed at - each marked UNSEEN where it is used:
---   what 'plant colour' answers, a battle lost, ranks past "Stranger". Volleys, charges and
+--   a battle lost, ranks past "Stranger". Volleys, charges and
 --   guns making ready have been seen; nothing is done about them.
 -- The map's ground colours (cyan yours, red the enemy's) are colour codes on the line and
 -- do not reach a trigger, which sees its text; the units' marks do.
@@ -29,6 +29,18 @@
 --   * strength and morale are read by their columns, so a state of two words stays whole
 --   * the colour tokens are the client's own (success / warning)
 --   * on a Scrye with plugin API 1.26 the tabs are drawn, and the map is a grid of tiles
+--
+-- 0.5.1 (25 Dec 2026): a taken colour goes home. 'wf fight' attacked everyone it met on the way with
+--   it; now it finishes the room, walks past the rest, plants, and only then fights on (it fights
+--   on the way when they do not let it by). A target you clicked before the colour was taken waits
+--   for it. From Goran's log of Fredericksburg:
+--   * one square of the map is one room there, and 2 x 2 at Fushimi and Fort Wagner: every way was
+--     worked out on a field twice its size. The steps between two maps now tell which it is.
+--   * a colour is planted in one room only, the camp by name, and the game says so elsewhere
+--   * 'warstatus' breaks the line about the colour anywhere ("...division. Plant it / in your camp")
+--   * "You cannot go east." is a step not taken: it was counted, and put the camp in the wrong place
+--   * the colour planted in the camp was read as a soldier, of the regiment it was taken from
+--   * your own units on the move drew the walker off its way to the enemy
 --
 -- 0.5.0 (25 Dec 2026): what wins a battle, on the Battle tab: the rule for all of them, and your
 --   side's task from the battle's briefing ('battles <number>'), which is read and kept.
@@ -54,8 +66,8 @@
 -- 0.3.0 (25 Dec 2026), from Eldran's log and captures of Fushimi Castle and Goran's of Fort Wagner:
 --   * the plugin walks the field: 'wf walk' goes to the enemy and leaves the fighting to you,
 --     'wf fight' goes and fights, a click on the map goes there. See "the walker" below.
---   * a fact that makes it possible: ONE SQUARE OF warmap IS 2 x 2 ROOMS. Every map in that
---     log agrees with it, room by room, and with no other size.
+--   * a fact that makes it possible: one square of warmap is 2 x 2 rooms at Fushimi. Every map
+--     in that log agrees with it, room by room. (Not on every field: see W.scale, 0.5.1.)
 --   * an army is not always called what its side is: "The West" fields "A Western ashigaru",
 --     "Tokugawa" fields "An Oda-Tokugawa ashigaru". See side_of.
 --   * the news line is "[Warfields]: ..."; five more kinds of ground (wall, breach, ...)
@@ -223,6 +235,7 @@ local COLOUR = { ["Standard-bearer"] = true, ["Ensign"] = true }
 -- One Room.Contents monster as a soldier: who, the regiment, and what he is to it.
 local function soldier(name, count)
   name = S(name)
+  if name:find("^The taken .-colour of ") then return nil end          -- the one planted in the camp
   local who, army = name:match("^(.-), commander of the (.+) army$")
   if who then return { who = who, unit = "", army = army, role = "commander", count = count } end
   local w, unit = name:match("^(.-) of (.+)$")
@@ -271,7 +284,7 @@ local function read_status(body)
     local line = rtrim(raw)
     local t = trim(line)
     if t == "" then
-      if mode == "sides" then mode = nil end
+      if mode == "sides" or mode == "carry" then mode = nil end
     elseif not b.name and t:find("%(.+%)$") then
       b.name, b.size, b.hard = t:match("^(.-)%s*%(([^,]+),%s*([^)]+)%)$")
       if not b.name then b.name = t end
@@ -284,10 +297,11 @@ local function read_status(body)
       if n then b.sides[#b.sides + 1] = { name = n, players = tonumber(pl), sectors = tonumber(se), colours = tonumber(co) } end
     elseif t:find("^%[[=|%-%s<>#]*%]$") then
       b.bar = t
-    elseif t:find("^You carry the taken ") then
-      b.carry = t:match(" colour of (.-)%.?$")
-    elseif t:find("^Plant it in your camp") then
-      b.camp = t:match("about (.-)%.?$")
+    elseif t:find("^You carry the taken ") or mode == "carry" then      -- two sentences, broken anywhere
+      b.carrying = (mode == "carry" and b.carrying .. " " or "") .. t
+      mode = "carry"
+      b.carry = trim(((b.carrying:match(" colour of (.*)$") or ""):gsub("%.? Plant.*$", ""):gsub("%.$", "")))
+      b.camp = b.carrying:match(" Plant it in your camp, about (.-)%.?$")
     elseif t:find("^The scale: ") then
       b.scale = t:match("^The scale: (.-)%.?$")
     elseif t:find(": %d+ regiments? still in the field") then
@@ -877,7 +891,7 @@ end
 -- or unit you clicked.
 --
 -- WHERE WE ARE. All field rooms share one number, so the place is worked out: a square of the
--- whole-field map is 2 x 2 rooms, which leaves four rooms the X may mean; each step and each
+-- whole-field map is one room, or 2 x 2 of them (W.scale), which leaves four rooms the X may mean; each step and each
 -- map after it, and the exits against the walls, strike some out. `POS` is the list still
 -- standing, counted in rooms from the map's top left.
 --
@@ -908,7 +922,11 @@ local LONG = { north = "n", south = "s", west = "w", east = "e" }
 local BACK = { n = "s", s = "n", w = "e", e = "w" }
 local STEP_WAIT, SETTLE, MAP_AGE, MAP_WAIT, KILL_WAIT, SEEN_FOR, LOOK_EVERY = 4, 1, 15, 6, 4, 45, 12
 
-function W.square(p) return math.ceil(p.x / 2), math.ceil(p.y / 2) end
+-- Rooms to a side of one square. The map is made to fit the box: Fushimi and Fort Wagner, 10 squares
+-- wide, are 20 rooms; Fredericksburg, 16 wide, is 16. So a narrow map is a halved one - a guess, which
+-- the steps between two maps confirm or put right (W.gauge), and what they said is kept.
+W.scale, W.votes, W.trip = 2, 0, nil
+function W.square(p) return math.ceil(p.x / W.scale), math.ceil(p.y / W.scale) end
 function W.key(x, y) return x .. "," .. y end
 
 function W.glyph(cx, cy)
@@ -973,7 +991,7 @@ function W.refine()
     for d, v in pairs(DIRS) do
       local nx, ny = W.square({ x = p.x + v[1], y = p.y + v[2] })
       if nx == cx and ny == cy then fits = fits and ex[d] ~= nil          -- the same square: open
-      elseif W.wall(nx, ny) then fits = fits and ex[d] == nil end
+      elseif W.wall(nx, ny) or W.glyph(nx, ny) == nil then fits = fits and ex[d] == nil end
     end
     if fits then keep[#keep + 1] = p end
   end
@@ -996,6 +1014,7 @@ end
 -- disconnect and a restart. W.home = { name = the battle, at = the rooms it may be }
 function W.keep_home(home)
   W.home = home
+  if home then home.scale = home.scale or W.scale end
   local sq = nil
   if home and W.FULL and home.name == W.FULL.name then
     for i, p in ipairs(home.at) do
@@ -1006,7 +1025,7 @@ function W.keep_home(home)
   HOME_SQUARE = sq
   local L = {}
   for _, p in ipairs(home and home.at or {}) do L[#L + 1] = p.x .. "," .. p.y end
-  local text = home and (table.concat(L, ";") .. "|" .. home.name) or ""
+  local text = home and (home.scale .. ":" .. table.concat(L, ";") .. "|" .. home.name) or ""
   if text ~= W.home_saved then W.home_saved = text; scrye.store.set("home", text) end
 end
 function W.place_home()
@@ -1016,21 +1035,87 @@ function W.place_home()
   for _, p in ipairs(POS) do at[#at + 1] = { x = p.x - W.off.x, y = p.y - W.off.y } end
   W.keep_home({ name = W.FULL.name, at = at })
 end
+-- A colour is planted in one room only, "In the Union camp at Falmouth": next door the game says
+-- "Plant it in your own army's camp". So the name of the room you were sent to is kept as well.
+function W.keep_camp(name)
+  W.camp = S(name) ~= "" and name or nil
+  scrye.store.set("camp", S(name))
+end
+function W.in_camp()
+  local name = ROOM and S(ROOM.name) or ""
+  if not name:find(" camp") then return false end
+  return name == W.camp or ARMY_MINE[name:match("^In the (.-) camp") or ""] == true
+end
+function W.is_home(p)
+  for _, h in ipairs(W.home_rooms()) do if h.x == p.x and h.y == p.y then return true end end
+  return false
+end
+-- the rooms the camp may be: where it is known to be, less those that were not it, then round about
+function W.camp_rooms(g)
+  local home, out = W.home_rooms(), {}
+  for _, p in ipairs(home) do out[W.key(p.x, p.y)] = not g.no[W.key(p.x, p.y)] or nil end
+  if next(out) then return out end
+  for _, p in ipairs(home) do
+    for dx = -3, 3 do for dy = -3, 3 do
+      local k = W.key(p.x + dx, p.y + dy)
+      if not g.no[k] and not W.wall(W.square({ x = p.x + dx, y = p.y + dy })) then out[k] = true end
+    end end
+  end
+  return out
+end
 -- The steps since then say it to the room even while the map leaves two or four possible.
 function W.home_rooms()
   if W.off then return { { x = POS[1].x - W.off.x, y = POS[1].y - W.off.y } } end
   return W.home and W.home.name == W.FULL.name and W.home.at or {}
 end
 came_home = function()
-  W.colour, W.before, W.decided, W.check_colour, W.foe_word = nil, nil, nil, nil, nil
+  W.colour, W.before, W.decided, W.leave, W.foe_word = nil, nil, nil, nil, nil
   W.keep_home(nil)
-  W.off = { x = 0, y = 0 }
+  W.keep_camp(ROOM and ROOM.name)
+  W.off, W.fallen = { x = 0, y = 0 }, nil
+end
+
+-- could `rooms` steps along one axis have moved the X by `squares`, at k rooms to a square?
+function W.fits(rooms, squares, k)
+  for o = 0, k - 1 do if (o + rooms) // k == squares then return true end end
+  return false
+end
+function W.set_scale(k)
+  W.scale, W.votes, W.barred, POS = k, 0, {}, nil
+  if W.home and W.home.scale ~= k then W.keep_home(nil) end
+  if RUN then RUN.seen, RUN.swept, RUN.heads, RUN.far, RUN.about = {}, {}, {}, nil, nil end
+end
+-- the steps since the last map against how far the X went: twice the same objection, and it is so
+function W.gauge(m)
+  local t = W.trip
+  W.trip = { x = 0, y = 0, cx = m.x, cy = m.y }
+  if not t then return end
+  local sx, sy = m.x - t.cx, m.y - t.cy
+  if W.fits(t.x, sx, W.scale) and W.fits(t.y, sy, W.scale) then
+    if math.abs(t.x) + math.abs(t.y) >= 2 then W.votes = 0 end
+    return
+  end
+  local other = 3 - W.scale
+  -- neither: steps were miscounted, and with them the way back
+  if not (W.fits(t.x, sx, other) and W.fits(t.y, sy, other)) then W.off = nil return end
+  -- a map that came a step late is no objection
+  if other == 2 and math.max(math.abs(t.x - sx), math.abs(t.y - sy)) < 2 then return end
+  if other == 1 and math.max(math.abs(sx), math.abs(sy)) < 2 then return end
+  W.votes = W.votes + 1
+  if W.votes >= 2 then
+    W.set_scale(other)
+    scrye.store.set("scale." .. S(m.name), other)
+  end
 end
 
 on_whole_map = function(m)
   if not m.x then return end
-  if not W.FULL or W.FULL.name ~= m.name or #W.FULL.rows ~= #m.rows then W.ground, W.barred, POS = {}, {}, nil end
+  if not W.FULL or W.FULL.name ~= m.name or #W.FULL.rows ~= #m.rows then
+    W.ground, W.barred, W.trip, POS = {}, {}, nil, nil
+    W.set_scale(tonumber(scrye.store.get("scale." .. S(m.name))) or (#S(m.rows[1]) > 10 and 1 or 2))
+  end
   W.FULL = m
+  W.gauge(m)
   local marks = {}
   for _, u in ipairs(m.units) do marks[u.mark] = true end
   for cy, r in ipairs(m.rows) do
@@ -1045,7 +1130,7 @@ on_whole_map = function(m)
     if cx == m.x and cy == m.y then keep[#keep + 1] = p end
   end
   if #keep == 0 then
-    for dx = 0, 1 do for dy = 0, 1 do keep[#keep + 1] = { x = 2 * m.x - dx, y = 2 * m.y - dy } end end
+    for dx = 0, W.scale - 1 do for dy = 0, W.scale - 1 do keep[#keep + 1] = { x = W.scale * m.x - dx, y = W.scale * m.y - dy } end end
   end
   POS = keep
   W.refine()
@@ -1056,6 +1141,10 @@ on_whole_map = function(m)
   if RUN then RUN.map_tries = 0 end
 end
 
+function W.ask_status()
+  W.hush, W.borders, W.hush_to = W.now, 0, 3
+  scrye.send("warstatus")
+end
 local function ask_map()
   W.asked = W.now
   W.hush, W.borders, W.hush_to = W.now, 0, 3
@@ -1130,6 +1219,7 @@ end
 
 function W.moved(d)
   local v = DIRS[d]
+  if W.trip then W.trip.x, W.trip.y = W.trip.x + v[1], W.trip.y + v[2] end
   for _, p in ipairs(POS or {}) do p.x, p.y = p.x + v[1], p.y + v[2] end
   if W.off then W.off.x, W.off.y = W.off.x + v[1], W.off.y + v[2] end
   if RUN and RUN.backing then RUN.backing = nil; table.remove(W.trail)      -- a step back is not a new one
@@ -1143,7 +1233,7 @@ end
 arrived = function()
   while W.pending[1] and W.now - W.pending[1].at > STEP_WAIT do table.remove(W.pending, 1) end
   local step = table.remove(W.pending, 1)
-  if step then W.moved(step.dir) else POS, W.lost_off, W.off = nil, W.off, nil end      -- carried off: the next map tells where to
+  if step then W.moved(step.dir) else POS, W.lost_off, W.off, W.trip = nil, W.off, nil, nil end      -- carried off: the next map tells where to
   if MAP then MAP.walked = MAP.walked + 1; build_map() end
   W.prev, W.names = W.names or {}, {}
   for _, s in ipairs(HERE.list) do W.names[s.name] = true end
@@ -1164,6 +1254,20 @@ local function refused(d)
     RUN.fails = (RUN.fails or 0) + 1
     RUN.next = W.now + SETTLE
     if RUN.fails >= 8 then walk_stop("their line bars the way " .. d, true) end
+  end
+end
+
+-- "You cannot go east.": the step was not taken, yours or ours
+function W.no_way(d)
+  d = LONG[S(d):lower()] or S(d):lower()
+  for i, p in ipairs(W.pending) do if p.dir == d then table.remove(W.pending, i) break end end
+  if RUN and RUN.sent and RUN.sent.dir == d then
+    RUN.sent, RUN.backing = nil, nil
+    RUN.fails = (RUN.fails or 0) + 1
+    RUN.next = W.now + SETTLE
+    W.map_at = nil
+    if POS and #POS == 1 then W.barred[W.key(POS[1].x, POS[1].y) .. "," .. d] = true end
+    if RUN.fails >= 8 then walk_stop("cannot get on, last try " .. d, true) end
   end
 end
 
@@ -1201,6 +1305,7 @@ local function marched() if on_field then W.stale = true end end
 -- on or off the field: nothing known of the place holds any more
 room_changed = function()
   W.off, W.lost_off, W.scout, W.los, W.part = nil, nil, nil, nil, nil
+  W.trip = nil
   POS, W.pending, W.trail, W.map_at, W.asked, W.hush, W.borders = nil, {}, {}, nil, nil, nil, nil
   W.prev, W.names, W.stale, W.look, W.listed_at = {}, {}, false, nil, nil
   if not on_field and RUN then walk_stop("you are off the field") end
@@ -1216,6 +1321,7 @@ end
 local function on_command(text)
   local d = trim(text):lower()
   d = LONG[d] or d
+  if d == "plant colour" then W.planting = W.now end
   if DIRS[d] and on_field then W.pending[#W.pending + 1] = { dir = d, at = W.now } end
 end
 
@@ -1342,7 +1448,8 @@ function W.route(from, goals, enemy)
 end
 
 function W.rooms_of(cx, cy, into)
-  for dx = 0, 1 do for dy = 0, 1 do into[W.key(2 * cx - dx, 2 * cy - dy)] = true end end
+  local k = W.scale
+  for dx = 0, k - 1 do for dy = 0, k - 1 do into[W.key(k * cx - dx, k * cy - dy)] = true end end
 end
 
 -- The squares enemy units stand on; one whose letter is nowhere on the map is under the X,
@@ -1423,7 +1530,7 @@ function W.unswept(since, near)
   for cy, r in ipairs(W.FULL.rows) do
     for cx = 1, #r do
       local g = W.glyph(cx, cy)
-      if g ~= "=" and g ~= "~" and (not near or (math.abs(2 * cx - 0.5 - near.x) <= 4 and math.abs(2 * cy - 0.5 - near.y) <= 4)) then
+      if g ~= "=" and g ~= "~" and (not near or (math.abs((cx - 0.5) * W.scale + 0.5 - near.x) <= 4 and math.abs((cy - 0.5) * W.scale + 0.5 - near.y) <= 4)) then
         local mine, any = {}, false
         W.rooms_of(cx, cy, mine)
         for k in pairs(mine) do
@@ -1453,14 +1560,26 @@ function W.far_side()
   return best
 end
 
+function W.by_own(k)
+  local x, y = k:match("^(-?%d+),(-?%d+)$")
+  local cx, cy = W.square({ x = tonumber(x), y = tonumber(y) })
+  for dy = -1, 1 do
+    local r = W.FULL.rows[cy + dy] or ""
+    for dx = math.max(-1, 1 - cx), 1 do
+      local ch = r:sub(cx + dx, cx + dx)
+      if ch ~= "X" and ch:find("%u") then return true end
+    end
+  end
+  return false
+end
+
 local LOOKING = "looking for them"
 -- the rooms to make for, whether anything is marked, and what we are doing
 function W.goals()
   local g = RUN.goal
   local rooms = {}
   if g and g.camp then
-    for _, p in ipairs(W.home_rooms()) do rooms[W.key(p.x, p.y)] = true end
-    return rooms, true, g.colour and "carrying the colour to your camp" or "on the way to your camp"
+    return W.camp_rooms(g), true, g.colour and "carrying the colour to your camp" or "on the way to your camp"
   end
   if g and g.cx then W.rooms_of(g.cx, g.cy, rooms); return rooms, true, "on the way" end
   local squares, listed, hidden = W.enemy_squares(g and g.unit)
@@ -1473,7 +1592,10 @@ function W.goals()
     end
   end
   if not (g and g.unit) then
-    for k, t in pairs(RUN.heads) do if W.now - t < SEEN_FOR then rooms[k] = true end end
+    for k, t in pairs(RUN.heads) do
+      -- your own units move about: next to where one was, men in sight are likely its, while the map marks an enemy
+      if W.now - t < SEEN_FOR and not (listed > 0 and W.by_own(k)) then rooms[k] = true end
+    end
   end
   for k in pairs(rooms) do
     if RUN.seen[k] and W.now - RUN.seen[k] < SEEN_FOR then rooms[k] = nil end      -- looked in there just now
@@ -1508,6 +1630,48 @@ local function reached(what)
   else tell(what); RUN.goal = nil end
 end
 
+function W.leave_colour(g, why)
+  W.leave, RUN.goal = S(W.colour):lower(), g.back
+  scrye.notify("Warfields: the colour was not planted")
+  say("the colour was not planted (" .. why .. ") - that one I leave to you")
+end
+function W.plant_here(g)
+  if g.unsure then                                       -- no answer to the last try: do you still carry it?
+    g.unsure = nil
+    RUN.next = W.now + 3
+    return W.ask_status()
+  end
+  g.tries = (g.tries or 0) + 1
+  if g.tries > 3 then return W.leave_colour(g, "three tries") end
+  if g.tries > 1 and #(W.present()) > 0 and not g.fight then g.fight = true return end      -- not with them about, perhaps
+  tell("planting the colour of " .. S(W.colour))
+  g.unsure, W.planting = true, W.now
+  RUN.next = W.now + 3
+  scrye.send("plant colour")
+end
+function W.planted()
+  if not W.planting or W.now - W.planting > 6 then return end          -- another player's
+  W.planting, W.fallen = nil, nil
+  -- so this is the camp, wherever it was thought to be
+  if POS and #POS == 1 and W.FULL and not W.is_home(POS[1]) then
+    W.off = { x = 0, y = 0 }
+    W.keep_home({ name = W.FULL.name, at = { { x = POS[1].x, y = POS[1].y } } })
+  end
+  if W.colour then say("the colour of " .. W.colour .. " is planted") end
+  W.colour, W.before = nil, nil
+  if RUN then RUN.next = W.now + 1; W.ask_status() end
+end
+function W.not_camp()
+  local g = RUN and RUN.goal
+  W.planting = nil
+  if not (g and g.colour and g.unsure and POS) then return end
+  g.unsure, g.tries, g.wrong = nil, g.tries - 1, (g.wrong or 0) + 1
+  g.no = g.no or {}
+  g.no[W.key(POS[1].x, POS[1].y)] = true
+  RUN.next = W.now + SETTLE
+  if g.wrong >= 6 or W.in_camp() then W.leave_colour(g, "the game does not take it there") end
+end
+
 local function walk_on()
   W.refine()
   W.place_home()
@@ -1523,23 +1687,20 @@ local function walk_on()
   local g = RUN.goal
   local cx, cy = W.square(POS[1])
   if g and g.camp then
-    local home = W.home_rooms()
+    local home, k = W.home_rooms(), W.key(POS[1].x, POS[1].y)
+    g.no = g.no or {}
+    if g.colour and (W.in_camp() or (W.is_home(POS[1]) and not g.no[k])) then return W.plant_here(g) end
     if #home == 0 then return walk_stop("the room you came in by is not known for this battle") end
-    for _, p in ipairs(home) do
-      if p.x == POS[1].x and p.y == POS[1].y then
-        if g.colour then
-          scrye.send("plant colour")
-          tell("planting the colour of " .. S(W.colour))
-          RUN.goal, W.colour = nil, nil
-          RUN.next = W.now + 2
-          W.check_colour = true
-          return scrye.send("warstatus")
-        end
-        walk_stop(#home == 1 and "you are back in the room you came in by" or "the room you came in by is this one or one beside it")
-        if W.colour then say("'plant colour' plants the colour of " .. W.colour .. " here") end
-        if W.decided then return say("the battle is decided: 'muster' leaves, and costs nothing") end
-        return say("'muster' leaves from here, if nothing is fighting you. Before the battle is decided that strikes you from its rolls.")
-      end
+    if W.is_home(POS[1]) and (not W.camp or not ROOM or ROOM.name == W.camp) then
+      walk_stop(#home == 1 and "you are back in the room you came in by" or "the room you came in by is this one or one beside it")
+      if W.colour then say("'plant colour' plants the colour of " .. W.colour .. " here") end
+      if W.decided then return say("the battle is decided: 'muster' leaves, and costs nothing") end
+      return say("'muster' leaves from here, if nothing is fighting you. Before the battle is decided that strikes you from its rolls.")
+    end
+    if W.camp_rooms(g)[k] then g.no[k], g.missed = true, (g.missed or 0) + 1 end          -- where it should be, and is not
+    if (g.missed or 0) >= 16 or not next(W.camp_rooms(g)) then
+      if not g.colour then return walk_stop("your camp is not where I had it", true) end
+      return W.leave_colour(g, "your camp is not where I had it")
     end
   end
   if g and g.cx and cx == g.cx and cy == g.cy then return reached("you are there") end
@@ -1550,14 +1711,16 @@ local function walk_on()
     cx, cy = W.square(POS[1])
     RUN.about = room
   end
-  RUN.seen[room], RUN.swept[room], RUN.heads[room] = W.now, W.now, nil        -- no enemy here, or we would not be walking
+  if not (g and g.camp and #(W.present()) > 0) then
+    RUN.seen[room], RUN.swept[room], RUN.heads[room] = W.now, W.now, nil      -- no enemy here, or we would not be walking
+  end
   local rooms, any, doing = W.goals()
   if not rooms then W.map_at = nil; return ask_map() end
   RUN.blind = RUN.far and true or nil                    -- on the way to nobody we can see: look at the map oftener
   if g and g.unit and not any then return reached(g.unit .. " is no longer on the map") end
   if next(rooms) == nil then return status("nobody found - waiting") end
   local enemy = W.enemy_squares()
-  if enemy[W.key(cx, cy)] and RUN.empty ~= room and W.now - W.map_at >= 1 then       -- marked here, and not here
+  if not (g and g.camp) and enemy[W.key(cx, cy)] and RUN.empty ~= room and W.now - W.map_at >= 1 then       -- marked here, and not here
     RUN.empty = room
     W.map_at = nil
     return ask_map()
@@ -1599,6 +1762,11 @@ local function step_failed()
   RUN.sent, RUN.backing, W.pending = nil, nil, {}
   RUN.fails = (RUN.fails or 0) + 1
   RUN.next = W.now + SETTLE
+  local g = RUN.goal
+  if g and g.colour and RUN.fails >= 2 and (#(W.present()) > 0 or fighting()) then      -- they do not let it by
+    RUN.fails, g.fight = 0, true
+    return tell("cannot get past them with the colour - fighting here first")
+  end
   if RUN.fails >= 4 then return walk_stop("could not get on, last try " .. d, true) end
   W.map_at = nil                                    -- look again before the next try
   if RUN.fails == 2 and POS and #POS == 1 then W.barred[W.key(POS[1].x, POS[1].y) .. "," .. d] = true end
@@ -1647,7 +1815,13 @@ local function walk_tick()
   end
   if W.now < (RUN.next or 0) then return end
   -- on the way out nothing holds it up: not low HP, and not an enemy it can walk away from
-  if RUN.goal and RUN.goal.camp and not RUN.goal.colour then return walk_on() end
+  local g = RUN.goal
+  if g and g.camp and not g.colour then return walk_on() end
+  -- with a colour the fighting waits until it is planted, unless they do not let it by
+  if g and g.colour then
+    if not W.colour or RUN.won then RUN.goal = g.back
+    elseif not g.fight then return walk_on() end
+  end
   if not (BATTLE and BATTLE.mine) then
     if (RUN.status_at or -99) + MAP_WAIT > W.now then return end
     RUN.status_tries = (RUN.status_tries or 0) + 1
@@ -1688,6 +1862,8 @@ local function walk_tick()
     W.map_at = nil
     return ask_map()
   end
+  g = RUN.goal
+  if g and g.colour then g.fight = nil return walk_on() end      -- the room is clear: on with it
   if RUN.rest then return status("resting until " .. W.resume .. "% HP") end
   if #strange > 0 then
     RUN.shy = RUN.shy or W.now
@@ -1698,13 +1874,21 @@ local function walk_tick()
   end
   if RUN.won then return walk_stop("the battle is decided") end
   RUN.told = nil
-  if W.colour and not RUN.goal then
-    if fight and W.plant and (W.off or W.home) then
-      say("carrying the colour of " .. W.colour .. " to your camp")
-      RUN.goal = { camp = true, colour = true }
-    elseif not RUN.reminded then
-      RUN.reminded = true
-      say("you carry the colour of " .. W.colour .. ": 'wf camp' walks to where it is planted")
+  -- one may have come into your hands unnoticed: 'warstatus' tells, before we walk off with it
+  if not W.colour and (W.fallen or RUN.check) then
+    W.fallen, RUN.check = nil, nil
+    RUN.next = W.now + 2
+    return W.ask_status()
+  end
+  if W.colour and W.colour:lower() ~= W.leave and not RUN.own and not (g and g.camp) then
+    local known = W.off or (W.home and (not W.FULL or W.home.name == W.FULL.name))
+    if fight and W.plant and known then
+      say("carrying the colour of " .. W.colour .. " to your camp - no fighting on the way")
+      RUN.goal = { camp = true, colour = true, back = g }
+    elseif RUN.reminded ~= W.colour then
+      RUN.reminded = W.colour
+      if known then say("you carry the colour of " .. W.colour .. ": 'wf camp' walks to where it is planted")
+      else say("you carry the colour of " .. W.colour .. ", but I did not see which room you came in by: that one is yours to plant") end
     end
   end
   walk_on()
@@ -1713,13 +1897,9 @@ end
 -- ---- a taken colour, and the end
 W.plant = true                -- "wf colours on|off": carry a taken colour home when fighting
 carrying = function(name)
-  if W.check_colour then
-    W.check_colour = nil
-    if name then
-      W.plant = false
-      say("the colour was not planted - I leave it to you, and carry no more this session")
-    end
-  end
+  W.status_at = W.now
+  local g = RUN and RUN.goal
+  if not name and W.colour and g and g.colour and g.tries then say("the colour of " .. W.colour .. " is planted") end
   if name and not (W.colour and W.colour:lower() == name:lower()) then W.colour = name
   elseif not name then W.colour = nil end
 end
@@ -1758,9 +1938,12 @@ local function walk_start(mode, goal)
   end
   if RUN then
     RUN.mode, RUN.goal, RUN.told = mode, goal, nil
+    RUN.own = goal and not goal.camp and W.colour and true or nil      -- sent somewhere with a colour in hand: there it goes
     if not goal then RUN.once = nil elseif goal.camp then RUN.once, RUN.rest, RUN.kill = true, nil, nil end
   else
-    RUN = { mode = mode, goal = goal, once = goal ~= nil, seen = {}, swept = {}, heads = {}, dud = {}, next = W.now, fails = 0 }
+    RUN = { mode = mode, goal = goal, once = goal ~= nil, seen = {}, swept = {}, heads = {}, dud = {}, next = W.now, fails = 0,
+            check = W.now - (W.status_at or -99) > 30 or nil,
+            own = goal and not goal.camp and W.colour and true or nil }
     W.map_at, W.asked = nil, nil                    -- start from a map of now
   end
   say((mode == "fight" and "walking and fighting" or "walking - the fighting is yours")
@@ -1830,10 +2013,11 @@ end
 do
   local a, b = S(scrye.store.get("hp")):match("^(%d+) (%d+)$")
   if a then W.floor, W.resume = tonumber(a), tonumber(b) end
-  local at, name = S(scrye.store.get("home")):match("^([%d,;]+)|(.+)$")
+  W.camp = S(scrye.store.get("camp")) ~= "" and scrye.store.get("camp") or nil
+  local k, at, name = S(scrye.store.get("home")):match("^(%d):([%d,;]+)|(.+)$")          -- (before 0.5.1 without the scale)
   if scrye.store.get("plant") == "off" then W.plant = false end
   if at then
-    W.home = { name = name, at = {} }
+    W.home = { name = name, at = {}, scale = tonumber(k) }
     for x, y in at:gmatch("(%d+),(%d+)") do W.home.at[#W.home.at + 1] = { x = tonumber(x), y = tonumber(y) } end
   end
 end
@@ -1866,6 +2050,11 @@ scrye.addTrigger{ pattern = [[^Your legs run away with you (\w+)]], regex = true
 scrye.addTrigger{ pattern = [[^There is no (.+) here\.\s*$]], regex = true, run = function(w) pcall(not_here, w) end }
 -- "The 51st North Carolina arrives from the north." "Men cut off in the ditch marches north."
 scrye.addTrigger{ pattern = [[^.+ (?:arrives? from|leaves?(?: to)?|marche?s?(?: off)?(?: to)?|withdraws?(?: to)?) (?:the )?(?:north|south|east|west)\.\s*$]], regex = true, run = function() marched() end }
+scrye.addTrigger{ pattern = [[^You cannot go (\w+)\.\s*$]], regex = true, run = function(d) pcall(W.no_way, d) end }
+-- "Goran plants the taken colour of McLaws' division before the camp, and / the army roars!"
+scrye.addTrigger{ pattern = [[^\S+ plants the taken .*colour of ]], regex = true, run = function() pcall(W.planted) end }
+scrye.addTrigger{ pattern = [[^Plant it in your own army's camp]], regex = true, run = function() pcall(W.not_camp) end }
+scrye.addTrigger{ pattern = [[^The colour of .+ goes down( |$)]], regex = true, run = function() if on_field then W.fallen = true end end }
 scrye.addTrigger{ pattern = [[^The .+ line bars the way (\w+)\.]], regex = true, run = function(d) pcall(refused, d) end }
 
 scrye.onGmcp("Char.Vitals", function(json)

@@ -121,6 +121,10 @@ local function screen(text)
     elseif line:find("^There is no .+ here%.") then trig("There is no").run(line:match("^There is no (.+) here%."))
     elseif line:find("working round your") then trig("working round").run(line)
     elseif line:find("line bars the way") then trig("line bars").run(line:match("bars the way (%w+)%."))
+    elseif line:find("^You cannot go %a+%.") then trig("cannot go").run(line:match("go (%a+)%."))
+    elseif line:find("^%S+ plants the taken .*colour of ") then trig("plants the taken").run()
+    elseif line:find("^Plant it in your own army's camp") then trig("Plant it in your own").run()
+    elseif line:find("^The colour of .+ goes down") then trig("goes down").run()
     elseif line:find(" arrives? from the ") then trig("arrives?").run(line) end
   end
 end
@@ -864,10 +868,10 @@ end
 -- ---- a field to walk on: a server that answers as the captures do. SIM.men: rooms -> soldiers.
 local SIM
 local function sim_new(rows, x, y)
-  SIM = { rows = rows, x = x, y = y, men = {}, units = {}, hp = 1000, river = false, shut = {}, last = "", kills = {}, log = {} }
+  SIM = { k = 2, rows = rows, x = x, y = y, men = {}, units = {}, hp = 1000, river = false, shut = {}, last = "", kills = {}, log = {} }
   return SIM
 end
-local function cell(x, y) local r = SIM.rows[math.ceil(y / 2)] ; local c = math.ceil(x / 2) ; return r and c >= 1 and r:sub(c, c) or "" end
+local function cell(x, y) local r = SIM.rows[math.ceil(y / SIM.k)] ; local c = math.ceil(x / SIM.k) ; return r and c >= 1 and r:sub(c, c) or "" end
 local function open(x, y) local c = cell(x, y) ; return c ~= "" and c ~= "=" and not (SIM.river and c == "~") end
 local D = { n = { 0, -1 }, s = { 0, 1 }, w = { -1, 0 }, e = { 1, 0 } }
 local function sim_exits() local t = "" for _, d in ipairs({ "n", "e", "s", "w" }) do if not SIM.shut[SIM.x .. "," .. SIM.y .. d] and open(SIM.x + D[d][1], SIM.y + D[d][2]) then t = t .. d end end return t end
@@ -907,8 +911,9 @@ local function sim_sight()
 end
 local function sim_room()
   local ex = sim_exits()
-  if ex ~= SIM.last then info(ex) end          -- not sent when it would repeat itself
-  SIM.last = ex
+  local name = SIM.names and (SIM.names[SIM.x .. "," .. SIM.y] or "On the plain below the heights")
+  if ex .. (name or "") ~= SIM.last then info(ex, name) end          -- not sent when it would repeat itself
+  SIM.last = ex .. (name or "")
   if cell(SIM.x, SIM.y) == "~" then SIM.wet = true end
   if not SIM.dark then sim_sight() end
   if SIM.quiet then return else sim_list('"entry": 1, ') end
@@ -918,20 +923,31 @@ local function sim_map()
   for i, r in ipairs(SIM.rows) do rows[i] = r end
   local function put(cx, cy, ch) rows[cy] = rows[cy]:sub(1, cx - 1) .. ch .. rows[cy]:sub(cx + 1) end
   for i, u in ipairs(SIM.units) do
-    if not u.gone and (not SIM.eyes or math.abs(u.x - SIM.x) + math.abs(u.y - SIM.y) <= SIM.eyes) then put(math.ceil(u.x / 2), math.ceil(u.y / 2), u.mark) ; units[#units + 1] = { u.mark, u.name } end
+    if not u.gone and (not SIM.eyes or math.abs(u.x - SIM.x) + math.abs(u.y - SIM.y) <= SIM.eyes) then put(math.ceil(u.x / SIM.k), math.ceil(u.y / SIM.k), u.mark) ; units[#units + 1] = { u.mark, u.name } end
   end
-  put(math.ceil(SIM.x / 2), math.ceil(SIM.y / 2), "X")
-  screen(a_map(rows, units))
+  put(math.ceil(SIM.x / SIM.k), math.ceil(SIM.y / SIM.k), "X")
+  screen(a_map(rows, units, SIM.field))
 end
 local function sim_answer(cmd)
   SIM.log[#SIM.log + 1] = cmd
   if D[cmd] then
     local x, y = SIM.x + D[cmd][1], SIM.y + D[cmd][2]
+    if SIM.names and not open(x, y) then return screen("You cannot go " .. ({ n = "north", s = "south", e = "east", w = "west" })[cmd] .. ".\n>") end
     if SIM.shut[SIM.x .. "," .. SIM.y .. cmd] or (SIM.refuse and SIM.refuse[SIM.x .. "," .. SIM.y .. cmd]) then return end
+    if SIM.held == SIM.x .. "," .. SIM.y and SIM.men[SIM.held][1][2] > 0 then return end
     if open(x, y) and not SIM.stuck then SIM.x, SIM.y = x, y ; sim_room() end
   elseif cmd == "warmap" then if not SIM.deaf then sim_map() end
   elseif cmd == "warstatus" then screen(SIM.status or FUSHIMI)
-  elseif cmd == "plant colour" then SIM.planted = SIM.x .. "," .. SIM.y
+  elseif cmd == "plant colour" then
+    if SIM.names and not (SIM.names[SIM.x .. "," .. SIM.y] or ""):find("camp") then
+      SIM.wrong = (SIM.wrong or 0) + 1
+      return screen("Plant it in your own army's camp, where all can see it.\n>")
+    end
+    SIM.plants = (SIM.plants or 0) + 1
+    if SIM.plants > (SIM.slow or 0) then
+      SIM.planted = SIM.x .. "," .. SIM.y ; SIM.status = nil
+      if not SIM.wordless then screen("Goran plants the taken colour of McLaws' division before the camp, and\nthe army roars!\n>") end
+    end
   elseif cmd == "look" then if not SIM.blind then sim_look() end
   elseif cmd:find("^kill ") then
     local w = cmd:sub(6)
@@ -1330,8 +1346,8 @@ came_in(17, 9, { 13, 9 }) ; wf("fight") ; run(9) ; screen(TAKEN) ; run(60)
 check(SIM.planted == "17,9" and count(SIM.log, "plant colour") == 1, "a taken colour is carried to the room you came in by and planted, once (" .. tostring(SIM.planted) .. ")")
 check(not at(walk_text(), "Not walking") and said("carrying the colour of the 31st North Carolina"), "...and the fight goes on")
 local HOLDING = FUSHIMI:gsub("| The scale: evenly poised.%s+|", "%0\n| You carry the taken confederate colour of the 31st north carolina.   |\n| Plant it in your camp, about 16 rooms to the south-west.             |")
-came_in(17, 9, { 13, 9 }) ; SIM.status = HOLDING ; wf("fight") ; run(9) ; screen(TAKEN) ; run(90)
-check(count(SIM.log, "plant colour") == 1 and said("the colour was not planted"), "one that does not take is said, and not tried for ever")
+came_in(17, 9, { 13, 9 }) ; SIM.status, SIM.slow = HOLDING, 99 ; wf("fight") ; run(9) ; screen(TAKEN) ; run(90)
+check(count(SIM.log, "plant colour") == 3 and said("the colour was not planted") and not at(walk_text(), "Not walking"), "one that does not take is tried three times, said, and left")
 check(at(line_of(st("battle"), "You carry the colour"), "31st north carolina") and at(st("battle"), "16 rooms to the south-west"), "the Battle tab shows the colour you carry and how far your camp is")
 came_in(17, 9, { 13, 9 }) ; wf("walk") ; screen(TAKEN) ; run(30)
 check(SIM.planted == nil and SIM.x == 13 and said("'wf camp' walks to where it is planted"), "walk only: it reminds you, and leaves the colour to you")
@@ -1342,9 +1358,93 @@ printed = {} ; wf("camp") ; run(5) ; check(said("plants the colour of the 31st N
 came_in(17, 9, { 13, 9 }) ; wf("fight") ; for _ = 1, 60 do if not SIM.units[1].gone then run(0.5) end end
 SIM.men["15,9"] = { { "A Western ashigaru of the Y", 1 } } ; SIM.men["15,10"] = { { "A Western ashigaru of the Y", 1 } } ; SIM.men["15,8"] = { { "A Western ashigaru of the Y", 1 } } ; SIM.men["15,7"] = { { "A Western ashigaru of the Y", 1 } }
 SIM.kills = {} ; screen(TAKEN) ; for _ = 1, 160 do if not SIM.planted then run(0.5) end end
-check(SIM.planted == "17,9" and #SIM.kills >= 1, "on the way home with it an enemy in the room is fought, not run past")
+check(SIM.planted == "17,9" and #SIM.kills == 0, "on the way home with it nobody is attacked (" .. #SIM.kills .. ")")
+run(120) ; check(#SIM.kills >= 1, "...and once it is planted the fight goes on")
+-- the room it was taken in is finished first
+came_in(17, 9, { 13, 9 }) ; SIM.men["13,9"][1][2] = 3 ; SIM.men["15,9"] = { { "A Western ashigaru of the Y", 1 } } ; SIM.men["16,9"] = { { "A Western ashigaru of the Y", 1 } }
+SIM.men["15,9"][1][2], SIM.men["16,9"][1][2] = 0, 0 ; go("wwww") ; SIM.men["15,9"][1][2], SIM.men["16,9"][1][2] = 1, 1 ; wf("fight") ; for _ = 1, 60 do if #SIM.kills == 0 then run(0.5) end end
+screen(TAKEN) ; for _ = 1, 200 do if not SIM.planted then run(0.5) end end
+check(SIM.planted == "17,9" and SIM.men["13,9"][1][2] == 0 and #SIM.kills == 3, "the room it was taken in is cleared first, and nobody else is attacked (" .. #SIM.kills .. " attacks)")
+check(said("the colour of the 31st North Carolina is planted"), "...and the planting is said")
+-- it takes at the second try
+came_in(17, 9, { 13, 9 }) ; SIM.status, SIM.slow = HOLDING, 1 ; wf("fight") ; run(9) ; screen(TAKEN) ; run(60)
+check(SIM.planted == "17,9" and count(SIM.log, "plant colour") == 2 and not said("the colour was not planted"), "a planting that does not take at once is tried again")
+-- one left to you does not end the carrying of the next
+came_in(17, 9, { 13, 9 }) ; SIM.status, SIM.slow = HOLDING, 3 ; wf("fight") ; run(9) ; screen(TAKEN) ; run(60)
+SIM.status = nil ; screen("You take up the fallen colour of the 32nd Georgia! Carry it to your\nown camp, about 5 rooms to the south, and 'plant colour' there: your\narmy will take heart.") ; run(90)
+check(said("the colour was not planted") and SIM.planted == "17,9" and said("carrying the colour of the 32nd Georgia"), "a colour that would not be planted does not stop the next one from being carried")
+-- no way past them: then they are fought
+came_in(17, 9) ; go("wwww") ; wf("fight") ; screen(TAKEN)
+SIM.men["14,9"] = { { "A Western ashigaru of the Y", 2 } } ; SIM.held = "14,9" ; for _ = 1, 400 do if not SIM.planted then run(0.5) end end
+check(SIM.planted == "17,9" and #SIM.kills >= 2 and said("cannot get past them"), "held up on the way it fights them, and then goes on home (" .. #SIM.kills .. " attacks, " .. tostring(SIM.planted) .. ")")
+-- low HP on the way: home is the way out
+came_in(17, 9) ; go("wwww") ; SIM.men["15,9"] = { { "A Western ashigaru of the Y", 9 } } ; wf("fight") ; screen(TAKEN) ; run(3) ; vitals(200) ; run(40)
+check(SIM.planted == "17,9" and #SIM.kills == 0, "low HP on the way does not turn it back (" .. tostring(SIM.planted) .. ")")
+-- the room you came in by not known
+sim_new(CASTLE, 13, 9) ; store = {} ; fresh_client() ; dofile(PLUGIN) ; sim_start() ; wf("fight") ; screen(TAKEN) ; run(20)
+check(said("I did not see which room you came in by") and not said("carrying the colour"), "without a known camp it says why it does not carry the colour")
+-- a long name runs on in warstatus
+came_in(17, 9) ; screen((FUSHIMI:gsub("| The scale: evenly poised.%s+|", "%0\n| You carry the taken confederate colour of wingate's company of the    |\n| 51st north carolina.                                                 |\n| Plant it in your camp, about 16 rooms to the south-west.             |")))
+check(at(line_of(st("battle"), "You carry the colour"), "wingate's company of the 51st north carolina") and at(st("battle"), "16 rooms to the south-west"), "a carried colour whose name runs over two lines is read whole")
 came_in(17, 9) ; screen(TAKEN) ; screen("Your name goes into the ledger of Tokugawa. You are sent to the camp.") ; info("") ; entry(OWN_CAMP) ; screen(FUSHIMI) ; printed = {} ; wf("camp") ; run(5)
 check(not said("plants the colour of"), "a colour crumbles with its battle: the next one starts without")
+-- 24f. Goran's battle of Fredericksburg (log of 25 Dec, 10:38): one square of this map is one room
+local FRED = { '^^...""....~^^..', '^^#.."""...|^^*.', '^^#.."""...~^^w.', '^^#..."....|^^..', '^^.........~^^..', '%%.........~....', '%%....+....~....',
+ '%^%...+....|....', '^^^...+....~..w.', '^^%...+....~....', 'w*....+....~....', '%%....+....~....' }
+local MEN, FOE_MAN = "An Oda-Tokugawa ashigaru of the Y", "A Western ashigaru of the X"
+local function fred(x, y, field)
+  sim_new(field or FRED, x, y) ; SIM.k, SIM.river, SIM.field = 1, true, field and "Somewhere" or "Fredericksburg"
+  SIM.names = { [x .. "," .. y] = "In the Union camp at Falmouth" }
+  if not field then
+    for _, u in ipairs({ { "C", 13, 1 }, { "B", 15, 1 }, { "A", 15, 2 }, { "D", 13, 6 }, { "E", 11, 8 }, { "b", 9, 8 }, { "a", 10, 8 }, { "c", 6, 8 }, { "e", 5, 8 }, { "d", 4, 6 } }) do
+      SIM.units[#SIM.units + 1] = { mark = u[1], name = "unit " .. u[1], x = u[2], y = u[3] }
+      SIM.men[u[2] .. "," .. u[3]] = { { u[1]:find("%u") and MEN or FOE_MAN, 3 } }
+    end
+  end
+  store = {} ; fresh_client() ; dofile(PLUGIN) ; gmcp("Room.Info", MUSTER)
+  screen("Your name goes into the ledger of Tokugawa. You are sent to the camp.")
+  info("", "In the Union camp at Falmouth") ; entry(OWN_CAMP) ; screen(FUSHIMI) ; vitals(1000) ; sent = {} ; printed = {}
+end
+local function until_(what, sec) for _ = 1, sec * 2 do if what() then return true end run(0.5) end return what() end
+fred(15, 2) ; wf("fight") ; until_(function() return #SIM.kills > 0 end, 120)
+check(#SIM.kills > 0 and moves() <= 18, "Fredericksburg: straight to the enemy, over the bridge (" .. moves() .. " steps; 13 is the shortest)")
+-- home from the far side with a colour: the enemy round about, a run into the wall by hand, and the very room
+fred(15, 2) ; go("ssssss") ; go("www") ; for _ = 1, 3 do typed("e") end ; screen("You cannot go east.\n>") ; screen("You cannot go east.\n>") ; screen("You cannot go east.\n>")
+sim_map() ; SIM.men["13,8"], SIM.men["14,5"] = { { FOE_MAN, 2 } }, { { FOE_MAN, 2 } } ; wf("fight") ; screen(TAKEN) ; until_(function() return SIM.planted end, 60)
+check(SIM.planted == "15,2" and #SIM.kills == 0 and not SIM.wrong, "the colour goes home to the camp itself and to no other room (" .. tostring(SIM.planted) .. ", " .. #SIM.kills .. " attacks)")
+check(said("the colour of the 31st North Carolina is planted"), "...and what the game answers is understood")
+until_(function() return #SIM.kills > 0 end, 90) ; check(#SIM.kills > 0, "...and the fight goes on")
+-- the camp one room off from where it was thought to be
+fred(15, 2) ; go("s") ; SIM.names = { ["14,2"] = "In the Union camp at Falmouth" } ; wf("fight") ; screen(TAKEN) ; until_(function() return SIM.planted end, 90)
+check(SIM.planted == "14,2", "the camp is not where it was thought: looked for by its name, round about (" .. tostring(SIM.planted) .. ")")
+fred(15, 2) ; go("s") ; SIM.names = { ["1,1"] = "In the Union camp at Falmouth" } ; wf("fight") ; screen(TAKEN) ; run(240)
+check(not SIM.planted and said("the colour was not planted") and #SIM.kills > 0, "nowhere near: it gives up, says so, and fights on")
+-- no word about the planting: 'warstatus' settles it
+fred(15, 2) ; go("ss") ; SIM.wordless = true ; wf("fight") ; screen(TAKEN) ; until_(function() return SIM.planted end, 60) ; run(8)
+check(said("the colour of the 31st North Carolina is planted") and count(SIM.log, "plant colour") == 1, "with no answer 'warstatus' tells whether it is planted")
+-- planted by hand; and by somebody else
+fred(15, 2) ; screen(TAKEN) ; typed("plant colour") ; sim_answer("plant colour") ; SIM.log = {} ; printed = {} ; wf("fight") ; run(20)
+check(count(SIM.log, "plant colour") == 0 and not said("carrying the colour"), "a colour you planted yourself is not carried again")
+fred(15, 2) ; go("ss") ; screen(TAKEN) ; screen("Biffen plants the taken colour of McLaws' division before the camp, and\nthe army roars!") ; wf("fight") ; until_(function() return SIM.planted end, 60)
+check(SIM.planted == "15,2", "somebody else's planting is not yours")
+-- the planted colour is no soldier
+fred(15, 2) ; SIM.men["15,2"] = { { "The taken colour of McLaws' division, planted before the camp", 1 }, { MEN, 3 } } ; sim_look()
+check(not at(st("here"), "McLaws"), "the colour planted in your camp is not one of the enemy's men")
+-- a colour nobody told of: 'warstatus' is asked when an ensign fell here, before it walks on
+local HOLDS = FUSHIMI:gsub("| The scale: evenly poised.%s+|", "%0\n| You carry the taken confederate colour of mclaws' division. Plant it |\n| in your camp, about 17 rooms to the east.                            |")
+fred(15, 2) ; screen(HOLDS)
+check(at(line_of(st("battle"), "You carry the colour"), "mclaws' division") and not at(st("battle"), "division. Plant") and at(st("battle"), "17 rooms to the east"), "'Plant it' on the name's own line is not part of the name: " .. line_of(st("battle"), "You carry the colour"))
+fred(15, 2) ; go("sss") ; wf("fight") ; SIM.status = HOLDS ; screen("The colour of Cobb's Georgia brigade goes down with its ensign!") ; until_(function() return SIM.planted end, 60)
+check(SIM.planted == "15,2", "a colour that came into your hands unnoticed is found out and taken home")
+-- the scale is a guess, and the steps put it right
+local SMALL = { "..........", "..........", "..........", "..........", "..........", "..........", ".........." }
+fred(2, 2, SMALL) ; sim_map() ; go("eeee") ; sim_map() ; go("sss") ; sim_map() ; go("ee") ; sim_map() ; wf("camp") ; run(40)
+check(store["scale.Somewhere"] == "1" and SIM.x == 2 and SIM.y == 2, "a small field drawn room by room is found out from the steps (" .. tostring(store["scale.Somewhere"]) .. "; " .. SIM.x .. "," .. SIM.y .. ")")
+local WIDE = {} for i = 1, 8 do WIDE[i] = ("."):rep(16) end
+fred(5, 5, WIDE) ; SIM.k = 2 ; sim_map() ; go("eeeeee") ; sim_map() ; go("ssss") ; sim_map() ; go("eeee") ; sim_map() ; wf("camp") ; run(60)
+check(store["scale.Somewhere"] == "2" and SIM.x == 5 and SIM.y == 5, "...and a wide one drawn at half size (" .. tostring(store["scale.Somewhere"]) .. "; " .. SIM.x .. "," .. SIM.y .. ")")
+fred(5, 5, WIDE) ; sim_map() ; go("ee") ; sim_map() ; go("ee") ; typed("e") ; sim_map() ; sim_answer("e") ; go("e") ; typed("e") ; sim_map() ; sim_answer("e")
+check(store["scale.Somewhere"] == nil, "a map that comes a step late changes nothing")
 -- your own men in sight are not run to; empty rooms in sight need no visit
 came_in(17, 9, { 13, 9 }) ; SIM.units[2] = { mark = "B", name = "The 6th Connecticut", x = 17, y = 7 } ; SIM.men["17,7"] = { { "An Oda-Tokugawa ashigaru of the Y", 5 } } ; sim_sight() ; wf("walk") ; run(15)
 check(SIM.x == 13 and SIM.log[2] == "w", "your own men in sight are left alone (" .. table.concat(SIM.log, " ") .. ")")
@@ -1580,6 +1680,15 @@ sim_new(CASTLE, 17, 9) ; sim_start() ; sim_map() ; printed = {} ; click(4, 2)
 check(said("that is a wall") and at(walk_text(), "Not walking"), "a wall is not walked to")
 screen(WARMAP_LOCAL) ; printed = {} ; click(5, 3)
 check(said("press Whole field first"), "nor a square of 'warmap local', whose place on the field is not told")
+-- a target clicked on the map waits for a colour, and is gone to afterwards
+came_in(17, 9) ; SIM.units = { { mark = "b", name = "Ladder parties", x = 5, y = 11 } } ; SIM.men["5,11"] = { { "A Western ashigaru of the Ladder Men", 1 } }
+sim_map() ; wf("fight") ; click(3, 6) ; run(4) ; screen(TAKEN) ; for _ = 1, 100 do if not SIM.planted then run(0.5) end end
+check(SIM.planted == "17,9" and #SIM.kills == 0, "a target you clicked does not keep a colour from going home (" .. tostring(SIM.planted) .. ")")
+run(90) ; check(SIM.men["5,11"][1][2] == 0, "...and is gone to afterwards")
+-- but sent somewhere with the colour in hand, there it goes
+came_in(17, 9) ; SIM.units = { { mark = "b", name = "Ladder parties", x = 5, y = 11 } } ; SIM.men["5,11"] = { { "A Western ashigaru of the Ladder Men", 1 } }
+sim_map() ; wf("fight") ; screen(TAKEN) ; click(3, 6) ; run(50)
+check(SIM.men["5,11"][1][2] == 0 and not SIM.planted, "a click made with the colour in hand is obeyed")
 HOST_API = nil
 
 -- 26. the maps it asks for stay off your screen; yours do not
