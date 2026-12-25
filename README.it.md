@@ -31,14 +31,15 @@ stessa sessione, quindi puoi chiuderlo e riprendere un'ora dopo da dove eri rima
 
 ## Download
 
-**[Ultima versione](../../releases/latest)** – build autonome per Windows e Linux. Niente da installare: né .NET né runtime. Estrai ed esegui.
+**[Ultima versione](../../releases/latest)** – build autonome per Windows, Linux e macOS. Niente da installare: né .NET né runtime.
 
 | Piattaforma | File | Poi |
 |---|---|---|
 | Windows 10/11 (x64) | `Scrye-<version>-win-x64.zip` | Estrai, esegui `Scrye.App.exe` |
 | Linux (x64) | `Scrye-<version>-linux-x64.tar.gz` | Estrai con `tar -xzf`, esegui `./Scrye.App` |
+| macOS 14 o successivo (Apple silicon e Intel) | `Scrye-<version>-macos.dmg` | Aprilo e trascina Scrye in Applicazioni (*Applications*) |
 
-La build per Windows non è firmata, quindi al primo avvio SmartScreen mostra "PC protetto da Windows": scegli **Ulteriori informazioni → Esegui comunque** (*More info → Run anyway*). A ogni versione è allegato `SHA256SUMS.txt`, se preferisci verificare invece di fidarti. **Su macOS funziona, ma non c'è un download**: va compilato dai sorgenti; vedi [piattaforme](#compilare-ed-eseguire) più sotto.
+La build per Windows non è firmata, quindi al primo avvio SmartScreen mostra "PC protetto da Windows": scegli **Ulteriori informazioni → Esegui comunque** (*More info → Run anyway*). A ogni versione è allegato `SHA256SUMS.txt`, se preferisci verificare invece di fidarti. L'app per Mac non è registrata presso Apple, quindi la prima volta macOS la blocca: fai clic su **Fine** (*Done*), poi autorizzala in **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque** (*System Settings → Privacy & Security → Open Anyway*). Si fa una volta per versione.
 
 Per il resto, compilare dai sorgenti serve solo se vuoi modificare qualcosa: vedi **Compilare ed eseguire**.
 
@@ -129,14 +130,13 @@ Per produrre una build autonoma, impacchettata per essere condivisa:
 ./publish-win.ps1 -Rid win-arm64     # qualsiasi RID con un .pubxml corrispondente
 ```
 
-Per macOS non c'è un `.pubxml` e lo script è PowerShell, quindi lì si compila direttamente con `dotnet publish`:
+Un'app per Mac va creata su un Mac, con il .NET 10 SDK e gli strumenti da riga di comando di Xcode:
 
 ```
-dotnet publish src/Scrye.App -c Release -r osx-arm64 --self-contained \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+bash packaging/macos/make-app.sh     # -> dist/Scrye-v<version>-macos.dmg
 ```
 
-(`-r osx-x64` su un Mac Intel.)
+Il workflow di rilascio fa lo stesso su GitHub.
 
 Chi la riceve non deve installare nulla. Su Windows si estrae e si esegue `Scrye.App.exe`; le build non firmate mostrano un avviso di SmartScreen al primo avvio. Su Linux si estrae e prima si esegue `chmod +x Scrye.App`: NTFS non ha il bit di esecuzione, quindi nulla di ciò che viene impacchettato su Windows lo porta con sé.
 
@@ -146,7 +146,7 @@ Quello script serve per consegnare una build direttamente a qualcuno. **I rilasc
 
 - **Windows** è la piattaforma principale: qui si sviluppa, si compila e si gioca ogni giorno.
 - **Linux** funziona. La build autonoma `linux-x64` è stata eseguita su Ubuntu e appare identica a Windows, caratteri compresi. Viene provata rapidamente quando cambia qualcosa di sensibile alla piattaforma, non a ogni commit: consideralo funzionante ma poco collaudato.
-- **macOS** funziona: compilato dai sorgenti ed eseguito lì, nessun problema segnalato. Però non c'è un download per macOS: distribuirlo richiede un pacchetto `.app`, un certificato Developer ID e la notarizzazione, altrimenti Gatekeeper si rifiuta di aprirlo, e il vero costo è quella catena, non il codice. Quindi compilalo da te con il comando `dotnet publish` qui sopra. È meno usato di Windows e Linux, e lì mancano la sintesi vocale e le password salvate.
+- **macOS** funziona: compilato dai sorgenti ed eseguito lì, nessun problema segnalato. Dalla 1.22.0 c'è un download, un'unica app per Apple silicon e Intel. La build di rilascio la avvia in entrambi i modi e controlla che la finestra si apra, ma non ha un Developer ID e non è notarizzata, quindi macOS chiede conferma prima di aprirla la prima volta. È meno usata di Windows e Linux, e lì mancano la sintesi vocale e le password salvate.
 
 La CI compila l'intera soluzione ed esegue i test su Linux e Windows a ogni push (macOS una volta a settimana), ed esegue il banco di prova di ogni plugin incluso, così una build rotta o una regressione di un plugin emerge in pochi minuti. `WinExe` in `Scrye.App.csproj` non ostacola una build non Windows: imposta solo il sottosistema PE di Windows ed è ignorato per gli altri RID.
 
@@ -178,7 +178,7 @@ oggi informative, non una sandbox; il manuale spiega che cosa è davvero limitat
 
 I plugin vengono caricati da `plugins/` accanto all'eseguibile e dalla tua cartella personale dei plugin (`%APPDATA%/Scrye/plugins` su Windows, `~/.config/Scrye/plugins` su Linux e macOS), e si attivano per personaggio. Quelli inclusi in Scrye sono quasi tutti per [3Scapes](https://www.3scapes.org/):
 
-- **Muoversi** – `3s-map-gmcp`, la mappa automatica (stanze secondo il numero assegnato dal server, con esplorazione automatica, camminata veloce e una vista 3D di tutti i livelli); `3s-farmer`, un bot che fa farming in un'area e sa anche cercarvi un giocatore; `3s-stepper`, percorsi registrati; `3s-chaossea`, il bot del mare del caos, con `3s-pathfinder` che esegue la ricerca del percorso in Rust compilato in WebAssembly; e `3k-chaossea`, il bot classico mantenuto per 3K-3Kingdoms.
+- **Muoversi** – `3s-map-gmcp`, la mappa automatica (stanze secondo il numero assegnato dal server, con esplorazione automatica, camminata veloce e una vista 3D di tutti i livelli); `3s-farmer`, un bot che fa farming in un'area e sa anche cercarvi un giocatore; `3s-stepper`, percorsi registrati; `3s-chaossea`, il bot del mare del caos, con `3s-pathfinder` che esegue la ricerca del percorso in Rust compilato in WebAssembly; `3s-warfields`, le battaglie oltre la War Gate, lette e percorse per te; e `3k-chaossea`, il bot classico mantenuto per 3K-3Kingdoms.
 - **HUD delle gilde** – la gilda dei Vichinghi in quattro plugin (`3s-viking-status-gmcp` per l'insediamento, `3s-viking-world` per la flotta, `3s-viking-kingdom` per la dinastia, `3s-viking-fx` per i timer degli effetti) più `3s-raid-gmcp`, il razziatore automatico; e uno ciascuno per Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage, Necromancer e Shaman, oltre a `3s-merc` per un mercenario assoldato.
 - **Tutti i giorni** – `3s-chat`, tutti i canali e i tell in un unico pannello di cattura, con sorveglianza dei nomi; `3s-vitals`, indicatori compatti; `3s-craft`, un HUD per il sistema di crafting (magazzino, costruzioni, abilità, token, il mercato dei token); `3s-compendium`, un registro di caccia che si compila da solo: dove vive ogni mostro, quanto dura un combattimento con ciascuno dei tuoi personaggi, quanto rende un'uccisione in XP e monete, e le tue note e i tuoi tag; `3s-corpses`, che cosa fa un Necromancer con un cadavere fresco (bara, conservazione, assorbimento); `3s-balatro`, un tavolo per il gioco di carte Balatro del MUD.
 
@@ -245,7 +245,7 @@ al loopback, e Tailscale fornisce il certificato e il percorso.
 ## Che cosa manca ancora
 
 **[docs/Backlog.md](docs/Backlog.md)** lo elenca con onestà (in inglese). Le lacune più grandi:
-nessun download per macOS (l'app lì funziona; distribuirla richiede firma e notarizzazione), la
+un'app per Mac riconosciuta da Apple (non è firmata con un Developer ID né notarizzata), la
 sintesi vocale fuori da Windows, le password salvate su macOS e l'abbinamento per dispositivo del
 companion mobile. Un client mobile nativo in Avalonia resta facoltativo: la PWA non ha ancora
 esaurito le sue possibilità; il ragionamento è in

@@ -28,14 +28,15 @@ it, so you can close it and pick up an hour later where you left off.
 
 ## Download
 
-**[Latest release](../../releases/latest)** — self-contained builds for Windows and Linux. Nothing to install: no .NET, no runtime. Unzip and run.
+**[Latest release](../../releases/latest)** — self-contained builds for Windows, Linux and macOS. Nothing to install: no .NET, no runtime.
 
 | Platform | File | Then |
 |---|---|---|
 | Windows 10/11 (x64) | `Scrye-<version>-win-x64.zip` | Unzip, run `Scrye.App.exe` |
 | Linux (x64) | `Scrye-<version>-linux-x64.tar.gz` | `tar -xzf` it, run `./Scrye.App` |
+| macOS 14 or newer (Apple silicon and Intel) | `Scrye-<version>-macos.dmg` | Open it, drag Scrye to Applications |
 
-The Windows build is unsigned, so first launch shows SmartScreen's "Windows protected your PC" — **More info → Run anyway**. `SHA256SUMS.txt` is attached to every release if you'd rather verify than trust. **macOS runs, but there is no download** — build it from source; see [platforms](#build--run) below.
+The Windows build is unsigned, so first launch shows SmartScreen's "Windows protected your PC" — **More info → Run anyway**. `SHA256SUMS.txt` is attached to every release if you'd rather verify than trust. The Mac app is not registered with Apple, so macOS blocks it the first time: click **Done**, then allow it under **System Settings → Privacy & Security → Open Anyway**. You do that once per version.
 
 Building from source is otherwise only necessary if you want to change something — see **Build & run**.
 
@@ -123,14 +124,13 @@ To produce a self-contained build packed for sharing:
 ./publish-win.ps1 -Rid win-arm64     # any RID with a matching .pubxml
 ```
 
-There is no `.pubxml` for macOS and the script is PowerShell, so build there with `dotnet publish` directly:
+A Mac app has to be made on a Mac, with the .NET 10 SDK and Xcode's command line tools:
 
 ```
-dotnet publish src/Scrye.App -c Release -r osx-arm64 --self-contained \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+bash packaging/macos/make-app.sh     # -> dist/Scrye-v<version>-macos.dmg
 ```
 
-(`-r osx-x64` on an Intel Mac.)
+The release workflow does the same on GitHub.
 
 The recipient needs nothing installed. On Windows they unzip and run `Scrye.App.exe`; unsigned builds show a SmartScreen warning on first launch. On Linux they extract and `chmod +x Scrye.App` first — NTFS has no executable bit, so nothing packed on Windows carries one.
 
@@ -140,7 +140,7 @@ That script is for handing a build to someone directly. **Releases are automated
 
 - **Windows** is the primary platform: developed, built and played on daily.
 - **Linux** works. The `linux-x64` self-contained build has been run on Ubuntu and renders identically to Windows, fonts included. It is smoke-tested when something platform-sensitive changes, not on every commit, so treat it as working-but-lightly-exercised.
-- **macOS** works — built from source and run there, no problems reported. There is no macOS download, though: shipping one needs a `.app` bundle, a Developer ID certificate and notarization, or Gatekeeper refuses to open it, and that pipeline is the real cost rather than the code. So build it yourself with the `dotnet publish` command above. It sees less use than Windows or Linux, and text-to-speech and saved passwords are unimplemented there.
+- **macOS** works — built from source and run there, no problems reported. Since 1.22.0 there is a download, one app for Apple silicon and Intel. The release build starts it as both and checks that its window opens, but it has no Developer ID and is not notarized, so macOS asks before it opens it the first time. It sees less use than Windows or Linux, and text-to-speech and saved passwords are unimplemented there.
 
 CI builds the whole solution and runs the tests on Linux and Windows on every push (macOS weekly), and runs every shipped plugin's harness, so a build break or a plugin regression surfaces within minutes. `WinExe` in `Scrye.App.csproj` is not an obstacle to a non-Windows build: it only sets the Windows PE subsystem and is ignored for other RIDs.
 
@@ -171,7 +171,7 @@ plugin — informational today, not a sandbox; see the guide for what actually i
 
 Plugins are loaded from `plugins/` next to the executable and from your user plugins folder (`%APPDATA%/Scrye/plugins` on Windows, `~/.config/Scrye/plugins` on Linux and macOS), and are enabled per character. The ones that ship with Scrye, nearly all for [3Scapes](https://www.3scapes.org/):
 
-- **Getting around** — `3s-map-gmcp`, the automapper (rooms by the number the server gives them, with an auto-explore sweep, fast walk and a 3D view of every level); `3s-farmer`, an area farming bot that also searches an area for a player; `3s-stepper`, recorded routes; `3s-chaossea`, the chaos-sea bot, with `3s-pathfinder` doing its path search in Rust compiled to WebAssembly; and `3k-chaossea`, the classic bot kept for 3K-3Kingdoms.
+- **Getting around** — `3s-map-gmcp`, the automapper (rooms by the number the server gives them, with an auto-explore sweep, fast walk and a 3D view of every level); `3s-farmer`, an area farming bot that also searches an area for a player; `3s-stepper`, recorded routes; `3s-chaossea`, the chaos-sea bot, with `3s-pathfinder` doing its path search in Rust compiled to WebAssembly; `3s-warfields`, the battles beyond the War Gate, read and walked for you; and `3k-chaossea`, the classic bot kept for 3K-3Kingdoms.
 - **Guild HUDs** — the Viking guild as four plugins (`3s-viking-status-gmcp` for the settlement, `3s-viking-world` for the fleet, `3s-viking-kingdom` for the dynasty, `3s-viking-fx` for effect timers) plus `3s-raid-gmcp`, the auto-raider; and one each for Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage, Necromancer and Shaman, and `3s-merc` for a hired mercenary.
 - **Everyday** — `3s-chat`, every channel and tell in one capture pane with name watching; `3s-vitals`, compact gauges; `3s-craft`, a HUD for the crafting system (storage, builds, skills, tokens, the token market); `3s-compendium`, a hunting log that fills itself in — where each monster lives, how long a fight with it takes on each of your characters, what a kill pays in XP and coins, and your own notes and tags; `3s-corpses`, what a Necromancer does with a fresh corpse (coffin, preserve, absorb); `3s-balatro`, a table for the game's Balatro card game.
 
@@ -231,9 +231,8 @@ loopback and Tailscale provides the certificate and the route.
 
 ## What isn't there yet
 
-**[docs/Backlog.md](docs/Backlog.md)** lists it honestly. The larger gaps: no macOS download
-(the app runs there; shipping it needs signing and notarization), text-to-speech outside
-Windows, saved passwords on macOS, and per-device pairing for the mobile companion. A native Avalonia-mobile
+**[docs/Backlog.md](docs/Backlog.md)** lists it honestly. The larger gaps: a Mac app that Apple
+knows (it is not signed with a Developer ID or notarized), text-to-speech outside Windows, saved passwords on macOS, and per-device pairing for the mobile companion. A native Avalonia-mobile
 client remains optional — the PWA has not yet run out of road; the reasoning is in
 **[docs/Scrye-Companion-Design.md](docs/Scrye-Companion-Design.md)**.
 

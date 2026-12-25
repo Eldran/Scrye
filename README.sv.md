@@ -31,14 +31,15 @@ så du kan stänga den och fortsätta en timme senare där du slutade.
 
 ## Ladda ner
 
-**[Senaste versionen](../../releases/latest)** – fristående byggen för Windows och Linux. Inget att installera: ingen .NET, ingen runtime. Packa upp och kör.
+**[Senaste versionen](../../releases/latest)** – fristående byggen för Windows, Linux och macOS. Inget att installera: ingen .NET, ingen runtime.
 
 | Plattform | Fil | Sedan |
 |---|---|---|
 | Windows 10/11 (x64) | `Scrye-<version>-win-x64.zip` | Packa upp, kör `Scrye.App.exe` |
 | Linux (x64) | `Scrye-<version>-linux-x64.tar.gz` | Packa upp med `tar -xzf`, kör `./Scrye.App` |
+| macOS 14 eller nyare (Apple silicon och Intel) | `Scrye-<version>-macos.dmg` | Öppna den, dra Scrye till Program (*Applications*) |
 
-Windows-bygget är inte signerat, så första starten visar SmartScreens "Windows skyddade datorn" – välj **Mer information → Kör ändå** (*More info → Run anyway*). `SHA256SUMS.txt` följer med varje version om du hellre kontrollerar än litar på filen. **macOS fungerar, men det finns ingen nedladdning** – bygg från källkoden; se [plattformar](#bygga-och-köra) nedan.
+Windows-bygget är inte signerat, så första starten visar SmartScreens "Windows skyddade datorn" – välj **Mer information → Kör ändå** (*More info → Run anyway*). `SHA256SUMS.txt` följer med varje version om du hellre kontrollerar än litar på filen. Mac-appen är inte registrerad hos Apple, så macOS stoppar den första gången: klicka på **Klar** (*Done*) och tillåt den sedan under **Systeminställningar → Integritet och säkerhet → Öppna ändå** (*System Settings → Privacy & Security → Open Anyway*). Det gör du en gång per version.
 
 I övrigt behöver du bara bygga från källkoden om du vill ändra något – se **Bygga och köra**.
 
@@ -128,14 +129,13 @@ För att ta fram ett fristående bygge, paketerat för att dela med sig av:
 ./publish-win.ps1 -Rid win-arm64     # valfri RID med en matchande .pubxml
 ```
 
-Det finns ingen `.pubxml` för macOS och skriptet är PowerShell, så där bygger du direkt med `dotnet publish`:
+En Mac-app måste byggas på en Mac, med .NET 10 SDK och Xcodes kommandoradsverktyg:
 
 ```
-dotnet publish src/Scrye.App -c Release -r osx-arm64 --self-contained \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+bash packaging/macos/make-app.sh     # -> dist/Scrye-v<version>-macos.dmg
 ```
 
-(`-r osx-x64` på en Intel-Mac.)
+Releaseflödet gör samma sak på GitHub.
 
 Mottagaren behöver inget installerat. På Windows packar man upp och kör `Scrye.App.exe`; osignerade byggen ger en SmartScreen-varning vid första starten. På Linux packar man upp och kör `chmod +x Scrye.App` först – NTFS har ingen körbarhetsbit, så inget som paketerats på Windows har den med sig.
 
@@ -145,7 +145,7 @@ Det skriptet är till för att lämna ett bygge direkt till någon. **Versionssl
 
 - **Windows** är huvudplattformen: här utvecklas, byggs och spelas det dagligen.
 - **Linux** fungerar. Det fristående `linux-x64`-bygget har körts på Ubuntu och ser likadant ut som på Windows, typsnitt inräknade. Det röktestas när något plattformskänsligt ändras, inte vid varje commit, så räkna det som fungerande men lätt prövat.
-- **macOS** fungerar – byggt från källkoden och kört där, inga problem rapporterade. Någon nedladdning för macOS finns däremot inte: det kräver ett `.app`-paket, ett Developer ID-certifikat och notarisering, annars vägrar Gatekeeper öppna det, och det är den kedjan som kostar, inte koden. Bygg det alltså själv med `dotnet publish`-kommandot ovan. Det används mindre än Windows och Linux, och text till tal och sparade lösenord saknas där.
+- **macOS** fungerar – byggt från källkoden och kört där, inga problem rapporterade. Sedan 1.22.0 finns en nedladdning, en app för både Apple silicon och Intel. Releasebygget startar den som båda och kontrollerar att fönstret öppnas, men den har inget Developer ID och är inte notariserad, så macOS frågar innan den öppnas första gången. Den används mindre än Windows och Linux, och text till tal och sparade lösenord saknas där.
 
 CI bygger hela lösningen och kör testerna på Linux och Windows vid varje push (macOS en gång i veckan), och kör varje medföljande plugins testbänk, så ett trasigt bygge eller en plugin som gått sönder syns inom några minuter. `WinExe` i `Scrye.App.csproj` hindrar inte ett bygge utanför Windows: det anger bara Windows PE-undersystem och ignoreras för andra RID:er.
 
@@ -177,7 +177,7 @@ upplysande, ingen sandlåda; se handboken för vad som faktiskt är begränsat o
 
 Plugins laddas från `plugins/` bredvid programfilen och från din egen pluginmapp (`%APPDATA%/Scrye/plugins` på Windows, `~/.config/Scrye/plugins` på Linux och macOS), och aktiveras per karaktär. De som följer med Scrye är nästan alla för [3Scapes](https://www.3scapes.org/):
 
-- **Ta sig runt** – `3s-map-gmcp`, automatkartan (rum efter det nummer servern ger dem, med automatisk utforskning, snabbgång och en 3D-vy av alla nivåer); `3s-farmer`, en bot som farmar ett område och även kan leta efter en spelare i det; `3s-stepper`, inspelade rutter; `3s-chaossea`, kaoshavsboten, där `3s-pathfinder` gör vägsökningen i Rust kompilerad till WebAssembly; och `3k-chaossea`, den klassiska boten som finns kvar för 3K-3Kingdoms.
+- **Ta sig runt** – `3s-map-gmcp`, automatkartan (rum efter det nummer servern ger dem, med automatisk utforskning, snabbgång och en 3D-vy av alla nivåer); `3s-farmer`, en bot som farmar ett område och även kan leta efter en spelare i det; `3s-stepper`, inspelade rutter; `3s-chaossea`, kaoshavsboten, där `3s-pathfinder` gör vägsökningen i Rust kompilerad till WebAssembly; `3s-warfields`, slagen bortom War Gate, som den läser av och kan gå åt dig; och `3k-chaossea`, den klassiska boten som finns kvar för 3K-3Kingdoms.
 - **Gillenas HUD:ar** – vikingagillet som fyra plugins (`3s-viking-status-gmcp` för bosättningen, `3s-viking-world` för flottan, `3s-viking-kingdom` för dynastin, `3s-viking-fx` för effekttimrar) plus `3s-raid-gmcp`, den automatiska rädaren; och en var för Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage, Necromancer och Shaman, samt `3s-merc` för en hyrd legosoldat.
 - **Vardag** – `3s-chat`, alla kanaler och tells i en fångstpanel med namnbevakning; `3s-vitals`, kompakta mätare; `3s-craft`, en HUD för hantverkssystemet (lager, byggen, färdigheter, tokens, tokenmarknaden); `3s-compendium`, en jaktlogg som fyller i sig själv – var varje monster håller till, hur lång tid en strid mot det tar för var och en av dina karaktärer, vad ett dödat monster ger i XP och mynt, och dina egna anteckningar och taggar; `3s-corpses`, vad en Necromancer gör med ett färskt lik (kista, bevara, absorbera); `3s-balatro`, ett spelbord för spelets kortspel Balatro.
 
@@ -242,8 +242,8 @@ servern förblir bunden till loopback, och Tailscale står för certifikatet och
 ## Det som inte finns än
 
 **[docs/Backlog.md](docs/Backlog.md)** redovisar det ärligt (på engelska). De större luckorna:
-ingen nedladdning för macOS (appen fungerar där; att leverera den kräver signering och
-notarisering), text till tal utanför Windows, sparade lösenord på macOS och parkoppling per enhet
+en Mac-app som Apple känner till (den är inte signerad med ett Developer ID och inte
+notariserad), text till tal utanför Windows, sparade lösenord på macOS och parkoppling per enhet
 för mobilkompanjonen. En egen mobilklient i Avalonia är fortfarande valfri – PWA:n har inte nått
 vägs ände än; resonemanget står i
 **[docs/Scrye-Companion-Design.md](docs/Scrye-Companion-Design.md)**.

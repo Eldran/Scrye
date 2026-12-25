@@ -1,6 +1,6 @@
 # Scrye — known gaps and ideas
 
-*Last reviewed 2026-08-15.*
+*Last reviewed 2026-08-15; the macOS entry 2026-12-25.*
 
 An honest list of what Scrye does **not** do yet, and of ideas the recent work made
 practical. Nothing here is a promise — it is here so you can find out what is missing
@@ -13,12 +13,11 @@ loose ends are.
 
 **Platform**
 
-- **macOS has no release build.** The app itself is fine — it has been compiled and run on
-  macOS without problems, and every native dependency ships macOS binaries. What is missing
-  is the *shipping* pipeline: handing a build to someone else needs a `.app` bundle, a
-  Developer ID certificate and notarization, or Gatekeeper refuses to open it. That is the
-  real cost, not the code, so releases stay Windows and Linux and macOS users build from
-  source. It also sees far less use than the other two, so treat it as lightly exercised.
+- **The Mac app is not known to Apple.** Since 1.22.0 there is a download, one `Scrye.app` for
+  Apple silicon and Intel in a `.dmg`. It is signed ad-hoc: without a Developer ID certificate
+  and notarization, macOS blocks the first launch until the user allows it, and a browser may
+  warn about the file. `packaging/macos/make-app.sh` says what the change would take. It also
+  sees far less use than the other two, so treat it as lightly exercised.
 - **Text-to-speech is Windows-only.** It uses `System.Speech`, guarded so it declines
   rather than crashes elsewhere. macOS has `say` and Linux has `spd-say`/`espeak`, both a
   shell-out away if anyone wants it — the same shape the sound player already uses.
