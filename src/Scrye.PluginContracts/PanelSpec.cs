@@ -332,4 +332,10 @@ public sealed record PanelSpec
     /// you type into. The host will not let a solo panel be dropped into a book, nor a book be
     /// dropped onto it. A host that predates books ignores the field.</summary>
     public bool Solo { get; init; }
+
+    /// <summary>The capture pane this panel belongs to (API 1.28): it is drawn inside that pane,
+    /// behind a gear on the pane's tab, instead of floating on the HUD. For the settings of what
+    /// the pane shows. Null = a HUD panel. A host that predates it ignores the field and floats
+    /// the panel; while no pane of that name is open the panel is not drawn.</summary>
+    public string? Pane { get; init; }
 }

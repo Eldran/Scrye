@@ -700,6 +700,7 @@ public sealed class WasmPluginRuntime : IPluginRuntime
             Accent = Str(e, "accent"),
             Foreground = Str(e, "color"),
             Solo = e.TryGetProperty("solo", out JsonElement so) && so.ValueKind == JsonValueKind.True,
+            Pane = Str(e, "pane"),
         };
     }
 

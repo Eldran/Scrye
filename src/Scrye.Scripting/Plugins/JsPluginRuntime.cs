@@ -596,6 +596,7 @@ public sealed class JsPluginRuntime : IPluginRuntime
             Accent = Str(tbl, "accent"),
             Foreground = Str(tbl, "color"),
             Solo = Bool(tbl, "solo", false),
+            Pane = Str(tbl, "pane"),
         };
     }
 

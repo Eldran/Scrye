@@ -1,0 +1,278 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrye.App.ViewModels"
+             xmlns:controls="using:Scrye.App.Controls"
+             xmlns:behaviors="using:Scrye.App.Behaviors"
+             x:Class="Scrye.App.Views.HudPanelBody"
+             x:DataType="vm:HudPanelViewModel">
+    <!-- The inside of a plugin panel - its widgets, or its tabs and the open tab's widgets -
+         without the title strip. Two places draw it: the HUD's floating panel, and a capture
+         pane whose settings a plugin supplies (CapturePaneView). -->
+    <UserControl.Styles>
+        <!-- ReflectionBinding: these styles target the widget VMs (Label/Progress),
+             whose type differs from the panel's compiled x:DataType, so bind ColorBrush
+             at runtime against the styled control's own DataContext. -->
+        <Style Selector="TextBlock.wc">
+            <Setter Property="Foreground" Value="{ReflectionBinding ColorBrush}" />
+        </Style>
+        <Style Selector="ProgressBar.wc">
+            <Setter Property="Foreground" Value="{ReflectionBinding ColorBrush}" />
+        </Style>
+        <!-- a plugin button that carries a colour: it is showing you its STATE
+             (armed, running, paused) rather than decorating itself -->
+        <Style Selector="Button.wc">
+            <Setter Property="Foreground" Value="{ReflectionBinding ColorBrush}" />
+        </Style>
+        <!-- a panel's own tabs: pills, the open one filled with the panel's accent -->
+        <Style Selector="Button.ptab">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource ScryeTextDim}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ScryeLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="10,2" />
+            <Setter Property="Margin" Value="0,0,4,4" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style Selector="Button.ptab.on">
+            <Setter Property="Background" Value="{DynamicResource ScryeAccent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource ScryeBg}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.ptab.on.ac">
+            <Setter Property="Background" Value="{ReflectionBinding Panel.AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{ReflectionBinding Panel.AccentBrush}" />
+        </Style>
+        <!-- the open tab keeps its fill under the pointer and while pressed -->
+        <Style Selector="Button.ptab.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ScryeAccent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource ScryeBg}" />
+        </Style>
+        <Style Selector="Button.ptab.on.ac:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{ReflectionBinding Panel.AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{ReflectionBinding Panel.AccentBrush}" />
+        </Style>
+        <!-- a row's children stand side by side; inside a capture pane, whose width is the
+             user's, one that does not fit goes under the others instead of being cut off -->
+        <Style Selector="ItemsControl.hrow">
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="10" />
+                </ItemsPanelTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ItemsControl.hrow.wrap">
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <WrapPanel ItemSpacing="14" LineSpacing="6" />
+                </ItemsPanelTemplate>
+            </Setter>
+        </Style>
+    </UserControl.Styles>
+    <!-- widget templates live here so the flat list, the tab contents and nested rows share them -->
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="vm:LabelWidgetViewModel">
+            <TextBlock Text="{Binding Text}" FontSize="11" Foreground="{DynamicResource ScryeText}"
+                       Classes.wc="{Binding HasColor}" />
+        </DataTemplate>
+        <DataTemplate DataType="vm:ProgressWidgetViewModel">
+            <StackPanel Spacing="1" Margin="0,1">
+                <TextBlock Text="{Binding Label}" FontSize="10" Foreground="{DynamicResource ScryeTextDim}" />
+                <Grid>
+                    <ProgressBar Minimum="0" Maximum="{Binding BarMaximum}"
+                                 Value="{Binding BarValue, Mode=OneWay}" Height="15"
+                                 Classes.wc="{Binding HasColor}" />
+                    <TextBlock Text="{Binding Caption}" FontSize="10" Foreground="{DynamicResource ScryeOnBar}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="vm:GaugeWidgetViewModel">
+            <DockPanel Margin="0,1">
+                <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" FontSize="10" Width="52"
+                           Foreground="{DynamicResource ScryeTextDim}" VerticalAlignment="Center" />
+                <Grid>
+                    <ProgressBar Minimum="0" Maximum="{Binding BarMaximum}" Value="{Binding BarValue, Mode=OneWay}"
+                                 Height="14" Foreground="{Binding BarBrush}" />
+                    <TextBlock Text="{Binding Caption}" FontSize="9.5" Foreground="{DynamicResource ScryeOnBar}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </DockPanel>
+        </DataTemplate>
+        <!-- StyledTextView, not TextBlock: the text may carry plugin colour
+             markup, so runs are coloured individually. Plain text renders
+             exactly as it did before. -->
+        <DataTemplate DataType="vm:TextWidgetViewModel">
+            <controls:StyledTextView Text="{Binding Text}" Foreground="{Binding Foreground}"
+                                     LinkCommand="{Binding LinkCommand}" Margin="0,2" />
+        </DataTemplate>
+        <DataTemplate DataType="vm:ColorGridWidgetViewModel">
+            <controls:ColorGridView GridText="{Binding GridText}" Palette="{Binding Palette}"
+                                    CellCommand="{Binding CellCommand}"
+                                    HoverCommand="{Binding HoverCommand}"
+                                    ContextCommand="{Binding ContextCommand}"
+                                    DragCommand="{Binding DragCommand}"
+                                    WheelCommand="{Binding WheelCommand}"
+                                    LabelChars="{Binding LabelChars}"
+                                    Icons="{Binding Icons}"
+                                    Images="{Binding Images}"
+                                    MaxCell="{Binding MaxCell}"
+                                    PendingMenu="{Binding PendingMenu}"
+                                    MenuChoiceCommand="{Binding MenuChoice}"
+                                    Weave="{Binding Weave}" Look="{Binding Look}" Margin="0,3" />
+        </DataTemplate>
+        <!-- scene3d (API 1.24): the 3D view while the plugin binds a scene; its
+             2D stand-in (any widget, drawn by these same templates) while it
+             binds none - the plugin's 2D/3D switch, with nothing rebuilt. -->
+        <DataTemplate DataType="vm:Scene3DWidgetViewModel">
+            <Panel Margin="0,3">
+                <controls:Scene3DView IsVisible="{Binding Has3D}"
+                                      Scene="{Binding Scene}" Palette="{Binding Palette}" Look="{Binding Look}"
+                                            LabelChars="{Binding LabelChars}" Icons="{Binding Icons}"
+                                      ViewHeight="{Binding Height}"
+                                      ClickCommand="{Binding ClickCommand}"
+                                      HoverCommand="{Binding HoverCommand}"
+                                      ContextCommand="{Binding ContextCommand}"
+                                      PendingMenu="{Binding PendingMenu}"
+                                      MenuChoiceCommand="{Binding MenuChoice}" />
+                <ContentControl IsVisible="{Binding Show2D}" Content="{Binding StandIn}" />
+            </Panel>
+        </DataTemplate>
+        <DataTemplate DataType="vm:BarListWidgetViewModel">
+            <controls:BarListView Rows="{Binding Rows}" Margin="0,3" />
+        </DataTemplate>
+        <!-- API 1.26: a section heading, and the three drawn row widgets -->
+        <DataTemplate DataType="vm:SectionWidgetViewModel">
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,3" IsVisible="{Binding IsShown}">
+                <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="10" FontWeight="SemiBold"
+                           LetterSpacing="1" VerticalAlignment="Center"
+                           Foreground="{DynamicResource ScryeAccent}" Classes.wc="{Binding HasColor}" />
+                <Border Grid.Column="1" Height="1" Margin="8,1,0,0" VerticalAlignment="Center"
+                        Background="{DynamicResource ScryeLine}" />
+                <TextBlock Grid.Column="2" Text="{Binding Note}" IsVisible="{Binding HasNote}"
+                           FontSize="10.5" Margin="8,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource ScryeTextDim}" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate DataType="vm:DrawnRowsWidgetViewModel">
+            <Panel Margin="0,3">
+                <controls:MeterListView IsVisible="{Binding IsMeters}" Rows="{Binding Rows}"
+                                        Stamp="{Binding Stamp}" />
+                <controls:StatGridView IsVisible="{Binding IsStats}" Rows="{Binding Rows}"
+                                       Compact="{Binding IsCompact}" Stamp="{Binding Stamp}"
+                                       LinkCommand="{Binding LinkCommand}" />
+                <controls:EntryListView IsVisible="{Binding IsEntries}" Rows="{Binding Rows}"
+                                        Look="{Binding Look}" Stamp="{Binding Stamp}"
+                                        RowCommand="{Binding RowCommand}"
+                                        RowContextCommand="{Binding RowContextCommand}"
+                                        PendingMenu="{Binding PendingMenu}"
+                                        MenuChoiceCommand="{Binding MenuChoice}"
+                                        LinkCommand="{Binding LinkCommand}" />
+            </Panel>
+        </DataTemplate>
+        <!-- list and table widgets: one control, distinguished by the
+             VM's Columns/Align/DimTrailing. -->
+        <DataTemplate DataType="vm:TableWidgetViewModel">
+            <controls:DataTableView Rows="{Binding Rows}" Separator="{Binding Separator}"
+                                    Columns="{Binding Columns}" Align="{Binding Align}"
+                                    Foreground="{Binding ColorBrush}"
+                                    DimTrailing="{Binding DimTrailing}"
+                                    RowCommand="{Binding RowCommand}"
+                                    RowContextCommand="{Binding RowContextCommand}"
+                                    PendingMenu="{Binding PendingMenu}"
+                                    MenuChoiceCommand="{Binding MenuChoice}" Margin="0,3" />
+        </DataTemplate>
+        <DataTemplate DataType="vm:ButtonWidgetViewModel">
+            <Button Content="{Binding Text}" Command="{Binding Command}"
+                    behaviors:RightClick.Command="{Binding ContextCommand}"
+                    Classes.wc="{Binding HasColor}"
+                    HorizontalAlignment="Stretch" Margin="0,1" Padding="8,3" FontSize="11" />
+        </DataTemplate>
+        <DataTemplate DataType="vm:InputWidgetViewModel">
+            <Panel Margin="0,1">
+                <DockPanel IsVisible="{Binding !HasWidth}">
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding Prefix}" FontSize="11"
+                               VerticalAlignment="Center" Margin="0,0,4,0"
+                               Foreground="{DynamicResource ScryeTextDim}" />
+                    <Button DockPanel.Dock="Right" Content="Set" Command="{Binding SubmitCommand}"
+                            Padding="8,2" FontSize="11" Margin="4,0,0,0" />
+                    <TextBox Text="{Binding Text, Mode=TwoWay}" FontSize="11" Padding="4,2"
+                             KeyDown="OnInputWidgetKeyDown" />
+                </DockPanel>
+                <!-- width = N (API 1.23): a sized field beside its Set button; the label
+                     column is shared by the panel's sized inputs so the boxes line up -->
+                <Grid IsVisible="{Binding HasWidth}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ScryeInputLabel" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{Binding Prefix}" FontSize="11"
+                               VerticalAlignment="Center" Margin="0,0,6,0"
+                               Foreground="{DynamicResource ScryeTextDim}" />
+                    <TextBox Grid.Column="1" Width="{Binding BoxWidth}" Text="{Binding Text, Mode=TwoWay}"
+                             FontSize="11" Padding="4,2" KeyDown="OnInputWidgetKeyDown" />
+                    <Button Grid.Column="2" Content="Set" Command="{Binding SubmitCommand}"
+                            Padding="8,2" FontSize="11" Margin="4,0,0,0" />
+                </Grid>
+            </Panel>
+        </DataTemplate>
+        <!-- row container (API 1.8): children side by side, each at its measured
+             width — the colorgrid reports tight content size for exactly this -->
+        <DataTemplate DataType="vm:RowWidgetViewModel">
+            <ItemsControl Classes="hrow" Classes.wrap="{Binding Wrap}" ItemsSource="{Binding Children}" />
+        </DataTemplate>
+        <DataTemplate DataType="vm:ButtonRowWidgetViewModel">
+            <ItemsControl ItemsSource="{Binding Buttons}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Rows="1" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ButtonWidgetViewModel">
+                        <Button Content="{Binding Text}" Command="{Binding Command}"
+                                behaviors:RightClick.Command="{Binding ContextCommand}"
+                                Classes.wc="{Binding HasColor}"
+                                HorizontalAlignment="Stretch" Margin="1" Padding="8,3" FontSize="11" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DataTemplate>
+    </UserControl.DataTemplates>
+    <Grid>
+        <ScrollViewer IsVisible="{Binding ShowFlat}"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Widgets}" Grid.IsSharedSizeScope="True" />
+        </ScrollViewer>
+        <!-- A tabbed panel: its own strip of pill buttons (not a TabControl, so the open tab
+             is the panel's to keep across a rebuild and wears the panel's accent), then the
+             open tab's widgets. Capped while the panel auto-sizes; uncapped once the user
+             fixed the height (TabMaxHeight) - the panel is the constraint then. -->
+        <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowTabs}" Margin="0,4,0,0">
+            <ItemsControl Grid.Row="0" ItemsSource="{Binding Tabs}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HudTabViewModel">
+                        <Button Classes="ptab" Classes.on="{Binding IsSelected}"
+                                Classes.ac="{Binding Panel.HasAccent}"
+                                Content="{Binding Title}" Command="{Binding SelectCommand}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          MaxHeight="{Binding TabMaxHeight}">
+                <ItemsControl ItemsSource="{Binding SelectedTab.Widgets}" Margin="0,2,0,0"
+                              Grid.IsSharedSizeScope="True" />
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

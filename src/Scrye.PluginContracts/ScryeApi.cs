@@ -268,7 +268,12 @@ public static class ScryeApi
     //      per level, with the widget's `labels` and `icons` on them (a scene3d had neither),
     //      and a scene's `yaw` (degrees) is the turn its view starts and resets at.
     //      Additive: an older host ignores all of it.
-    public static readonly Version Current = new(1, 27);
+    // 1.28 `pane = "Chats"` on scrye.addPanel: the panel is drawn inside that capture pane, behind a
+    //      gear on its tab, instead of floating on the HUD. The chat plugin's panel is why: it
+    //      held nothing but settings, and sat rolled up among the panels you do look at.
+    //      Additive: an older host ignores the field and floats the panel; the companion shows
+    //      it among the panels as before.
+    public static readonly Version Current = new(1, 28);
 
     /// <summary>The API version as it appears in manifests and diagnostics ("1.5").</summary>
     public static string CurrentText => $"{Current.Major}.{Current.Minor}";

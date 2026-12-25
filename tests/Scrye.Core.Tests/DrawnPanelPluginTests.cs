@@ -45,6 +45,18 @@ public sealed class DrawnPanelPluginTests
     }
 
     [Fact]
+    public void TheChatPanelBelongsToTheChatsPane()       // API 1.28: its settings, behind the gear
+    {
+        var host = new FakeHost();
+        const string id = "3s-chat";
+        IPluginRuntime rt = new KeraLuaPluginRuntime(new PluginDescriptor(
+            new PluginManifest { Id = id, Name = id }, PluginFolder(id)), host);
+        rt.Load();
+        Assert.Equal("Chats", Assert.Single(host.Panels).Pane);
+        rt.Dispose();
+    }
+
+    [Fact]
     public void TheNecromancerPanelIsDrawnOnAHostThatSpeaks126()
     {
         Assert.True(ScryeApi.Current >= new Version(1, 26));

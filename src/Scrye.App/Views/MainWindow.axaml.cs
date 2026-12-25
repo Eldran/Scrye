@@ -529,19 +529,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Enter in a plugin HUD input widget submits its value (mirrors the command line;
-    /// a KeyBinding proved unreliable inside the widget DataTemplate).</summary>
-    private void OnInputWidgetKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (sender is not TextBox box || box.DataContext is not InputWidgetViewModel vm) return;
-        if (e.Key == Key.Enter)
-        {
-            vm.Text = box.Text ?? "";        // commit the latest keystrokes before submitting
-            vm.SubmitCommand.Execute(null);
-            e.Handled = true;
-        }
-    }
-
     /// <summary>
     /// A command link was clicked — an MXP link from the MUD, or a <c>click=</c> run a plugin
     /// wrote with the colour markup. Either way it runs the way typing it would, so a plugin's

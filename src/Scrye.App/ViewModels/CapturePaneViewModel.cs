@@ -44,11 +44,69 @@ public sealed class CapturePaneViewModel : ViewModelBase
         MoveTopCommand = new RelayCommand(() => MoveRequested?.Invoke(this, PaneDock.Top));
         FloatCommand = new RelayCommand(() => MoveRequested?.Invoke(this, PaneDock.Floating));
         CloseCommand = new RelayCommand(() => CloseRequested?.Invoke(this));
+        ToggleSettingsCommand = new RelayCommand(() =>
+        {
+            // the gear on a tab that is not open opens it, with the settings
+            bool wasOpen = IsOpen?.Invoke(this) ?? true;
+            if (!wasOpen) OpenRequested?.Invoke(this);
+            SettingsOpen = !wasOpen || !SettingsOpen;
+        });
+        CloseSettingsCommand = new RelayCommand(() => SettingsOpen = false);
+        SettingsPanels.CollectionChanged += (_, _) => RaiseSettingsChanged();
     }
 
     private PaneDock _dock = PaneDock.Bottom;
     /// <summary>Current zone; set by the world's PlacePane (persisted in the layout).</summary>
-    public PaneDock Dock { get => _dock; set => SetField(ref _dock, value); }
+    public PaneDock Dock { get => _dock; set { if (SetField(ref _dock, value)) RaiseSettingsChanged(); } }
+
+    // ---- settings a plugin supplies for this pane (addPanel pane = "...", API 1.28) ------
+
+    /// <summary>The panels docked into this pane; kept by the world (LinkPanePanels).</summary>
+    public System.Collections.ObjectModel.ObservableCollection<HudPanelViewModel> SettingsPanels { get; } = new();
+
+    /// <summary>A link in the pane's lines was clicked: (command, put it in the box only).</summary>
+    public Action<string, bool>? LinkClicked { get; set; }
+    public Func<CapturePaneViewModel, bool>? IsOpen { get; set; }
+    public Action<CapturePaneViewModel>? OpenRequested { get; set; }
+    public RelayCommand ToggleSettingsCommand { get; }
+    public RelayCommand CloseSettingsCommand { get; }
+
+    private bool _settingsOpen;
+    public bool SettingsOpen
+    {
+        get => _settingsOpen;
+        set { if (SetField(ref _settingsOpen, value)) RaiseSettingsChanged(); }
+    }
+
+    public bool HasSettings => SettingsPanels.Count > 0;
+    public bool ShowSettings => HasSettings && _settingsOpen;
+    public bool ShowFloatGear => HasSettings && _dock == PaneDock.Floating && !_settingsOpen;
+    public string SettingsTitle => $"{Name} settings";
+    public string SettingsTip => _settingsOpen ? $"Close the {Name} settings" : $"{Name} settings";
+
+    // beside the lines where there is width for both; under them in the narrow right zone and in
+    // a floating window, which is seldom wide enough to share
+    private bool Under => _dock is PaneDock.Right or PaneDock.Floating;
+    public Avalonia.Controls.Dock SettingsDock => Under ? Avalonia.Controls.Dock.Bottom : Avalonia.Controls.Dock.Right;
+    public double SettingsWidth
+    {
+        get
+        {
+            if (Under) return double.NaN;
+            double w = 0;
+            foreach (HudPanelViewModel p in SettingsPanels) w = Math.Max(w, p.Width);
+            return w + 30;                       // padding, edge and scroll bar
+        }
+    }
+    public double SettingsMaxHeight => _dock == PaneDock.Right ? 340 : Under ? 220 : double.PositiveInfinity;
+    public Avalonia.Thickness SettingsEdge => Under ? new(0, 1, 0, 0) : new(1, 0, 0, 0);
+
+    internal void RaiseSettingsChanged()
+    {
+        foreach (string p in new[] { nameof(HasSettings), nameof(ShowSettings), nameof(ShowFloatGear), nameof(SettingsTip),
+                                     nameof(SettingsDock), nameof(SettingsWidth), nameof(SettingsMaxHeight), nameof(SettingsEdge) })
+            OnPropertyChanged(p);
+    }
 
     /// <summary>The zone it was last docked in (not Floating): where closing its float window
     /// puts it back - a pane floated from the top goes back to the top. Session only.</summary>

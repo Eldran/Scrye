@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Linq;
 using Avalonia.Threading;
 using Scrye.Core.Plugins;
 using Scrye.Core.State;
@@ -56,6 +57,13 @@ public sealed class HudViewModel : IDisposable
 
     public ObservableCollection<HudPanelViewModel> Panels { get; } = new();
 
+    /// <summary>Panels that asked to live inside a capture pane (<c>pane = "Chats"</c>, API 1.28).
+    /// Alive like any other, but not on the HUD: the pane of that name draws them behind its
+    /// gear. No place, no book, no roll-up - and whatever the layout remembers of those from
+    /// before is left as it is.</summary>
+    public ObservableCollection<HudPanelViewModel> PanePanels { get; } = new();
+    private bool _buildingForPane;
+
     // The original specs, kept alongside the rendered panels. AddPanel turns a spec into
     // view models and would otherwise discard it — but the companion streams the *spec*, not
     // the rendering, so a mobile client can draw the panel itself (companion design §2).
@@ -106,7 +114,7 @@ public sealed class HudViewModel : IDisposable
     private void OnThemeChanged()
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(OnThemeChanged); return; }
-        foreach (HudPanelViewModel panel in Panels)
+        foreach (HudPanelViewModel panel in Panels.Concat(PanePanels))
         {
             panel.ReTheme();
             foreach (object w in panel.Widgets) (w as IReThemable)?.ReTheme();
@@ -155,7 +163,7 @@ public sealed class HudViewModel : IDisposable
             }
             // Restore the collapse BEFORE wiring Moved, or applying the saved state would
             // immediately write the layout back out as if the user had just done it.
-            if (LoadCollapsed?.Invoke(key) == true) panel.IsCollapsed = true;
+            if (string.IsNullOrWhiteSpace(spec.Pane) && LoadCollapsed?.Invoke(key) == true) panel.IsCollapsed = true;
             // a book moving its own pages is not the user moving a panel: the book operation
             // saves once when it is done, and saving mid-load would drop panels not loaded yet
             panel.Moved = p => { if (_bookSync) return; SyncBook(p); PanelMoved?.Invoke(); };
@@ -171,6 +179,7 @@ public sealed class HudViewModel : IDisposable
         Avalonia.Media.IBrush? bgBrush = HudColor.Brush(spec.Background);
         Avalonia.Media.IBrush? acBrush = HudColor.Brush(spec.Accent);
 
+        _buildingForPane = !string.IsNullOrWhiteSpace(spec.Pane);   // read by BuildWidget, same thread
         string? panelFg = spec.Foreground;   // default text colour for widgets that don't set their own
         var subs = new List<IDisposable>();
         var widgets = new List<object>();
@@ -225,8 +234,19 @@ public sealed class HudViewModel : IDisposable
             panel.SelectedTab = tabs.Count == 0 ? null : tabs[Math.Clamp(openTab, 0, tabs.Count - 1)];
             panel.RaiseHasTabsChanged();
             panel.Solo = spec.Solo;
-            if (!rebuild)
+            string? pane = string.IsNullOrWhiteSpace(spec.Pane) ? null : spec.Pane.Trim();
+            if (pane is not null)
             {
+                if (panel.Book is not null) LeaveBook(panel);
+                Panels.Remove(panel);              // a rebuild may move it off the HUD
+                PanePanels.Remove(panel);
+                panel.IsCollapsed = false;         // a pane has nothing to roll it up into
+                panel.PaneName = pane;
+                PanePanels.Add(panel);
+            }
+            else if (!rebuild || PanePanels.Remove(panel))
+            {
+                panel.PaneName = null;
                 Panels.Add(panel);
                 AttachToSavedBook(panel);
             }
@@ -263,6 +283,8 @@ public sealed class HudViewModel : IDisposable
 
         Post(() =>
         {
+            for (int i = PanePanels.Count - 1; i >= 0; i--)
+                if (PanePanels[i].PluginId == pluginId) PanePanels.RemoveAt(i);
             for (int i = Panels.Count - 1; i >= 0; i--)
                 if (Panels[i].PluginId == pluginId)
                 {
@@ -407,7 +429,7 @@ public sealed class HudViewModel : IDisposable
             {
                 // side-by-side container (API 1.8): children are ordinary widgets built by
                 // this same method, so anything that stacks can also sit in a row
-                var hrow = new RowWidgetViewModel();
+                var hrow = new RowWidgetViewModel { Wrap = _buildingForPane };
                 if (w.Children is not null)
                     foreach (WidgetSpec child in w.Children)
                         hrow.Children.Add(BuildWidget(pluginId, child, subs, panelFg, panelAccent));
@@ -787,6 +809,8 @@ public sealed class HudPanelViewModel : ViewModelBase
 {
     public string Title { get; }
     public string PluginId { get; }
+    /// <summary>The capture pane this panel lives in, or null on the HUD.</summary>
+    public string? PaneName { get; internal set; }
     public ObservableCollection<object> Widgets { get; } = new();
     public ObservableCollection<HudTabViewModel> Tabs { get; } = new();
     public bool HasTabs => Tabs.Count > 0;
@@ -1173,6 +1197,8 @@ public sealed class ButtonWidgetViewModel : ViewModelBase, IReThemable
 /// each takes its measured width — a chart on the left, its notes on the right.</summary>
 public sealed class RowWidgetViewModel : ViewModelBase, IReThemable
 {
+    /// <summary>In a capture pane: children that do not fit go under the others.</summary>
+    public bool Wrap { get; init; }
     public System.Collections.ObjectModel.ObservableCollection<object> Children { get; } = new();
 
     public void ReTheme()

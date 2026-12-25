@@ -47,7 +47,7 @@ public interface IPluginHost
     void Notify(string pluginId, string text) { }
 
     /// <summary>Append a line to the plugin's own log file (real hosts write
-    /// <c>%APPDATA%/Scrye/logs/plugins/&lt;id&gt;.log</c>). Sandboxed scripts can't touch the
+    /// <c>%APPDATA%/Scrye/logs/plugins/&lt;world&gt;/&lt;id&gt;.log</c>). Sandboxed scripts can't touch the
     /// filesystem, so this is the sanctioned way for a plugin to keep a durable log.
     /// Default no-op so headless hosts and tests need not care.</summary>
     void Log(string pluginId, string text) { }

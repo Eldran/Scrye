@@ -264,10 +264,34 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
             ShowTimestamps = ShowTimestamps,
             MoveRequested = MovePane,
             CloseRequested = ClosePane,
+            LinkClicked = (command, prompt) => HandleCommandLink(command, prompt),
+            IsOpen = p => p.Dock == PaneDock.Floating || ReferenceEquals(p, SelectedBottomPane)
+                          || ReferenceEquals(p, SelectedRightPane) || ReferenceEquals(p, SelectedTopPane),
+            OpenRequested = p =>
+            {
+                if (p.Dock == PaneDock.Right) SelectedRightPane = p;
+                else if (p.Dock == PaneDock.Top) SelectedTopPane = p;
+                else if (p.Dock == PaneDock.Bottom) SelectedBottomPane = p;
+            },
         };
+        LinkPanePanels(pane);
         _allPanes.Add(pane);
         PlacePane(pane, dock);
         return pane;
+    }
+
+    /// <summary>Give a pane the panels plugins docked into it (addPanel pane = "...", API 1.28).
+    /// Run when a pane is made and when those panels come or go. While no pane of that name is
+    /// open the panel is simply not drawn; it comes with the pane.</summary>
+    private void LinkPanePanels(CapturePaneViewModel pane)
+    {
+        if (Hud is null) return;
+        var mine = new List<HudPanelViewModel>();
+        foreach (HudPanelViewModel p in Hud.PanePanels)
+            if (string.Equals(p.PaneName, pane.Name, StringComparison.OrdinalIgnoreCase)) mine.Add(p);
+        if (System.Linq.Enumerable.SequenceEqual(mine, pane.SettingsPanels)) { pane.RaiseSettingsChanged(); return; }
+        pane.SettingsPanels.Clear();
+        foreach (HudPanelViewModel p in mine) pane.SettingsPanels.Add(p);
     }
 
     /// <summary>Move a pane into a zone: detach it everywhere, then attach to the target.
@@ -335,38 +359,22 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
 
     private void OpenFloatWindow(CapturePaneViewModel pane)
     {
-        // properties set directly (no bindings): only ShowTimestamps changes after
-        // creation, synced via PropertyChanged below.
-        var terminal = new Controls.TerminalPane
-        {
-            Source = pane.Buffer,
-            FontFamily = pane.FontFamily,
-            FontSize = pane.FontSize,
-            ShowTimestamps = pane.ShowTimestamps,
-        };
-        void SyncTimestamps(object? s, System.ComponentModel.PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(CapturePaneViewModel.ShowTimestamps))
-                terminal.ShowTimestamps = pane.ShowTimestamps;
-        }
-        pane.PropertyChanged += SyncTimestamps;
-
+        var view = new Views.CapturePaneView { DataContext = pane };
         var win = new Window
         {
             Title = $"{Title} — {pane.Name}",
             Width = 560,
             Height = 400,
-            Content = terminal,
+            Content = view,
             Background = Avalonia.Media.Brushes.Black,
             Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://Scrye.App/Assets/scrye.ico"))),
         };
         _floatWindows[pane] = win;
         win.Closed += (_, _) =>
         {
-            pane.PropertyChanged -= SyncTimestamps;
             // Detach the output views from the pane's buffer: they subscribe to it, and the
-            // buffer outlives this window, so leaving Source set would keep them alive.
-            terminal.Source = null;
+            // buffer outlives this window, so leaving them bound would keep them alive.
+            view.DataContext = null;
             // user closed the window: bring the pane home to the zone it floated from
             if (_floatWindows.Remove(pane) && _allPanes.Contains(pane))
             {
@@ -857,6 +865,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         };
         Hud.LoadCollapsed = key => { lock (_savedHud) return _savedCollapsed.Contains(key); };
         Hud.PanelMoved = SaveLayout;
+        Hud.PanePanels.CollectionChanged += (_, _) => { foreach (CapturePaneViewModel p in _allPanes) LinkPanePanels(p); };
 
         // find-in-scrollback: searches the rendered output buffer.
         Find = new FindViewModel(Scrollback);

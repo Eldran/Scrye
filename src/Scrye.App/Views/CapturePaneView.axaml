@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrye.App.ViewModels"
+             xmlns:controls="using:Scrye.App.Controls"
+             xmlns:views="using:Scrye.App.Views"
+             x:Class="Scrye.App.Views.CapturePaneView"
+             x:DataType="vm:CapturePaneViewModel">
+    <!-- A capture pane wherever it is docked: its lines and, while the gear is on, the settings a
+         plugin supplies for it - beside the lines, with the pane still readable. In the
+         narrow right-hand zone and in a floating window they go under the lines instead. -->
+    <DockPanel>
+        <!-- a floating pane has no tab to carry the gear -->
+        <Button DockPanel.Dock="Top" Content="⚙ Settings" Command="{Binding ToggleSettingsCommand}"
+                IsVisible="{Binding ShowFloatGear}" HorizontalAlignment="Right"
+                Background="Transparent" BorderThickness="0" Padding="8,2" FontSize="11" />
+        <Border DockPanel.Dock="{Binding SettingsDock}" IsVisible="{Binding ShowSettings}"
+                Width="{Binding SettingsWidth}" MaxHeight="{Binding SettingsMaxHeight}"
+                Background="{DynamicResource ScryePanel}" BorderBrush="{DynamicResource ScryeLine}"
+                BorderThickness="{Binding SettingsEdge}" Padding="10,6,4,6">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
+                    <Button DockPanel.Dock="Right" Content="✕" Command="{Binding CloseSettingsCommand}"
+                            ToolTip.Tip="Close the settings" Background="Transparent" BorderThickness="0"
+                            Padding="6,0" MinHeight="0" FontSize="11"
+                            Foreground="{DynamicResource ScryeTextDim}" />
+                    <TextBlock Text="{Binding SettingsTitle}" FontWeight="SemiBold" FontSize="12"
+                               VerticalAlignment="Center" Foreground="{DynamicResource ScryeAccent}" />
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding SettingsPanels}" Margin="0,0,10,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:HudPanelViewModel">
+                                <views:HudPanelBody />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+        <controls:TerminalPane x:Name="Terminal" Background="{DynamicResource ScryeOutputBg}"
+                               Source="{Binding Buffer}" FontFamily="{Binding FontFamily}"
+                               FontSize="{Binding FontSize}" ShowTimestamps="{Binding ShowTimestamps}" />
+    </DockPanel>
+</UserControl>

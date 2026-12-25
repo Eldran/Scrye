@@ -14,7 +14,8 @@
 --   * Ring buffer + buffer save/restore — RESTORED: the last 100 lines are kept in
 --     scrye.store and replayed into the pane at load, so history survives a restart.
 --   * io log file (3s_chat.log) — RESTORED as scrye.log(), which appends to
---     %APPDATA%/Scrye/logs/plugins/3s-chat.log with a full date+time stamp.
+--     %APPDATA%/Scrye/logs/plugins/<character>/3s-chat.log with a full date+time stamp
+--     (one shared 3s-chat.log on a Scrye from before the per-character folders).
 --   * Per-line HH:MM timestamps — restored: each pane line is prefixed with the
 --     arrival time (HH:MM) so tells/notifications are timestamped regardless of
 --     the world's global ".ts" toggle.
@@ -69,6 +70,13 @@
 --     for ever), and 'chat forget <channel>' takes one off the list
 --   * a subscribed channel notifies at most once per 'chat cooldown <seconds>' (30 by
 --     default, 0 = every line); tells and watched names are never held back
+--
+-- 1.3.0 (25 Dec 2026): 'chat log on|off' - whether chat is written to the log file, kept
+-- per character like every other setting here (on by default, as it always was). It is
+-- apart from 'chat history', which is only what the panes replay at load.
+--   * on a Scrye with plugin API 1.28 the Chat panel is not a window of its own any more: it
+--     is the Chats pane's settings, behind the gear on its tab. The colours stand three to a
+--     line there, since the pane is wide and not very high.
 
 local PANE = "Chats"
 
@@ -253,6 +261,7 @@ local cooldown = 30       -- seconds between two notifications from ONE subscrib
 local sound_on = true     -- the beep half of a notification, separable from the push half
                           -- ("chat sound off"): sitting at the PC you may want quiet, while
                           -- the phone should still buzz when you walk away
+local log_on = scrye.store.get("log") ~= "0"   -- (1.3.0) 'chat log off' stops the log file
 
 -- ---------------- watch persistence (scrye.store, newline-joined) -----------
 
@@ -739,8 +748,10 @@ scrye.onChannel(function(chan, text)
     end
   end
 
-  -- durable log, one file per plugin, with the full date+time the original wrote
-  scrye.log(string.format("[%s] [%s] %s%s", full, tag, entry.mark, text))
+  -- durable log, one file per character, with the full date+time the original wrote
+  if log_on then
+    scrye.log(string.format("[%s] [%s] %s%s", full, tag, entry.mark, text))
+  end
 
   if why then
     scrye.notify(string.format("[%s] %s", tag, text))
@@ -912,6 +923,23 @@ scrye.addAlias{
   end,
 }
 
+-- The log file, on or off (1.3.0). Off stops the writing; what is in the file stays.
+local function note_log()
+  scrye.print(log_on
+    and "chat log: on - chat and tells are written to the log file, hidden channels too (chat log off stops it)"
+    or "chat log: off - nothing is written to the log file (chat log on starts it again)")
+end
+
+scrye.addAlias{ pattern = "^chat log$", regex = true, run = note_log }
+scrye.addAlias{
+  pattern = "^chat log (on|off)$", regex = true,
+  run = function(state)
+    log_on = (state:lower() == "on")
+    scrye.store.set("log", log_on and "1" or "0")
+    note_log()
+  end,
+}
+
 -- ---------------- a pane of its own: commands ----------------------------------
 
 local function note_panes()
@@ -1063,6 +1091,13 @@ end }
 -- past the markup's 512-character spec cap and rendered as raw text (3 Sep, live), and
 -- click= is what the companion can tap anyway.
 
+-- since API 1.28 a panel may live inside a capture pane
+local IN_PANE = (function()
+  local maj, min = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  maj, min = tonumber(maj), tonumber(min)
+  return maj ~= nil and (maj > 1 or (maj == 1 and min >= 28))
+end)()
+
 -- On a Scrye with plugin API 1.26 the dim line over the two columns is a section heading
 -- with the picked channel as its note. The columns stay text: a channel line carries four
 -- links of its own, which a drawn row has no room for.
@@ -1099,6 +1134,20 @@ end
 
 local function panel_colour_lines()
   local L = {}
+  if IN_PANE then
+    -- three to a line, in columns: the padding stands outside the link
+    local row = {}
+    local function put(spec, name, value)
+      row[#row + 1] = string.format("@{%s,click=chat paint %s}%s@{}%s", spec, value or name, name,
+        string.rep(" ", 9 - #name))
+      if #row == 3 then L[#L + 1] = (table.concat(row):gsub("%s+$", "")) ; row = {} end
+    end
+    for _, n in ipairs(NAMED_ORDER) do put(NAMED[n], n) end
+    for _, t in ipairs({ "dim", "accent", "info", "success", "warning", "error" }) do put(t, t) end
+    put("dim", "default", "-")
+    if #row > 0 then L[#L + 1] = (table.concat(row):gsub("%s+$", "")) end
+    return L
+  end
   for _, n in ipairs(NAMED_ORDER) do
     L[#L + 1] = string.format("@{%s,click=chat paint %s}%s@{}", NAMED[n], n, n)
   end
@@ -1149,8 +1198,9 @@ scrye.addAlias{ pattern = "^chat paint (\\S+)$", regex = true, run = chat_paint 
 
 scrye.addPanel{
   title = "Chat",
-  width = 320,
+  width = IN_PANE and 460 or 320,
   accent = "#4BE4FF",
+  pane = PANE,          -- (1.3.0) inside the Chats pane, behind its gear; ignored before API 1.28
   solo = true,          -- (1.1.3) never a page of a book: chat you type into stays in view
   widgets = {
     RICH and { type = "section", text = "Channels", bind = "plugin.3s-chat.r.picked" }
@@ -1251,9 +1301,10 @@ local HELP = {
   { "forget",   "chat forget <channel>",                 "take it off the channel list" },
   { "pane",     "chat pane [tells|<channel> on|off]",    "a pane of its own for tells or a channel, instead of Chats" },
   { "history",  "chat history [<lines>]",                "lines of each pane kept for the next session" },
+  { "log",      "chat log [on|off]",                     "write chat to the log file" },
   { "pick",     "chat pick <channel>",                   "choose the channel 'chat paint' colours" },
   { "paint",    "chat paint <name|#hex|->",              "colour the picked channel" },
-  { "clear",    "chat clear",                            "clear the history replayed at load" },
+  { "clear",    "chat clear",                            "clear the history replayed at load (not the log)" },
   { "help",     "chat help",                             "this list" },
 }
 
@@ -1287,13 +1338,14 @@ local TAKEN = table.concat({
   "sound", "sound (?:on|off)",
   "cooldown", "cooldown \\S+",
   "history", "history \\S+",
+  "log", "log (?:on|off)",
   "pane", "pane .+?\\s+(?:on|off)",
   "colou?r .+?\\s+\\S+",
   "paint \\S+",
 }, "|")
 scrye.addAlias{
   pattern = "^chat (?!(?:" .. TAKEN .. ")$)"
-    .. "(watch|unwatch|watched|notify|unnotify|cooldown|sound|channels|hide|show|colou?rs?|forget|pane|history|pick|paint|clear|help)"
+    .. "(watch|unwatch|watched|notify|unnotify|cooldown|sound|channels|hide|show|colou?rs?|forget|pane|history|log|pick|paint|clear|help)"
     .. "(?: .*)?$",
   regex = true,
   run = function(verb) chat_usage(verb) end,

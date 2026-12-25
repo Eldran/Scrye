@@ -87,20 +87,25 @@ public sealed class SessionPluginHost : IPluginHost
         _session.RequestNotify(Line.FromText($"[{pluginId}] {Markup.Strip(text)}"));
 
     // ---- per-plugin log file (scrye.log) --------------------------------------
-    // Appends to %APPDATA%/Scrye/logs/plugins/<id>.log. Best-effort: a logging
-    // failure must never take down a plugin, so all IO errors are swallowed.
+    // Appends to %APPDATA%/Scrye/logs/plugins/<world>/<id>.log - a folder per character, the
+    // way plugin-data is, so two characters never write into one file. Best-effort: a
+    // logging failure must never take down a plugin, so all IO errors are swallowed.
     private static readonly string LogDir = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Scrye", "logs", "plugins");
+
+    /// <summary>Where a plugin's log lives for one world/character.</summary>
+    public static string LogPath(string root, string worldName, string pluginId) =>
+        System.IO.Path.Combine(root, PluginDataStore.Sanitize(worldName),
+            string.Join("_", pluginId.Split(System.IO.Path.GetInvalidFileNameChars())) + ".log");
 
     public void Log(string pluginId, string text)
     {
         try
         {
-            System.IO.Directory.CreateDirectory(LogDir);
-            string safe = string.Join("_", pluginId.Split(System.IO.Path.GetInvalidFileNameChars()));
+            string path = LogPath(LogDir, _session.Profile.Name, pluginId);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
             // strip markup: a log file is plain text, and "@{accent}" in it helps nobody
-            System.IO.File.AppendAllText(System.IO.Path.Combine(LogDir, safe + ".log"),
-                Markup.Strip(text) + Environment.NewLine);
+            System.IO.File.AppendAllText(path, Markup.Strip(text) + Environment.NewLine);
         }
         catch { /* logging is best-effort; never surface IO errors to the plugin */ }
     }

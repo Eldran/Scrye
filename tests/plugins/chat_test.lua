@@ -177,7 +177,7 @@ local function alias(cmd)
   local verb = cmd:match("^chat (%a+)")
   local ours = { watch = 1, unwatch = 1, watched = 1, notify = 1, unnotify = 1, cooldown = 1, sound = 1,
     channels = 1, hide = 1, show = 1, color = 1, colour = 1, colors = 1, colours = 1, forget = 1,
-    pick = 1, paint = 1, clear = 1, help = 1, pane = 1, history = 1 }
+    pick = 1, paint = 1, clear = 1, help = 1, pane = 1, history = 1, log = 1 }
   if verb and ours[verb] and (cmd == "chat " .. verb or cmd:sub(#verb + 6, #verb + 6) == " ") then
     for _, a in ipairs(aliases) do
       if a.pattern:find("(?!(?:", 1, true) then a.run(verb) ; return true end
@@ -447,7 +447,7 @@ do
   local ok = true
   for _, v in ipairs({ "watch x", "unwatch x", "watched", "notify", "unnotify x", "cooldown", "sound",
       "channels", "hide Party", "show Party", "color Party lime", "colors", "forget Party", "clear", "help",
-      "history", "history 50", "pane", "pane tells on", "pane tells off" }) do
+      "history", "history 50", "log", "log on", "pane", "pane tells on", "pane tells off" }) do
     printed = {}
     if not alias("chat " .. v) then ok = false ; print("  not taken: chat " .. v) end
     if said("usage:") then ok = false ; print("  fell to usage: chat " .. v) end
@@ -840,6 +840,49 @@ do
   alias("chat pick Party")
   check(state["plugin.3s-chat.r.picked"] == "picked Party - now click a colour", "drawn: the note names the picked channel, in plain text (" .. tostring(state["plugin.3s-chat.r.picked"]) .. ")")
   check(tostring(state["plugin.3s-chat.picked"]):find("picked: @{", 1, true) ~= nil, "drawn: the marked-up hint is still written for an older panel")
+  HOST_API = nil
+end
+
+-- ============================================================
+-- 'chat log on|off' (1.3.0): the log file is a setting, apart from the pane, the history
+-- and the notifications.
+do
+  fresh_client() ; load_plugin()
+  chat("Party", "Goran: one")
+  check(#logged == 1, "log: on by default")
+  clear() ; alias("chat log") ; check(said("chat log: on"), "log: 'chat log' reports")
+  clear() ; alias("chat log off") ; check(said("chat log: off") and store["log"] == "0", "log off: said and stored")
+  logged, captured, notified = {}, {}, {}
+  chat("Party", "Goran: two") ; chat("tell", "Rocky tells you: psst")
+  check(#logged == 0, "log off: neither chat nor a tell is written")
+  check(pane_has("two") and #notified == 1, "log off: the pane and the tell's notification are untouched")
+  fire_timers()
+  check(tostring(store["buffer"]):find("two", 1, true) ~= nil, "log off: the history still keeps the line")
+  fresh_client(true) ; load_plugin()
+  logged = {} ; chat("Party", "Goran: three")
+  check(#logged == 0, "log off: survives a reload")
+  alias("chat log on") ; chat("Party", "Goran: four")
+  check(#logged == 1 and logged[1]:find("four", 1, true) ~= nil and store["log"] == "1", "log on: writes again")
+  alias("chat history 0") ; logged = {} ; chat("Party", "Goran: five")
+  check(#logged == 1, "log: 'chat history 0' does not stop it")
+  clear() ; alias("chat log on please") ; check(said("usage: chat log [on|off]"), "log: a bad value answers with its usage")
+end
+
+-- ============================================================
+-- the panel as the Chats pane's settings (plugin API 1.28)
+do
+  check(panel.pane == "Chats" and panel.width == 320, "pane: an older host is told too, and keeps the narrow panel")
+  HOST_API = "1.28"
+  fresh_client() ; load_plugin()
+  check(panel.pane == "Chats" and panel.width > 320, "pane: on 1.28 the panel belongs to the Chats pane")
+  local lines, n = tostring(state["plugin.3s-chat.colours"]), 0
+  for _ in lines:gmatch("[^\n]+") do n = n + 1 end
+  local links = select(2, lines:gsub("click=chat paint ", ""))
+  check(n == 8 and links == 23, "pane: the 23 colours stand three to a line (" .. n .. " lines, " .. links .. " links)")
+  local first = lines:match("^[^\n]+"):gsub("@{[^}]*}", "")
+  check(first == "cyan     magenta  lime", "pane: ...in columns (" .. first .. ")")
+  chat("Party", "Goran: hello") ; alias("chat pick Party") ; alias("chat paint lime")
+  check(tostring(store["channels"]):find("#93F64E", 1, true) ~= nil, "pane: picking and painting work as before")
   HOST_API = nil
 end
 

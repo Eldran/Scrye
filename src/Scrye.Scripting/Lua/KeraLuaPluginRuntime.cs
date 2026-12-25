@@ -863,6 +863,7 @@ public sealed class KeraLuaPluginRuntime : IPluginRuntime
             Accent = Field(cl, tblIndex, "accent"),
             Foreground = Field(cl, tblIndex, "color"),
             Solo = FieldBool(cl, tblIndex, "solo", defaultValue: false),
+            Pane = Field(cl, tblIndex, "pane"),
         };
     }
 
