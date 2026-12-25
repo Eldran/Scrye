@@ -1,0 +1,27 @@
+{
+  "id": "3s-warfields",
+  "name": "3S Warfields",
+  "version": "0.5.0",
+  "author": "Joakim",
+  "description": "A HUD for the Warfields, the battles beyond the War Gate. The area has no GMCP of its own, so the plugin reads what the game prints: send 'warstatus', 'warmap', 'warmap local', 'warlog' or 'honours' yourself or with a tab's button, and the framed box that comes back fills its tab. It can also walk the field for you: 'wf walk' (or the button on the Map tab) goes to the nearest enemy unit and leaves the fighting to you, going on when the room is clear; 'wf fight' goes there and fights, falls back under an HP floor and rests, and carries a taken colour to your camp to plant it ('wf colours off' to leave that to you); with nothing marked on the map both look where the scouts say, then towards the enemy's camp, then over the ground not yet seen; a click on the map walks to that square or unit; 'wf camp' walks back to the room you came in by on enlisting, the one 'muster' leaves an undecided battle from (green on the map); 'wf stop' stops it, and so does the idle guard. Five tabs: Battle (the battle, its size and how hard it is, your side, what wins it (your side's task from the battle's briefing, read with the Objectives button), the scale, each side's players / sectors / colours, and every regiment still in the field with its strength and morale), Map (the field as printed, you in yellow, your side's units in blue capitals and the enemy's in red small letters, with the unit list under it and a note of how many rooms you have walked since it was read), Here (the soldiers in your room from Room.Contents, grouped by regiment, with the officer, the colour-bearer and the drummer pointed out and each regiment marked yours or the enemy's once warstatus has been read), Log (the war log, and news from the [Warfields] line as it comes) and Honours (remembrance, rank in the Order, battles seen and won). Every room of a battle's field shares one room number, so the automapper is held while you are on one and let go when you leave. 'wf' gives the battle in a line, 'wf refresh' sends warstatus and warmap, 'wf forget' clears what was read. The hall's 'battles' board, and the map's ground colours are not read yet. 0.2.0: a regiment whose name fits both armies is shown as 'side not known' instead of guessed, every page of a crowded room is counted, strength and morale may be more than one word, and on a Scrye with plugin API 1.26 the tabs are drawn and the map is a grid of tiles. 0.3.0: walking and fighting; armies whose men are not called what the side is (The West: Western); walls, breaches, bastions and trenches; the news line read as it is really printed.",
+  "mudIds": [
+    "*"
+  ],
+  "entry": "main.lua",
+  "lang": "lua",
+  "requires": {
+    "scryeApi": ">=1.6 <2.0"
+  },
+  "permissions": [
+    "state.read",
+    "state.write",
+    "aliases.manage",
+    "triggers.manage",
+    "ui.panels",
+    "commands.send",
+    "storage.private",
+    "timers.manage",
+    "notifications.show"
+  ],
+  "enabled": true
+}
