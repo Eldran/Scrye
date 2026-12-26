@@ -939,6 +939,15 @@ Plugins add commands and HUD panels. Manage them in the **Plugins** panel for a 
 - **Reload** re‑reads the plugin's script from disk, so you can edit a Lua plugin and reload it live — no restart needed (this works for script‑only changes; changes to Scrye itself need a rebuild).
 - **New plugin** scaffolds a working `plugin.json` and `main.lua` in your user plugins folder (named `my-plugin`, `my-plugin-2`, …) — the quickest way to start one without hand-writing a manifest. To fill it with rules you already have, use **Copy Lua** in the rule editors (see *Moving a rule into a plugin* under Automation). **Open folder** opens that folder, and **↻** rescans the disk for anything added or removed outside Scrye. A plugin that is running when ↻ finds a new version of it on disk is reloaded from the new copy.
 
+**Only the plugins for the MUD you are on.** Each plugin says whether it reads GMCP, MIP or both, shown
+beside its version. 3Scapes speaks GMCP and 3Kingdoms only MIP, so on one of them the
+other's plugins are folded behind a heading at the end of the list — *▸ GMCP plugins, for 3Scapes (26)*
+— in the installed list and the Catalogue both. Press it to open or close it. A plugin that is switched
+on stays in the main list wherever it belongs, a catalogue update is never folded away, and a folded
+plugin can still be turned on. Scrye tells the two apart by what arrives and, before you connect, by
+the address (3k.org, port 3000 or 3200). On a world where neither says, nothing is folded.
+Both parts of the list are in name order.
+
 ### The catalogue
 
 **Catalogue** at the top of the Plugins panel lists the plugins published with Scrye's releases that fit this world, each with its version, size, what it declares it will do, and where you stand:
@@ -996,12 +1005,20 @@ also carries the auto‑explore sweep. The two Viking classics — the MIP Vikin
 Auto‑Raid — were retired in September 2026 when 3Scapes dropped its MIP feed; the Viking guild
 doesn't exist on 3K, so nothing was left for them to read.)
 
+Since December 2026 3Kingdoms' MIP names each room by number, so the mapper and the farmer have a
+3K version again: **Map 3K** (`mapk`) and **Farmer 3K** (`farmk`), and **Vitals 3K** (`vitalsk`) beside them, below. Use
+those on 3Kingdoms and 3S Map / 3S Farmer / 3S Vitals on 3Scapes; do not turn on both of a kind for one
+character.
+
 ### Every alias at a glance
 
 | Alias | Plugin |
 |---|---|
 | `mapg` | 3S Map (GMCP) |
 | `farm` | 3S Farmer |
+| `mapk` | Map 3K |
+| `farmk` | Farmer 3K |
+| `vitalsk` | Vitals 3K |
 | `cs` · `csc` | Chaos Sea (GMCP / classic) |
 | `-` `..` `.stop` `record` `pa` … | 3S Stepper |
 | `chat` | 3S Chat |
@@ -1117,7 +1134,7 @@ still stops the walk, and an explore (`mapg explore`) still stops the moment a f
 | `mapg maps` | Every map, with room counts and borders. |
 | `mapg maps <text>` | Filtered by map name **or** by a bordering map's name. |
 | `mapg name` | The current map's name (and what its auto label would be). |
-| `mapg name <text>` | Rename the map you're on. `mapg name -` restores the auto label. |
+| `mapg name <text>` | Rename the map you're on. `mapg name -` restores the auto label. The name stays as the map grows. |
 | `mapg fav` / `mapg fav <n>` | Add/remove the room you're in (or room *n*) on the **Favs** tab — a point to run back to; clicking it there walks to that very room (max 20). Since 1.15.0 favourites are rooms, not maps; ones saved before keep the room you stood in. |
 | `mapg favname <name>` / `mapg favname #<n> <name>` | Give the favourite you stand in (or favourite *n*) a name of your own — `bank`, `healer` — up to 30 characters; `-` removes it. *(1.20.0)* The name is the first column on the **Favs** tab, and the details line and a walk there use it. On the tab, right-click a favourite and pick **Name…**: the name box under the list then names that one (Enter saves, an empty box removes the name). |
 | `mapg note <text>` / `mapg note -` | A note on the room you're in — *"guard hits hard"*, *"lever: pull"* — or remove it. `mapg note #<n> <text>` writes on any room. Shown when you hover the room, in its details line and beside where you stand, and drawn `n` on the map. Kept with the map (every character on the MUD sees it), never in an export. |
@@ -1320,6 +1337,60 @@ event, answered by `map.walk.started` and exactly one of `map.walk.arrived` / `m
 The mapper's `map.room` feed keeps the farmer's idea of "here" in step with the mapper's own.
 
 ---
+
+### Map 3K — `mapk`
+
+3S Map for 3Kingdoms: the same panel and the same commands, as `mapk` (`mapk help`). It needs MIP on
+in the profile. 3Kingdoms tells the client less than 3Scapes does, so two things differ.
+
+**Links come from walking.** The MUD says which exits a room has, never where they lead. An exit is
+known once you have walked it, and the way back is known once you have walked that too, so an
+explore takes more steps than on 3Scapes.
+
+**Area names come from `rating`.** MIP names no area, but the MUD's `rating` command does. The map sends
+it once in every room, takes the name (`Chess Board [Tiro]` is filed as Chess Board) and hides the
+answer; typed by you, it is shown as always. Rooms you walked before are asked about as you pass through
+them again. A room you rush through with more moves already typed is skipped until next time, and has
+the area of the room before it meanwhile. So `mapk explore area` stops at the area's real edges.
+
+Town and the realms between areas (chaos, fantasy, science) are no area, and `rating` gives no name
+there. Those rooms are filed as "Unknown": the Farmer does not start in them, and an explore there stops
+after 100 new rooms unless you give a number.
+
+| Command | What it does |
+|---|---|
+| `mapk rating on\|off` | Whether the map asks. On to begin with. |
+| `mapk area <name>` | Name the room you stand in yourself; the MUD's name does not replace it. The **area** box on the Map tab does the same. |
+| `mapk area all <name>` | The same for every room of the map you stand on, up to its borders. |
+| `mapk area auto` | Drop the name you gave this area and go back to the MUD's. |
+| `mapk border <dir> [off]` | The area ends at this exit: for a place `rating` has no name for. `mapk explore area` leaves the exit alone. Also on the right-click menu of the room you stand in. |
+
+If the MUD does not answer `rating`, the map stops asking and says so. New rooms then belong to the area
+they were entered from, and an explore of an area stops after 100 new rooms unless you give a number
+(`mapk explore area 300`).
+
+Some rooms have no number and cannot be mapped. The map says so when it notices one, and carries on
+from the next room that has a number.
+
+The map is shared by your characters on 3Kingdoms and kept apart from 3S Map's; neither imports the
+other's files.
+
+### Farmer 3K — `farmk`
+
+3S Farmer for 3Kingdoms: the same panel and commands, as `farmk` (`farmk help`). It **needs Map 3K**,
+which gives it the rooms and the area to stay inside.
+
+What a room holds comes from MIP's HAA frames, which the plugin turns on once you are logged in
+(`3klient HAA on`). If the MUD sends none, the `=M=` and `=P=` display markers do the same job; with
+neither, it says so and fights nothing. The MUD sends the list when a room is *looked at*, so brief mode
+may leave rooms without one: keep full descriptions on while you farm. A `look` reads the room again.
+
+- XP is the MUD's own rounded figure, so the panel shows a rate (after ten minutes), the run's gain and
+  how far you are towards the next level (or that you have enough for it), and nothing per kill.
+- 3Kingdoms has no line-of-sight map, so the patrol cannot see mobs in the next room: it goes to the
+  room it has not stood in for the longest.
+
+Both plugins are generated from the 3S ones by `tools/derive_3k.py`; change those, not these.
 
 ### 3S Pathfinder (Rust)
 
@@ -1619,6 +1690,23 @@ gauge, **Coffin**; the Cyborg set carries it as its fourth.
 
 The **Settings** tab has the same choices as buttons, and says which set is active, which feed it's
 reading, and whether that was detected or pinned.
+
+### Vitals 3K — `vitalsk`
+
+The same glance for 3Kingdoms, from MIP: HP, SP and your guild's two pools as bars, the guild's own
+status lines in the guild's colours, the enemy with its condition and the combat round, and your level
+with how far you are towards the next (from the MUD's rounded XP). A pool your guild does not have gets
+no bar.
+
+The MUD sends the pools' names only as you log in, usually before the client is listening. When they do
+come they are kept; otherwise name the pools yourself.
+
+| Command | What it does |
+|---|---|
+| `vitalsk gp1 <name>` · `vitalsk gp2 <name>` | What your guild calls the pool. `-` goes back to the MUD's name. |
+| `vitalsk sp` · `gp1` · `gp2` · `guild` · `xp` | Show or hide that part. |
+
+The **Settings** tab does both. Everything is kept per character.
 
 ---
 
@@ -2878,6 +2966,10 @@ Scrye stores its data under your user profile:
 | Companion push signing key | `%APPDATA%/Scrye/companion-vapid.json` (generated once; deleting it un‑registers every phone) |
 | Registered phones | `%APPDATA%/Scrye/companion-push.json` |
 
+`<world>` and `<character>` are the character's name. When two of your characters share a name on two
+MUDs, the second is filed as `Keyser (3K)`, so each has its own chat history, plugin settings, layout,
+scrollback and logs. The name is given the first time a character is opened and is kept if you rename it.
+
 (On macOS/Linux "%APPDATA%" maps to the platform's application‑data folder.)
 
 ---
@@ -2922,6 +3014,7 @@ Drop the folder into `%APPDATA%/Scrye/plugins/` (or the `plugins` folder next to
 | `name` | Display name in the Plugins panel. |
 | `version`, `author`, `description` | Metadata. `version` is *your* version, unrelated to the API version. |
 | `mudIds` | Which worlds it applies to. `["*"]` (or empty) = all worlds; otherwise a list of MUD ids. |
+| `feeds` | *(1.29, optional)* What the plugin reads from the MUD: `["gmcp"]`, `["mip"]` or both. The Plugins panel folds away the ones the current MUD sends nothing to. Leave it out and the plugin is never folded. |
 | `entry` | Entry script relative to the folder. Default `main.lua`. |
 | `lang` | `"lua"` (native Lua 5.4), `"js"` (Jint), or `"wasm"` (compiled WebAssembly — see below). Default `lua`. |
 | `data` | Data files the plugin ships, as script key → file name. See below. Optional. |
@@ -3194,6 +3287,15 @@ level, and there the widget also takes `labels` and `icons`, drawn on the slabs.
 
 **1.28 adds `pane` on `scrye.addPanel`**, a panel drawn inside a capture pane instead of on the HUD
 (see [HUD panels](#hud-panels-1)).
+
+**1.29 hands 3Kingdoms' MIP frames to `scrye.onGmcp`** as three packages of the client's own:
+
+| Package | From | Payload |
+|---|---|---|
+| `Mip.Room` | BAH | `{ "num": 29370, "name": "A Lonely Highway", "exits": { "e": 0, "w": 0, "ne": 0 } }` - a destination is always 0, not said |
+| `Mip.Exits` | DDD | `{ "exits": { "n": 0, "portal": 0 } }`, when a room is looked at (walking in included) and again on the heartbeat; empty in the dark |
+| `Mip.Thing` | HAA | `{ "type": "monster", "key": "Knight", "name": "An Honorable Knight" }`, one per thing (`monster`, `player`, `item`); only after `3klient HAA on` |
+| `Mip.XP` | BCA | `{ "xp": 1500000, "start": 1000000, "next": 2000000, "level": 23 }` - rounded by the MUD |
 
 ## Permissions
 
