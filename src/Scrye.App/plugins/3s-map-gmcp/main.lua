@@ -1026,6 +1026,7 @@ local function on_room_info(json)
     rooms[num] = { name = name, area = area, exits = exits, walked = {}, visits = 1 }
   else
     if prev.name ~= name then HL.names_gen = HL.names_gen + 1 end   -- the Doors table shows names
+    if prev.area ~= area then HL.keep_name(num) end
     prev.name, prev.area, prev.exits = name, area, exits
     prev.visits = prev.visits + 1
   end
@@ -1334,6 +1335,27 @@ local function component_of(start)
   return set, n, area
 end
 
+-- A name is filed under one room of the map it names: the lowest-numbered one on the day it
+-- was given. A map that grows finds lower numbers, so any room of it may be the one (1.25.1;
+-- before, only the lowest was looked at, and exploring lost the name). The lowest, if two maps
+-- with a name each turn out to be one. Nil when the map has no name of its own.
+function HL.name_key(set)
+  local key
+  for num in pairs(mapnames) do if set[num] and (not key or num < key) then key = num end end
+  return key
+end
+-- Room `num` is about to leave its map (forgotten, or in another area now): a name filed
+-- under it stays with the rooms that are left.
+function HL.keep_name(num)
+  local name = mapnames[num]
+  if not name or not rooms[num] then return end
+  local heir
+  for m in pairs((component_of(num))) do if m ~= num and (not heir or m < heir) then heir = m end end
+  if not heir then return end
+  mapnames[num] = nil
+  if not mapnames[heir] then mapnames[heir] = name end
+end
+
 -- Every map, as { area, seed (lowest room number), size, label }. The seed is
 -- what names a map when an area has more than one piece, so the label is
 -- stable between sessions rather than depending on where you happened to walk.
@@ -1365,9 +1387,9 @@ local function all_maps()
     -- A name you gave replaces the generated one everywhere: the map list, the
     -- panel, and other maps' borders. "Unknown #1" and "Unknown #2" are correct
     -- and forgettable; "Main town" and "Chaos realm" are what you actually
-    -- know. Keyed by the map's seed room, so it survives restarts and does not
-    -- move when you walk.
-    m.label = mapnames[m.seed] or m.auto
+    -- know. Filed under a room of the map (HL.name_key), so it survives
+    -- restarts and does not move when you walk.
+    m.label = mapnames[HL.name_key(m.set)] or m.auto
   end
   maps_cache = out
   return out
@@ -2654,9 +2676,10 @@ end
 local function name_map(text)
   local L = current_layout()
   if not L then note("we are not anywhere yet - walk one room first"); return end
-  local seed = L.seed
+  local seed, set = L.seed, L.set
   local auto
-  for _, m in ipairs(all_maps()) do if m.set[here] then auto = m.auto ; seed = m.seed break end end
+  for _, m in ipairs(all_maps()) do if m.set[here] then auto = m.auto ; seed = m.seed ; set = m.set break end end
+  seed = HL.name_key(set) or seed
   if text == "" then
     note("this map is called '" .. (mapnames[seed] or auto or L.area) .. "'"
          .. (mapnames[seed] and (" (it would be '" .. tostring(auto) .. "')") or ""))
@@ -2665,7 +2688,7 @@ local function name_map(text)
   end
   if text == "-" then
     if not mapnames[seed] then note("that map has no name of its own"); return end
-    mapnames[seed] = nil
+    for num in pairs(mapnames) do if set[num] then mapnames[num] = nil end end
     dirty = true ; forget_adjacency() ; draw()
     note("name cleared - it is '" .. tostring(auto) .. "' again")
     return
@@ -2805,6 +2828,7 @@ end
 
 local function forget(num)
   if not rooms[num] then note("room " .. num .. " is not in the store"); return end
+  HL.keep_name(num)
   rooms[num] = nil
   known = known - 1
   if here == num then here = nil end
@@ -2956,7 +2980,7 @@ local function map_svg()
       .. '.label{fill:#cfd5de;font-size:10px}.title{fill:#e6e9ee;font-size:14px;font-weight:600}.sub{fill:#8a93a3;font-size:11px}</style>')
   add(string.format('<rect width="%d" height="%d" fill="#1b1e24"/>', W, H))
   local label = label_of()[L.seed] or L.area
-  local named = mapnames[L.seed]
+  local named = mapnames[HL.name_key(L.set)]
   add(string.format('<text class="title" x="%d" y="22">%s</text>', M, xml(named and (named .. " - " .. label) or label)))
   add(string.format('<text class="sub" x="%d" y="38">level %d - %d room(s) on this level, %d on the map - exported %s by Scrye 3s-map-gmcp</text>',
       M, lvl, count(on), L.size, os.date("%Y-%m-%d")))
@@ -3020,7 +3044,7 @@ local function export_map(arg)
     return
   end
   local L = current_layout()
-  local name = string.format("3s-map-%s-%s.svg", slug(mapnames[L.seed] or label_of()[L.seed] or L.area), stamp())
+  local name = string.format("3s-map-%s-%s.svg", slug(mapnames[HL.name_key(L.set)] or label_of()[L.seed] or L.area), stamp())
   local path, err = scrye.exports.write(name, svg)
   if not path then note("could not write " .. name .. ": " .. tostring(err)) ; return end
   note("picture of this map: " .. path .. " (open it in a browser; hover a room for its name)")

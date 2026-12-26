@@ -4858,5 +4858,25 @@ do
   end
 end
 
+-- A NAMED MAP THAT GROWS (1.25.1): the name used to be looked up under the lowest room number
+-- only, so finding a lower one lost it.
+do
+  local function label() mapg("name") ; for i = #printed, 1, -1 do local n = printed[i]:match("this map is called '(.-)'") ; if n then return n end end end
+  local function r(num, exits, area) room(string.format('{ "num": %d, "name": "Road", "area": "%s", "exits": %s }', num, area or "Unknown", exits)) end
+  fresh_client() ; load_plugin()
+  r(50, '{ "e": 40 }') ; mapg("name Chaos realm") ; check(label() == "Chaos realm", "growing: named")
+  cmd("e") ; r(40, '{ "w": 50, "e": 30 }') ; check(label() == "Chaos realm", "growing: a lower room number keeps the name")
+  mapg("name Chaos") ; check(label() == "Chaos", "growing: renamed under the room it is filed under")
+  mapg("name -") ; check(label() ~= "Chaos" and label() ~= "Chaos realm", "growing: 'name -' leaves nothing behind: " .. tostring(label()))
+  mapg("name Chaos") ; mapg("save") ; fresh_client(true) ; load_plugin()
+  r(40, '{ "w": 50, "e": 30 }') ; cmd("e") ; r(30, '{ "w": 40 }') ; check(label() == "Chaos", "growing: across a restart too")
+  -- the room the name is filed under goes away, or turns out to be in another area
+  mapg("forget 40") ; cmd("w") ; r(40, '{ "w": 50, "e": 30 }') ; check(label() == "Chaos", "growing: forgetting a room does not take the name along")
+  fresh_client() ; load_plugin()
+  r(10, '{ "e": 20 }') ; cmd("e") ; r(20, '{ "w": 10 }') ; mapg("name Chaos")
+  cmd("w") ; r(10, '{ "e": 20 }', "Keep") ; check(label() == "Keep", "growing: a room found to be in another area does not carry the name there: " .. tostring(label()))
+  cmd("e") ; r(20, '{ "w": 10 }') ; check(label() == "Chaos", "growing: it stays with the rooms it named")
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
