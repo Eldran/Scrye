@@ -983,7 +983,8 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
                 string target = CatalogInstaller.TargetFolder(entry, have, userPluginRoot);
                 await CatalogInstaller.InstallAsync(index, entry, target, Services.PluginCatalogClient.FetchAsync);
                 _session.Post(() => AppendSystem($"plugin catalogue: {entry.Id} v{entry.Version} from Scrye {index.Ref} -> {target}"));
-            }));
+            }),
+            () => _session.Feed);
 
         CompanionPanel = new CompanionViewModel(
             () => CompanionControl,

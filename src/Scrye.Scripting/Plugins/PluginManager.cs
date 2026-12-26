@@ -167,7 +167,7 @@ public sealed class PluginManager : IDisposable
                                         d.Permissions, d.Manifest.Requires?.ScryeApi,
                                         d.IsApiCompatible(out string why) ? null : why,
                                         _runtimes.FirstOrDefault(r => r.Id == d.Manifest.Id)?.EngineName,
-                                        d.Manifest.Panes))
+                                        d.Manifest.Panes, d.Manifest.Feeds))
             .ToArray();
     }
 
@@ -515,4 +515,5 @@ public readonly record struct PluginInfo(
     string? RequiresApi,
     string? IncompatibleReason,
     string? Engine = null,
-    IReadOnlyList<string>? Panes = null);
+    IReadOnlyList<string>? Panes = null,
+    IReadOnlyList<string>? Feeds = null);

@@ -27,6 +27,12 @@ public sealed record PluginManifest
     /// <summary>MUDs this plugin applies to (by world name / mud id). "*" = all. Empty = all.</summary>
     public string[] MudIds { get; init; } = { "*" };
 
+    /// <summary>What this plugin reads from the MUD: <c>"gmcp"</c>, <c>"mip"</c>, or both. The
+    /// plugins list folds away the ones that read only what the current MUD does not send. It
+    /// decides nothing else - such a plugin can still be turned on. Empty = not said, never
+    /// folded. An older host ignores the field.</summary>
+    public string[] Feeds { get; init; } = Array.Empty<string>();
+
     /// <summary>Entry script, relative to the plugin folder.</summary>
     public string Entry { get; init; } = "main.lua";
 

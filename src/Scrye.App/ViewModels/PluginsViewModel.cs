@@ -26,7 +26,7 @@ public sealed class PluginsViewModel : ViewModelBase
     private readonly Action _openFolder;
     private readonly Func<IReadOnlyList<PluginHealth>>? _health;  // cost/failure snapshot, or null
 
-    public ObservableCollection<PluginRowViewModel> Plugins { get; } = new();
+    public ObservableCollection<ViewModelBase> Plugins { get; } = new();
     public RelayCommand RescanCommand { get; }
     public RelayCommand NewCommand { get; }
     public RelayCommand OpenFolderCommand { get; }
@@ -40,6 +40,8 @@ public sealed class PluginsViewModel : ViewModelBase
     /// Catalogue page. The Action collects entries the index had to skip.</param>
     /// <param name="installFromCatalogue">Downloads, verifies and installs one entry into the user
     /// folder (not onto the session loop - the rescan that follows is).</param>
+    /// <param name="feed">What the MUD speaks now; plugins that read only something else are folded
+    /// away at the end of both pages. Null folds nothing.</param>
     public PluginsViewModel(Func<IReadOnlyList<PluginInfo>> list,
                             Action<string, Action> reload,
                             Action<string, bool, Action> setEnabled,
@@ -50,8 +52,10 @@ public sealed class PluginsViewModel : ViewModelBase
                             Func<IReadOnlyList<PluginHealth>>? health = null,
                             string? mudId = null,
                             Func<Action<string>, CancellationToken, Task<CatalogIndex>>? loadCatalogue = null,
-                            Func<CatalogIndex, CatalogEntry, Task>? installFromCatalogue = null)
+                            Func<CatalogIndex, CatalogEntry, Task>? installFromCatalogue = null,
+                            Func<MudFeed>? feed = null)
     {
+        _feed = feed;
         _mudId = mudId ?? "*";
         _loadCatalogue = loadCatalogue;
         _install = installFromCatalogue;
@@ -83,21 +87,47 @@ public sealed class PluginsViewModel : ViewModelBase
     public void Open() => IsOpen = true;
     public void Close() => IsOpen = false;
 
+    // ---- the fold: plugins for a MUD that speaks something else ---------------------
+
+    private readonly Func<MudFeed>? _feed;
+    private bool _othersShown;
+
+    private void ToggleOthers()
+    {
+        _othersShown = !_othersShown;
+        Refresh();
+    }
+
+    /// <summary>Put the folded rows behind their heading, at the end of a page.</summary>
+    private void AddFold(ObservableCollection<ViewModelBase> page, MudFeed feed, List<ViewModelBase> others)
+    {
+        if (others.Count == 0) return;
+        page.Add(new PluginFoldViewModel(PluginFeeds.FoldTitle(feed, others.Count), _othersShown, ToggleOthers));
+        if (_othersShown) foreach (ViewModelBase row in others) page.Add(row);
+    }
+
     public void Refresh()
     {
         Plugins.Clear();
+        MudFeed feed = _feed?.Invoke() ?? MudFeed.Unknown;
+        var others = new List<ViewModelBase>();
         IReadOnlyList<PluginHealth> health = _health?.Invoke() ?? Array.Empty<PluginHealth>();
-        foreach (PluginInfo p in _list())
+        foreach (PluginInfo p in _list().OrderBy(p => string.IsNullOrWhiteSpace(p.Name) ? p.Id : p.Name,
+                                                 StringComparer.OrdinalIgnoreCase))
         {
             PluginHealth? h = null;
             foreach (PluginHealth candidate in health)
                 if (candidate.PluginId == p.Id) { h = candidate; break; }
 
-            Plugins.Add(new PluginRowViewModel(p, h,
+            var row = new PluginRowViewModel(p, h,
                 id => _reload(id, Refresh),
                 (id, enable) => _setEnabled(id, enable, Refresh),
-                id => _remove(id, Refresh)));
+                id => _remove(id, Refresh));
+            // one that is running is never hidden, wherever it belongs
+            if (!p.Loaded && PluginFeeds.IsForAnother(p.Feeds, feed)) others.Add(row);
+            else Plugins.Add(row);
         }
+        AddFold(Plugins, feed, others);
         if (_index is not null) RebuildCatalogue();   // what is installed moved: so do the buttons
     }
 
@@ -109,7 +139,7 @@ public sealed class PluginsViewModel : ViewModelBase
     private CatalogIndex? _index;
     private bool _catalogueLoading;
 
-    public ObservableCollection<CatalogRowViewModel> Catalogue { get; } = new();
+    public ObservableCollection<ViewModelBase> Catalogue { get; } = new();
     public RelayCommand ShowInstalledCommand { get; }
     public RelayCommand ShowCatalogueCommand { get; }
     public RelayCommand RefreshCatalogueCommand { get; }
@@ -163,18 +193,27 @@ public sealed class PluginsViewModel : ViewModelBase
         Catalogue.Clear();
         if (_index is null) return;
         var have = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (PluginInfo p in _list()) have[p.Id] = p.Version;
+        var feeds = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.OrdinalIgnoreCase);
+        foreach (PluginInfo p in _list()) { have[p.Id] = p.Version; feeds[p.Id] = p.Feeds; }
 
-        int updates = 0;
+        MudFeed feed = _feed?.Invoke() ?? MudFeed.Unknown;
+        var others = new List<ViewModelBase>();
+        int updates = 0, listed = 0;
         // the ones with an update waiting first, then the rest, each by name
         foreach (CatalogEntry e in CatalogUpdates.ListOrder(_index.Plugins.Where(e => e.AppliesTo(_mudId)),
                                                             e => have.TryGetValue(e.Id, out string? v) ? v : null))
         {
-            var row = new CatalogRowViewModel(e, have.TryGetValue(e.Id, out string? v) ? v : null, InstallFromCatalogue);
-            if (row.Status == CatalogStatus.UpdateAvailable) updates++;
-            Catalogue.Add(row);
+            // an index from before the field: the installed copy may know
+            IReadOnlyList<string>? reads = e.Feeds.Length > 0 ? e.Feeds : feeds.GetValueOrDefault(e.Id);
+            var row = new CatalogRowViewModel(e, have.TryGetValue(e.Id, out string? v) ? v : null, InstallFromCatalogue, reads);
+            listed++;
+            bool update = row.Status == CatalogStatus.UpdateAvailable;
+            if (update) updates++;
+            if (!update && PluginFeeds.IsForAnother(reads, feed)) others.Add(row);
+            else Catalogue.Add(row);
         }
-        CatalogueStatus = $"{Catalogue.Count} plugin{(Catalogue.Count == 1 ? "" : "s")} from Scrye {_index.Ref}"
+        AddFold(Catalogue, feed, others);
+        CatalogueStatus = $"{listed} plugin{(listed == 1 ? "" : "s")} from Scrye {_index.Ref}"
                           + (updates > 0 ? $" · {updates} update{(updates == 1 ? "" : "s")}" : "");
     }
 
@@ -197,6 +236,19 @@ public sealed class PluginsViewModel : ViewModelBase
             row.Busy = false;
             CatalogueStatus = ex.Message;
         }
+    }
+}
+
+/// <summary>The heading the other MUD's plugins fold behind; a press opens or closes it.</summary>
+public sealed class PluginFoldViewModel : ViewModelBase
+{
+    public string Title { get; }
+    public RelayCommand ToggleCommand { get; }
+
+    public PluginFoldViewModel(string title, bool open, Action toggle)
+    {
+        Title = (open ? "▾ " : "▸ ") + title;
+        ToggleCommand = new RelayCommand(toggle);
     }
 }
 
@@ -230,14 +282,15 @@ public sealed class CatalogRowViewModel : ViewModelBase
 
     public string ActionLabel => _busy ? "…" : Status == CatalogStatus.UpdateAvailable ? "Update" : "Install";
 
-    public CatalogRowViewModel(CatalogEntry entry, string? installedVersion, Action<CatalogRowViewModel> act)
+    public CatalogRowViewModel(CatalogEntry entry, string? installedVersion, Action<CatalogRowViewModel> act,
+                              IReadOnlyList<string>? feeds = null)
     {
         Entry = entry;
         Status = CatalogIndex.StatusOfVersion(entry, installedVersion);
         Name = string.IsNullOrWhiteSpace(entry.Name) ? entry.Id : entry.Name;
 
         long kb = Math.Max(1, (entry.TotalSize + 1023) / 1024);
-        Detail = $"v{entry.Version}"
+        Detail = $"v{entry.Version}{FeedTag(feeds ?? entry.Feeds)}"
                  + (string.IsNullOrWhiteSpace(entry.Author) ? "" : $" · {entry.Author}")
                  + $" · {kb:N0} KB";
 
@@ -265,6 +318,10 @@ public sealed class CatalogRowViewModel : ViewModelBase
     }
 
     public string? ShortDescription { get; }
+
+    /// <summary>" · GMCP", or nothing when the plugin does not say.</summary>
+    internal static string FeedTag(IEnumerable<string>? feeds) =>
+        PluginFeeds.Label(feeds) is { Length: > 0 } label ? " · " + label : "";
 }
 
 /// <summary>One row in the plugins manager.</summary>
@@ -314,8 +371,8 @@ public sealed class PluginRowViewModel : ViewModelBase
         // runs on should be visible at a glance, not inferred.
         string engine = string.IsNullOrEmpty(info.Engine) ? "" : $" · {info.Engine}";
         Detail = info.RequiresApi is { Length: > 0 }
-            ? $"v{info.Version} · {state}{engine} · needs API {info.RequiresApi}"
-            : $"v{info.Version} · {state}{engine}";
+            ? $"v{info.Version}{CatalogRowViewModel.FeedTag(info.Feeds)} · {state}{engine} · needs API {info.RequiresApi}"
+            : $"v{info.Version}{CatalogRowViewModel.FeedTag(info.Feeds)} · {state}{engine}";
 
         IncompatibleReason = info.IncompatibleReason is null ? null : "Not loaded: " + info.IncompatibleReason;
         HealthSummary = health?.Summary;

@@ -74,6 +74,22 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     private readonly MipParser _mip = new();
     private readonly MipProcessor _mipProc;
     private string _mipId = "";
+    private volatile bool _gmcpHeard;
+
+    /// <summary>What this MUD speaks, as far as can be told now: GMCP once a package has arrived,
+    /// else by its address, else MIP once a frame has. Safe from any thread.</summary>
+    public Plugins.MudFeed Feed
+    {
+        get
+        {
+            if (_gmcpHeard) return Plugins.MudFeed.Gmcp;
+            Plugins.MudFeed known = Plugins.PluginFeeds.FromAddress(Profile.Host, Profile.Port);
+            if (known == Plugins.MudFeed.Gmcp && !Profile.EnableGmcp) known = Plugins.MudFeed.Mip;
+            return known != Plugins.MudFeed.Unknown ? known
+                 : _mipGotData ? Plugins.MudFeed.Mip : Plugins.MudFeed.Unknown;
+        }
+    }
+
     private bool _mipPending, _mipGotData, _mipSent;
     private int _mipRetries, _mipSecondsSinceHandshake;
 
@@ -268,6 +284,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         {
             _events.Emit(SessionEventKind.Gmcp, json, pkg);
             GmcpAudit.Observe(pkg, json);
+            if (!pkg.StartsWith("Core.", StringComparison.OrdinalIgnoreCase)) _gmcpHeard = true;
             if (!string.IsNullOrWhiteSpace(json)) _state.SetJson(pkg, json);   // GMCP → structured state
             MapGmcpState(pkg);
             if (GmcpAudit.Raw && !GmcpAudit.Shape.IsMuted(pkg)) RaiseLine(Line.FromText($"[GMCP] {pkg} {json}", SysColour));

@@ -24,6 +24,8 @@ public sealed record CatalogEntry
     public string? Author { get; init; }
     public string? Description { get; init; }
     public string[] MudIds { get; init; } = { "*" };
+    /// <summary>The manifest's <c>feeds</c>; empty in an index made before the field existed.</summary>
+    public string[] Feeds { get; init; } = Array.Empty<string>();
     public string Lang { get; init; } = "lua";
     /// <summary>The manifest's <c>requires.scryeApi</c> range, or null.</summary>
     public string? Requires { get; init; }
@@ -145,7 +147,7 @@ public sealed record CatalogIndex
             string? why = Problem(e);
             if (why is null && !seen.Add(e.Id)) why = "listed twice";
             if (why is not null) { report?.Invoke($"catalogue: skipped '{e.Id}' - {why}"); continue; }
-            keep.Add(e with { MudIds = e.MudIds ?? new[] { "*" }, Permissions = e.Permissions ?? Array.Empty<string>() });
+            keep.Add(e with { MudIds = e.MudIds ?? new[] { "*" }, Feeds = e.Feeds ?? Array.Empty<string>(), Permissions = e.Permissions ?? Array.Empty<string>() });
         }
         return idx with { Plugins = keep.ToArray() };
     }
@@ -222,7 +224,7 @@ public sealed record CatalogIndex
             entries.Add(new CatalogEntry
             {
                 Id = m.Id, Name = string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name, Version = m.Version,
-                Author = m.Author, Description = m.Description, MudIds = m.MudIds, Lang = m.Lang,
+                Author = m.Author, Description = m.Description, MudIds = m.MudIds, Feeds = m.Feeds ?? Array.Empty<string>(), Lang = m.Lang,
                 Requires = string.IsNullOrWhiteSpace(m.Requires?.ScryeApi) ? null : m.Requires!.ScryeApi,
                 Permissions = m.Permissions, Folder = folder,
                 Files = list.OrderBy(f => f.Rel, StringComparer.Ordinal)
