@@ -21,6 +21,14 @@ public sealed class CapturePaneViewModel : ViewModelBase
     public string Name { get; }
     public ScrollbackBuffer Buffer { get; } = new();
 
+    /// <summary>Set on the Notes pane, which docks and floats like a capture pane but holds text you
+    /// type; nothing is captured into it.</summary>
+    public NotesViewModel? Notes { get; init; }
+    public bool IsNotes => Notes is not null;
+
+    /// <summary>Where "Add to notes" on this pane's lines goes: the world's notes.</summary>
+    public Controls.NoteTarget? NoteTarget { get; init; }
+
     /// <summary>Font settings mirrored from the world so the pane matches the main output.</summary>
     public Avalonia.Media.FontFamily FontFamily { get; }
     public double FontSize { get; }

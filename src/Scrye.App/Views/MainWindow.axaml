@@ -229,6 +229,9 @@
                                         <ToggleButton Classes="chip split" DockPanel.Dock="Right" Content="Panes"
                                                       IsChecked="{Binding ShowPanes}" Margin="4,0,0,0"
                                                       ToolTip.Tip="Capture panes: output routed by triggers (capture to pane)" />
+                                        <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="Notes"
+                                                      IsChecked="{Binding ShowNotes}" Margin="4,0,0,0"
+                                                      ToolTip.Tip="Your own notes: a page for this character and one for every character on this MUD (.notes)" />
                                         <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="Plugins"
                                                       IsChecked="{Binding Plugins.IsOpen}" Margin="4,0,0,0" />
                                         <ToggleButton Classes="chip" DockPanel.Dock="Right" Content="📱 Companion"
@@ -463,6 +466,7 @@
                                                                    ActiveMatchLine="{Binding Find.ActiveLine}"
                                                                    MatchCase="{Binding Find.MatchCase}"
                                                                    ShowTimestamps="{Binding ShowTimestamps}"
+                                                                   Notes="{Binding NoteTarget}"
                                                                    CommandLinkClicked="OnCommandLinkClicked" />
 
                                             <GridSplitter Grid.Row="3" Height="4" IsVisible="{Binding BottomZoneVisible}"

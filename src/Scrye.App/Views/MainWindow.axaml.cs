@@ -125,6 +125,7 @@ public partial class MainWindow : Window
     private void OnWindowActivated(object? sender, EventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm || vm.Active is not WorldViewModel world) return;
+        world.RefreshNotes();
         if (OverlayOpen(vm)) return;
         Dispatcher.UIThread.Post(() =>
         {

@@ -197,8 +197,69 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         get => _showPanes;
         set
         {
-            if (SetField(ref _showPanes, value)) UpdateZones();
+            if (SetField(ref _showPanes, value)) { UpdateZones(); OnPropertyChanged(nameof(ShowNotes)); }
         }
+    }
+
+    // ---- the Notes pane ----------------------------------------------------------------
+
+    private NotesViewModel? _notes;              // made the first time it is needed
+    private CapturePaneViewModel? _notesPane;    // null while closed
+    private PaneDock _notesDock = PaneDock.Bottom;
+
+    private NotesViewModel Notes => _notes ??= new NotesViewModel(
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Scrye", "notes"),
+        _session.Profile.Host.Trim(), _session.Profile.DataName, SendLines, AppendSystem);
+
+    /// <summary>The "Notes" toggle (and <c>.notes</c>): the pane is open and in sight.</summary>
+    public bool ShowNotes
+    {
+        get => _notesPane is { } p && (p.Dock is PaneDock.Right or PaneDock.Floating || _showPanes);
+        set
+        {
+            if (value == ShowNotes) return;
+            if (!value) ClosePane(_notesPane!);
+            else if (_notesPane is not null) ShowPanes = true;      // it was only hidden with the rest
+            else
+            {
+                OpenNotes(_notesDock);
+                SaveLayout();
+            }
+            if (value) _notesPane!.OpenRequested?.Invoke(_notesPane);
+        }
+    }
+
+    private void OpenNotes(PaneDock dock)
+    {
+        Notes.Refresh();
+        _notesPane = CreatePane("Notes", dock, Notes);
+    }
+
+    /// <summary>The window came to the front: the files may have been edited meanwhile.</summary>
+    public void RefreshNotes() => _notes?.Refresh();
+
+    private void HandleNoteCommand(string text, bool shared)
+    {
+        if (text.Length == 0)
+        {
+            AppendSystem("usage: .note <text> adds a line to this character's notes, .noteall <text> to the ones "
+                         + "every character on this MUD sees; .notes opens and closes the pane");
+            return;
+        }
+        AddNote(text, shared);
+    }
+
+    private Controls.NoteTarget? _noteTarget;
+    /// <summary>"Add to notes" in the right-click menu of the output and the panes.</summary>
+    public Controls.NoteTarget NoteTarget => _noteTarget ??= new(_session.Profile.DataName, AddNote);
+
+    private void AddNote(string text, bool shared)
+    {
+        IReadOnlyList<string> lines = PasteText.Lines(text);
+        if (lines.Count == 0) return;
+        NotesPageViewModel page = shared ? Notes.Shared : Notes.Pages[0];
+        page.File.Append(string.Join(Environment.NewLine, lines));
+        AppendSystem(lines.Count == 1 ? $"noted ({page.Name})" : $"noted {lines.Count} lines ({page.Name})");
     }
 
     private bool _bottomZoneVisible;
@@ -257,10 +318,12 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
 
     // ---- pane creation / placement / persistence -------------------------------
 
-    private CapturePaneViewModel CreatePane(string name, PaneDock dock)
+    private CapturePaneViewModel CreatePane(string name, PaneDock dock, NotesViewModel? notes = null)
     {
         var pane = new CapturePaneViewModel(name, OutputFontFamily, OutputFontSize)
         {
+            Notes = notes,
+            NoteTarget = NoteTarget,
             ShowTimestamps = ShowTimestamps,
             MoveRequested = MovePane,
             CloseRequested = ClosePane,
@@ -285,7 +348,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     /// open the panel is simply not drawn; it comes with the pane.</summary>
     private void LinkPanePanels(CapturePaneViewModel pane)
     {
-        if (Hud is null) return;
+        if (Hud is null || pane.IsNotes) return;
         var mine = new List<HudPanelViewModel>();
         foreach (HudPanelViewModel p in Hud.PanePanels)
             if (string.Equals(p.PaneName, pane.Name, StringComparison.OrdinalIgnoreCase)) mine.Add(p);
@@ -331,6 +394,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         if (BottomPanes.Count == 0 && TopPanes.Count == 0 && ShowPanes) ShowPanes = false;
         RightVisible = RightPanes.Count > 0;
         UpdateZones();
+        if (pane.IsNotes) { _notesDock = dock; OnPropertyChanged(nameof(ShowNotes)); }
     }
 
     private void MovePane(CapturePaneViewModel pane, PaneDock dock)
@@ -342,7 +406,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
 
     private void ClosePane(CapturePaneViewModel pane)
     {
-        _closedPanes.Add(pane.Name);      // so a declaring plugin does not re-create it next start
+        if (!pane.IsNotes) _closedPanes.Add(pane.Name);      // so a declaring plugin does not re-create it next start
         BottomPanes.Remove(pane);
         RightPanes.Remove(pane);
         TopPanes.Remove(pane);
@@ -354,6 +418,12 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         if (BottomPanes.Count == 0 && TopPanes.Count == 0 && ShowPanes) ShowPanes = false;
         RightVisible = RightPanes.Count > 0;
         UpdateZones();
+        if (pane.IsNotes)
+        {
+            _notesPane = null;
+            _notes?.Save();
+            OnPropertyChanged(nameof(ShowNotes));
+        }
         SaveLayout();
     }
 
@@ -389,10 +459,13 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     private void SaveLayout()
     {
         if (_restoringLayout) return;
-        var layout = new Services.WorldLayout { ShowTimestamps = ShowTimestamps, KeepHistory = _keepHistory };
+        var layout = new Services.WorldLayout {
+            ShowTimestamps = ShowTimestamps, KeepHistory = _keepHistory,
+            NotesOpen = _notesPane is not null, NotesDock = _notesDock.ToString(),
+        };
         layout.ClosedPanes.AddRange(_closedPanes);
         foreach (CapturePaneViewModel p in _allPanes)
-            layout.Panes.Add(new Services.PaneLayoutEntry { Name = p.Name, Dock = p.Dock.ToString() });
+            if (!p.IsNotes) layout.Panes.Add(new Services.PaneLayoutEntry { Name = p.Name, Dock = p.Dock.ToString() });
         // HUD panels: fold the loaded panels into the remembered set, then write the whole set.
         // A panel whose plugin is disabled right now is not in Hud.Panels, and writing only the
         // loaded ones would erase its place for good; keeping the remembered set current also
@@ -460,6 +533,8 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
                 PaneDock dock = Enum.TryParse(entry.Dock, out PaneDock d) ? d : PaneDock.Bottom;
                 CreatePane(entry.Name, dock);
             }
+            if (Enum.TryParse(layout.NotesDock, out PaneDock nd)) _notesDock = nd;
+            if (layout.NotesOpen) OpenNotes(_notesDock);
         }
         finally { _restoringLayout = false; }
     }
@@ -495,7 +570,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     private CapturePaneViewModel? FindPane(string name)
     {
         foreach (CapturePaneViewModel p in _allPanes)
-            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p;
+            if (!p.IsNotes && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p;
         return null;
     }
 
@@ -1954,12 +2029,18 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     {
         if (_heldPaste is not { } lines) return false;
         _heldPaste = null;
+        SendLines(lines);
+        return true;
+    }
+
+    /// <summary>Text for the MUD as it stands - no aliases, no ';' splitting.</summary>
+    private void SendLines(IReadOnlyList<string> lines)
+    {
         foreach (string line in lines)
         {
             _pending.Enqueue(Line.FromText("> " + line, EchoColour));
             _session.SubmitVerbatim(line);
         }
-        return true;
     }
 
     /// <summary>The command line's Enter handler: take what is in the input box, record it
@@ -2064,6 +2145,9 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
             case ".resume": _session.ResumeSequence(); return true;
             case ".log": HandleLogCommand(arg); return true;
             case ".history": HandleHistoryCommand(arg); return true;
+            case ".notes": ShowNotes = !ShowNotes; return true;
+            case ".note": HandleNoteCommand(arg, shared: false); return true;
+            case ".noteall": HandleNoteCommand(arg, shared: true); return true;
             case ".all":
                 if (arg.Length == 0) { AppendSystem("usage: .all <command> — send to every connected world"); return true; }
                 if (Broadcast is null) { AppendSystem("broadcast unavailable"); return true; }
@@ -2849,6 +2933,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _flushTimer.Stop();
+        _notes?.Close();
         SaveHistory();        // first, before any await: app exit only waits so long
         _disposed = true;     // the Disconnected that the teardown raises has nothing to add
         _speech.Dispose();

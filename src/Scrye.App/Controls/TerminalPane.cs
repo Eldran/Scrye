@@ -57,6 +57,11 @@ public class TerminalPane : Grid
     public static readonly StyledProperty<bool> ShowTimestampsProperty =
         AvaloniaProperty.Register<TerminalPane, bool>(nameof(ShowTimestamps));
 
+    /// <summary>See <see cref="OutputView.Notes"/>.</summary>
+    public static readonly StyledProperty<NoteTarget?> NotesProperty =
+        AvaloniaProperty.Register<TerminalPane, NoteTarget?>(nameof(Notes));
+    public NoteTarget? Notes { get => GetValue(NotesProperty); set => SetValue(NotesProperty, value); }
+
     /// <summary>How many lines tall the live-tail pane is while split.</summary>
     public static readonly StyledProperty<int> TailLinesProperty =
         AvaloniaProperty.Register<TerminalPane, int>(nameof(TailLines), 5);
@@ -218,6 +223,10 @@ public class TerminalPane : Grid
             bool ts = change.GetNewValue<bool>();
             _history.ShowTimestamps = ts;
             _tail.ShowTimestamps = ts;
+        }
+        else if (change.Property == NotesProperty)
+        {
+            _history.Notes = _tail.Notes = change.GetNewValue<NoteTarget?>();
         }
         else if (change.Property == TailLinesProperty)
         {

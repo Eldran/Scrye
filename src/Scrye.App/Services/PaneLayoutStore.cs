@@ -48,6 +48,11 @@ public sealed class WorldLayout
     public bool KeepHistory { get; set; } = true;
     public List<HudPanelLayout> HudPanels { get; set; } = new();
 
+    /// <summary>The Notes pane: open or not, and where it was last (a <c>PaneDock</c> name). Not
+    /// one of <see cref="Panes"/> - a trigger may capture into a pane called Notes.</summary>
+    public bool NotesOpen { get; set; }
+    public string NotesDock { get; set; } = "Bottom";
+
     /// <summary>Panes the user closed by hand. A plugin that declares a pane in its manifest
     /// gets it created on load — but not if the name is in here, or closing the Chats pane
     /// would be undone every restart. Real traffic still wins: a line routed to a closed pane

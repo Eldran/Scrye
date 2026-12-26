@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Scrye.App.ViewModels"
+             xmlns:controls="using:Scrye.App.Controls"
+             x:Class="Scrye.App.Views.NotesView"
+             x:DataType="vm:NotesViewModel">
+    <DockPanel Background="{DynamicResource ScryePanel}">
+        <DockPanel DockPanel.Dock="Top" Margin="6,4">
+            <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding Pages}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:NotesPageViewModel">
+                        <ToggleButton Classes="chip" Content="{Binding Name}" IsChecked="{Binding IsSelected}"
+                                      ToolTip.Tip="{Binding Tip}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Status}" FontSize="11" Margin="8,0,2,0" VerticalAlignment="Center"
+                       HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}"
+                       Foreground="{DynamicResource ScryeTextDim}" />
+        </DockPanel>
+        <!-- a box per page, not one box moved between them: with one, Ctrl+Z on a page would bring
+             back the other page's text -->
+        <ItemsControl ItemsSource="{Binding Pages}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><Panel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NotesPageViewModel">
+                    <controls:NoteBox Text="{Binding Text, Mode=TwoWay}" IsVisible="{Binding IsSelected}"
+                                      AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
+                                      VerticalContentAlignment="Top" CornerRadius="0" MinHeight="0"
+                                      PlaceholderText="Type anything here. It is saved as you go; right-click to send lines to the MUD."
+                                      AutomationProperties.Name="{Binding Tip}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </DockPanel>
+</UserControl>

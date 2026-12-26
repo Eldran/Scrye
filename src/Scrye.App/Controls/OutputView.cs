@@ -22,6 +22,10 @@ public sealed class CommandLinkClickedEventArgs : EventArgs
     public CommandLinkClickedEventArgs(string command, bool prompt) { Command = command; Prompt = prompt; }
 }
 
+/// <summary>Where the right-click menu's "Add to notes" goes: the character's own page (none on a
+/// quick connect) or the shared one. <c>Add</c> takes the text and whether it is for the shared page.</summary>
+public sealed record NoteTarget(string? Character, Action<string, bool> Add);
+
 /// <summary>
 /// Virtualized, colour-aware scrollback renderer. Lives inside a ScrollViewer:
 /// it reports its full content height via <see cref="MeasureOverride"/> (so the
@@ -70,6 +74,11 @@ public class OutputView : Control
     public static readonly DirectProperty<OutputView, int> PendingLinesProperty =
         AvaloniaProperty.RegisterDirect<OutputView, int>(
             nameof(PendingLines), o => o.PendingLines);
+
+    /// <summary>The notes the menu can add to; null hides those entries.</summary>
+    public static readonly StyledProperty<NoteTarget?> NotesProperty =
+        AvaloniaProperty.Register<OutputView, NoteTarget?>(nameof(Notes));
+    public NoteTarget? Notes { get => GetValue(NotesProperty); set => SetValue(NotesProperty, value); }
 
     private ScrollbackBuffer? _source;
     private ScrollViewer? _scrollViewer;
@@ -433,6 +442,7 @@ public class OutputView : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed) _menuLine = LineTextAt(e.GetPosition(this));
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         var cell = HitTest(e.GetPosition(this));
 
@@ -571,8 +581,39 @@ public class OutputView : Control
         menu.Items.Add(Item("Copy as HTML", null, () => CopySelection(CopyFormat.Html)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Select all", "Ctrl+A", SelectAll));
+
+        // what is marked, or else the line that was right-clicked - taken when the menu opens,
+        // because by the time an entry is picked new output may have moved everything
+        string noteText = "";
+        var rule = new Separator();
+        MenuItem mine = Item("", null, () => Notes?.Add(noteText, false));
+        MenuItem shared = Item("", null, () => Notes?.Add(noteText, true));
+        menu.Items.Add(rule);
+        menu.Items.Add(mine);
+        menu.Items.Add(shared);
+        menu.Opening += (_, _) =>
+        {
+            NoteTarget? to = Notes;
+            List<IReadOnlyList<StyledRun>>? marked = SelectedSlices();
+            noteText = marked is not null ? TextExporter.ToPlain(marked) : _menuLine ?? "";
+            _menuLine = null;
+            int lines = PasteText.Lines(noteText).Count;
+            string what = marked is null ? "this line" : lines == 1 ? "selection" : $"{lines} lines";
+            rule.IsVisible = shared.IsVisible = to is not null;
+            mine.IsVisible = to?.Character is not null;
+            mine.Header = $"Add {what} to {to?.Character}'s notes";
+            shared.Header = $"Add {what} to the shared notes";
+            mine.IsEnabled = shared.IsEnabled = lines > 0;
+        };
         ContextMenu = menu;
     }
+
+    private string? _menuLine;     // the line under the last right-click, until its menu opens
+
+    /// <summary>The text of the line at a point; null below the last one.</summary>
+    private string? LineTextAt(Point p) =>
+        _source is { } s && _lineHeight > 0 && (int)(p.Y / _lineHeight) is var i && i >= 0 && i < s.Count
+            ? s[i].PlainText : null;
 
     private void SelectAll()
     {

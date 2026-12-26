@@ -37,8 +37,19 @@
                 </ScrollViewer>
             </DockPanel>
         </Border>
-        <controls:TerminalPane x:Name="Terminal" Background="{DynamicResource ScryeOutputBg}"
-                               Source="{Binding Buffer}" FontFamily="{Binding FontFamily}"
-                               FontSize="{Binding FontSize}" ShowTimestamps="{Binding ShowTimestamps}" />
+        <Panel>
+            <controls:TerminalPane x:Name="Terminal" Background="{DynamicResource ScryeOutputBg}"
+                                   IsVisible="{Binding !IsNotes}"
+                                   Source="{Binding Buffer}" FontFamily="{Binding FontFamily}"
+                                   FontSize="{Binding FontSize}" ShowTimestamps="{Binding ShowTimestamps}"
+                                   Notes="{Binding NoteTarget}" />
+            <!-- the Notes pane has your text where the lines would be -->
+            <ContentControl Content="{Binding Notes}" IsVisible="{Binding IsNotes}"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:NotesViewModel"><views:NotesView /></DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+        </Panel>
     </DockPanel>
 </UserControl>
