@@ -1,0 +1,30 @@
+{
+  "id": "3k-farmer",
+  "name": "Farmer 3K",
+  "version": "0.1.0",
+  "author": "Joakim",
+  "description": "3S Farmer for 3Kingdoms: patrols the explored rooms of the area you stand in and fights what stands there. Needs Map 3K, which gives it the rooms and the area. Alias 'farmk', and the same commands and panel as 3S Farmer ('farmk help'). What a room holds comes from MIP's HAA frames, which it turns on when you log in, or from the =M= and =P= display markers when there are none. XP is the MUD's rounded figure: a rate and the run's gain, nothing per kill. There is no line-of-sight map on 3Kingdoms, so it walks to the room it has not seen for the longest. For 3Scapes, use 3S Farmer.",
+  "mudIds": [
+    "*"
+  ],
+  "feeds": [
+    "mip"
+  ],
+  "entry": "main.lua",
+  "lang": "lua",
+  "requires": {
+    "scryeApi": ">=1.29 <2.0"
+  },
+  "permissions": [
+    "commands.send",
+    "state.read",
+    "state.write",
+    "ui.panels",
+    "aliases.manage",
+    "triggers.manage",
+    "timers.manage",
+    "storage.private",
+    "storage.shared"
+  ],
+  "enabled": true
+}

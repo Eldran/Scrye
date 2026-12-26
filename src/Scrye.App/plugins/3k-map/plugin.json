@@ -1,0 +1,33 @@
+{
+  "id": "3k-map",
+  "name": "Map 3K",
+  "version": "0.1.0",
+  "author": "Joakim",
+  "description": "3S Map for 3Kingdoms: the automapper on the room numbers 3Kingdoms' MIP sends (BAH). Alias 'mapk', and the same commands and panel as 3S Map ('mapk help'). Two things differ because MIP says less than 3Scapes' GMCP. It never says where an exit leads, so a link is known once you have walked it, in each direction. And it names no area, so the map asks: it sends 'rating' once in every room, takes the area's name from the answer and hides it ('mapk rating off' stops that). 'mapk area <name>' names an area yourself, 'mapk area all <name>' the whole map you stand on up to its borders, 'mapk border <dir>' marks an exit the area ends at. The map is kept apart from 3S Map's. For 3Scapes, use 3S Map.",
+  "mudIds": [
+    "*"
+  ],
+  "feeds": [
+    "mip"
+  ],
+  "entry": "main.lua",
+  "lang": "lua",
+  "requires": {
+    "scryeApi": ">=1.29 <2.0"
+  },
+  "permissions": [
+    "commands.send",
+    "state.read",
+    "state.write",
+    "ui.panels",
+    "aliases.manage",
+    "triggers.manage",
+    "timers.manage",
+    "storage.private",
+    "storage.shared",
+    "files.export",
+    "output.read",
+    "output.modify"
+  ],
+  "enabled": true
+}

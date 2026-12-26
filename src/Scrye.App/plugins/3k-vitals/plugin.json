@@ -1,0 +1,24 @@
+{
+  "id": "3k-vitals",
+  "name": "Vitals 3K",
+  "version": "0.1.0",
+  "author": "Joakim",
+  "description": "Compact vitals HUD for 3Kingdoms, from its MIP feed: HP, SP and your guild's two pools as bars, the guild's own status lines in the guild's colours, the enemy with its condition and the combat round, and your level with how far you are towards the next. A pool your guild does not have gets no bar. The pools are named by the MUD when it sends the names, which it seldom does in time - name them yourself on the Settings tab or with 'vitalsk gp1 <name>'. Settings also hides any part. Alias 'vitalsk'. It sends nothing. For 3Scapes, use 3S Vitals.",
+  "mudIds": [
+    "*"
+  ],
+  "feeds": ["mip"],
+  "entry": "main.lua",
+  "lang": "lua",
+  "requires": {
+    "scryeApi": ">=1.29 <2.0"
+  },
+  "permissions": [
+    "state.read",
+    "state.write",
+    "ui.panels",
+    "storage.private",
+    "aliases.manage"
+  ],
+  "enabled": true
+}

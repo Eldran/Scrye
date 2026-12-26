@@ -27,6 +27,12 @@ for t in "$here"/*_test.lua; do
   fi
 done
 
+# Map 3K and Farmer 3K are generated from the 3S pair: a change to one must reach the other.
+if command -v python3 >/dev/null; then
+  if out="$(python3 "$here/../../tools/derive_3k.py" --check 2>&1)"; then echo "ok    derive_3k.py --check"
+  else echo "FAIL  derive_3k.py --check"; printf '%s\n' "$out" | sed 's/^/        /'; failed+=("derive_3k.py"); fi
+fi
+
 echo
 if [ ${#failed[@]} -gt 0 ]; then
   echo "${#failed[@]} harness(es) failed: ${failed[*]}"
