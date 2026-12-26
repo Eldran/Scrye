@@ -35,6 +35,11 @@ public sealed class ProfileLayer
 
     // ---- account / character scalars ----
     public string? Username { get; set; }
+    /// <summary>What this character's saved data is filed under (plugin settings, layout,
+    /// scrollback, logs). Given once, when the character is first opened, and different for two
+    /// characters of one name on two MUDs; see <see cref="ProfileStore.DataNameFor"/>. Kept
+    /// through a rename. Null until then. Character layers only, never inherited.</summary>
+    public string? DataName { get; set; }
     /// <summary>Reference into the OS secret store. The password itself is never
     /// stored in the profile file. (Resolution deferred.)</summary>
     public string? PasswordRef { get; set; }

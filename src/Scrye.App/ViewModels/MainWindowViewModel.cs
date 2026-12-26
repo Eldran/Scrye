@@ -970,6 +970,23 @@ public sealed class MainWindowViewModel : ViewModelBase
         : r.Account is not null ? _store.ResolveAccount(r.Mud, r.Account)
         : _store.ResolveMud(r.Mud);
 
+    /// <summary>The plugins that have saved anything under a data name.</summary>
+    private static IReadOnlyCollection<string> PluginsWithData(string name)
+    {
+        string dir = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData),
+            "Scrye", "plugin-data", Scrye.Core.Plugins.PluginDataStore.Sanitize(name));
+        try
+        {
+            return System.IO.Directory.Exists(dir)
+                ? System.IO.Directory.GetFiles(dir, "*.json").Select(f => System.IO.Path.GetFileNameWithoutExtension(f)!).ToArray()
+                : System.Array.Empty<string>();
+        }
+        catch (System.Exception ex) when (ex is System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            return System.Array.Empty<string>();
+        }
+    }
+
     /// <summary>Re-resolve every connected tab's layer chain and live-apply the rules.</summary>
     private void ReapplyToConnected()
     {
@@ -1016,6 +1033,8 @@ public sealed class MainWindowViewModel : ViewModelBase
         try
         {
             eff = Resolve(r);
+            if (r.Character is not null)
+                eff.World.DataName = _store.DataNameFor(r.Mud, r.Account, r.Character, PluginsWithData);
             if (eff.PasswordRef is not null)   // inject the auto-login secret at runtime only
                 eff.World.Password = CredentialStore.Load(eff.PasswordRef) ?? "";
             vm = new WorldViewModel(eff) { Ref = r, Broadcast = SendBroadcast, Toast = RaiseToast };

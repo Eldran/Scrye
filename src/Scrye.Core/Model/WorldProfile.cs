@@ -11,6 +11,11 @@ namespace Scrye.Core.Model;
 public sealed class WorldProfile
 {
     public string Name { get; set; } = "New World";
+    /// <summary>What saved data is filed under when that is not <see cref="Name"/>: two
+    /// characters can share a name on two MUDs. Null for anything but a character's profile.</summary>
+    public string? DataName { get; set; }
+    /// <summary>The folder or file name for anything kept for this world on disk.</summary>
+    public string StorageName => string.IsNullOrWhiteSpace(DataName) ? Name : DataName;
     public string Host { get; set; } = "";
     public int Port { get; set; } = 23;
 

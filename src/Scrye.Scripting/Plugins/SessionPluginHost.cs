@@ -102,7 +102,7 @@ public sealed class SessionPluginHost : IPluginHost
     {
         try
         {
-            string path = LogPath(LogDir, _session.Profile.Name, pluginId);
+            string path = LogPath(LogDir, _session.Profile.StorageName, pluginId);
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
             // strip markup: a log file is plain text, and "@{accent}" in it helps nobody
             System.IO.File.AppendAllText(path, Markup.Strip(text) + Environment.NewLine);

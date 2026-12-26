@@ -592,7 +592,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     public string StartLogging(LogFormat format = LogFormat.Text, string? directory = null,
                                string? fileStem = null)
     {
-        var logger = SessionLogger.CreateFile(directory ?? DefaultLogDirectory(), Profile.Name, format,
+        var logger = SessionLogger.CreateFile(directory ?? DefaultLogDirectory(), Profile.StorageName, format,
                                               fileStem: fileStem);
         _mailbox.Writer.TryWrite(new SessionMessage.LoggingControl(logger));
         return logger.Path ?? "";
@@ -601,7 +601,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// <summary>The file stem the automatic transcript uses: <c>yyyy-MM-dd</c> then this world's
     /// name, which for a character connection IS the character (ProfileResolver sets Name from
     /// the deepest named layer). Date first so a folder sorted by name is also sorted by day.</summary>
-    public string AutoLogStem() => $"{DateTime.Now:yyyy-MM-dd}-{Profile.Name}";
+    public string AutoLogStem() => $"{DateTime.Now:yyyy-MM-dd}-{Profile.StorageName}";
 
     /// <summary>The log format the profile asked for; anything unrecognised reads as text.</summary>
     public LogFormat AutoLogFormat() =>

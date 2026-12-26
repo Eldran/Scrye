@@ -433,7 +433,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
                     W = double.IsNaN(b.W) ? 0 : b.W, H = double.IsNaN(b.H) ? 0 : b.H,
                     Collapsed = b.Collapsed,
                 });
-        Services.PaneLayoutStore.Save(Title, layout);
+        Services.PaneLayoutStore.Save(_session.Profile.StorageName, layout);
     }
 
     /// <summary>HUD panel places and roll-ups, by panel key: seeded from the saved layout,
@@ -837,7 +837,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
 
         // Restore dragged HUD-panel positions (loaded up-front: plugins add their panels
         // during construction below, before RestoreLayout runs), and persist on drag.
-        Services.WorldLayout? savedLayout = Services.PaneLayoutStore.Load(profile.Name);   // also feeds RestoreLayout
+        Services.WorldLayout? savedLayout = Services.PaneLayoutStore.Load(profile.StorageName);   // also feeds RestoreLayout
         if (savedLayout is not null)
         {
             foreach (Services.HudPanelLayout h in savedLayout.HudPanels)
@@ -899,7 +899,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         // persistent scrye.store data, scoped per world: %APPDATA%/Scrye/plugin-data/<world>/<pluginId>.json
         var pluginData = new PluginDataStore(
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Scrye", "plugin-data"),
-            profile.Name, AppendSystem);
+            profile.StorageName, AppendSystem);
         // MUD-shared scrye.shared data (API 1.14), scoped by HOST so every character/profile
         // on the same MUD reads one file: %APPDATA%/Scrye/plugin-shared/<host>/<pluginId>.json.
         // The 3Scapes map is the same for everyone, so a map built on one character should not
@@ -1155,7 +1155,7 @@ public sealed class WorldViewModel : ViewModelBase, IAsyncDisposable
         Scrye.Core.Model.WorldProfile p = _session.Profile;
         _historyFile = SessionHistory.PathFor(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Scrye", "session-history"),
-            p.Host.Trim(), p.Name);
+            p.Host.Trim(), p.StorageName);
         if (!_keepHistory || SessionHistory.Load(_historyFile) is not { } saved) return;
         foreach (string c in saved.Commands) { _history.Add(c); _completion.Observe(c); }
         if (saved.Lines.Count == 0) return;

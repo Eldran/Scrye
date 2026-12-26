@@ -216,8 +216,84 @@ public sealed class ProfileStore
         SaveFile(AccountFile(mud, account), layer);
     }
 
+    /// <summary>
+    /// The name a character's saved data is filed under: its own name, unless a character of the
+    /// same name elsewhere has that already - then "Keyser (3K)". Decided once and written to
+    /// the character's file.
+    ///
+    /// <para>Until 26 Dec 2026 it was always the bare name, so Keyser on 3Scapes and Keyser on
+    /// 3Kingdoms had one chat history, one set of plugin settings and one layout between them.
+    /// Where such a pair is found the data stays where it is, and goes to the one that uses the
+    /// plugins it was written by (<paramref name="pluginsWithData"/> lists those for a data
+    /// name); if that does not tell them apart, to the profile made first.</para>
+    /// </summary>
+    public string DataNameFor(string mud, string? account, string character,
+                              Func<string, IReadOnlyCollection<string>>? pluginsWithData = null)
+    {
+        ProfileLayer me = LoadCharacter(mud, account, character) ?? new ProfileLayer { Name = character };
+        var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);         // taken for good
+        var rivals = new List<(string Mud, string? Account, string Name)>();       // same name, not decided yet
+        void Look(string m, string? a, string c)
+        {
+            if (Same(m, mud) && Same(a ?? "", account ?? "") && Same(c, character)) return;
+            string? theirs = null;
+            try { theirs = LoadCharacter(m, a, c)?.DataName; }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
+            if (!string.IsNullOrWhiteSpace(theirs)) named.Add(theirs);
+            else if (Same(c, character)) rivals.Add((m, a, c));
+        }
+        foreach (string m in ListMuds())
+        {
+            foreach (string c in ListCharacters(m)) Look(m, null, c);
+            foreach (string a in ListAccounts(m))
+                foreach (string c in ListCharacters(m, a)) Look(m, a, c);
+        }
+
+        // a profile folder copied by hand carries its original's name: the copy gets a new one
+        if (!string.IsNullOrWhiteSpace(me.DataName) && !named.Contains(me.DataName)) return me.DataName;
+
+        bool plain = !named.Contains(character);
+        if (plain && rivals.Count > 0)
+        {
+            IReadOnlyCollection<string> wrote = pluginsWithData?.Invoke(character) ?? Array.Empty<string>();
+            (int Uses, long Age) Claim(string m, string? a, string c)
+            {
+                int uses = 0;
+                try
+                {
+                    var on = new HashSet<string>(ResolveCharacter(m, a, c).EnabledPlugins, StringComparer.OrdinalIgnoreCase);
+                    uses = wrote.Count(on.Contains);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
+                return (uses, -Directory.GetCreationTimeUtc(CharacterDir(m, a, c)).Ticks);
+            }
+            var mine = Claim(mud, account, character);
+            plain = rivals.All(r => mine.CompareTo(Claim(r.Mud, r.Account, r.Name)) >= 0);
+        }
+
+        string name = character;
+        if (!plain)
+        {
+            name = $"{character} ({mud})";
+            if (named.Contains(name) && !string.IsNullOrEmpty(account)) name = $"{character} ({mud}, {account})";
+            for (int i = 2; named.Contains(name); i++) name = $"{character} ({mud} {i})";
+        }
+        me.DataName = name;
+        try { SaveFile(CharacterFile(mud, account, character), me); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // asked again next time
+        return name;
+
+        static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
     public void SaveCharacter(string mud, string? account, string character, ProfileLayer layer)
     {
+        // a form opened before the data name was given must not take it away again
+        if (layer.DataName is null)
+        {
+            try { layer.DataName = LoadCharacter(mud, account, character)?.DataName; }
+            catch (InvalidDataException) { }   // the file being replaced is the broken one
+        }
         layer.Kind = LayerKind.Character; layer.Name = character;
         SaveFile(CharacterFile(mud, account, character), layer);
     }
