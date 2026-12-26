@@ -273,7 +273,13 @@ public static class ScryeApi
     //      held nothing but settings, and sat rolled up among the panels you do look at.
     //      Additive: an older host ignores the field and floats the panel; the companion shows
     //      it among the panels as before.
-    public static readonly Version Current = new(1, 28);
+    // 1.29 the client's own packages on scrye.onGmcp, decoded from 3Kingdoms' MIP: "Mip.Room" (BAH:
+    //      room number, name, exits), "Mip.Thing" (HAA: one per thing in a room, after
+    //      '3klient HAA on') and "Mip.Exits" (DDD) and "Mip.XP" (BCA, rounded by the server). Shapes in
+    //      Scrye.Core.Mip.MipRoomFrames. And `feeds` in the manifest: what the plugin reads,
+    //      for the plugins list to fold by. Additive: an older host never fires the packages
+    //      and ignores the field.
+    public static readonly Version Current = new(1, 29);
 
     /// <summary>The API version as it appears in manifests and diagnostics ("1.5").</summary>
     public static string CurrentText => $"{Current.Major}.{Current.Minor}";

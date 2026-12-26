@@ -13,9 +13,12 @@ namespace Scrye.Core.Mip;
 /// </summary>
 public sealed class MipParser
 {
-    // <pre>#K%<id:5 digits><len:3, ignored — data runs to EOL><tag:3><data>
+    // <pre>#K%<id:5 digits><len><tag:3 letters><data>. The length is three digits, or more from
+    // 1000 bytes up (https://3k.org/resources/mip-reference/). It is ignored and the data runs to the
+    // end of the line - except for the room frames, which 3Kingdoms can print in front of the
+    // text they describe, on the same line: see HasTextBehind.
     private static readonly Regex Frame =
-        new(@"^(.*?)#K%(\d{5})(.{3})(.{3})(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        new(@"^(.*?)#K%(\d{5})(\d{3,}|.{3})([A-Z]{3}|.{3})(.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private string _tail = "";
 
@@ -86,9 +89,37 @@ public sealed class MipParser
     {
         Match m = Frame.Match(line);
         if (!m.Success) return null;
-        MessageReceived?.Invoke(new MipMessage(m.Groups[2].Value, m.Groups[4].Value, m.Groups[5].Value));
-        return m.Groups[1].Value;   // text before the marker (kept for display)
+        string tag = m.Groups[4].Value, data = m.Groups[5].Value, behind = "";
+        // the length counts the tag too
+        if (HasTextBehind(tag) && int.TryParse(m.Groups[3].Value, out int len) && len >= 3)
+        {
+            int end = CharsIn(data, len - 3);
+            behind = data[end..];
+            data = data[..end];
+        }
+        MessageReceived?.Invoke(new MipMessage(m.Groups[2].Value, tag, data));
+        // text around the frame is kept for display, and what is behind it may be another frame
+        return m.Groups[1].Value + (behind.Length == 0 ? "" : ConsumeMipLine(behind) ?? behind);
     }
+
+    /// <summary>What the text was decoded with: a frame's length counts bytes, not characters.</summary>
+    public Encoding Encoding { get; set; } = Encoding.UTF8;
+
+    /// <summary>How many characters of <paramref name="s"/> the first <paramref name="bytes"/> bytes were.</summary>
+    private int CharsIn(string s, int bytes)
+    {
+        int i = 0;
+        while (i < s.Length && bytes > 0)
+        {
+            int n = char.IsSurrogatePair(s, i) ? 2 : 1;
+            // U+FFFD stands for a byte that did not decode
+            bytes -= s[i] < 0x80 || s[i] == '\uFFFD' ? 1 : Encoding.GetByteCount(s.AsSpan(i, n));
+            i += n;
+        }
+        return i;
+    }
+
+    private static bool HasTextBehind(string tag) => tag is "BAH" or "HAA" or "HAB";
 
     /// <summary>Display-time fallback net: if a COMPLETED line is a MIP frame that slipped
     /// past packet-level stripping (odd packet splits, terminators the scanner missed),

@@ -64,7 +64,8 @@ public sealed class GmcpReplayBuffer
     public static bool IsEvent(string package) =>
         package.StartsWith("Comm.", StringComparison.OrdinalIgnoreCase)
         || package.StartsWith("Core.", StringComparison.OrdinalIgnoreCase)
-        || package.Equals("Room.Death", StringComparison.OrdinalIgnoreCase);
+        || package.Equals("Room.Death", StringComparison.OrdinalIgnoreCase)
+        || package.Equals("Mip.Thing", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A new connection: everything the last one sent is gone (the login resends it).</summary>
     public void Clear()

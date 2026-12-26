@@ -27,6 +27,10 @@ public sealed class MipProcessor
     /// <summary>A broadcast-channel message (CAA): (channel, message).</summary>
     public event Action<string, string>? Channel;
 
+    /// <summary>A room, a thing in it, or XP (BAH, DDD, HAA, BCA), as a <c>Mip.*</c> package:
+    /// (package, json). See <see cref="MipRoomFrames"/>.</summary>
+    public event Action<string, string>? Package;
+
     /// <summary>
     /// Every message that arrives, decoded or not: (tag, data, handled). <c>handled</c> is false
     /// for a tag nothing above understands.
@@ -52,6 +56,11 @@ public sealed class MipProcessor
             case "BAA": Notice?.Invoke(m.Data); break;
             case "BAB": HandleBAB(m.Data); break;
             case "CAA": HandleCAA(m.Data); break;
+            case "BAH": case "HAA": case "BCA": case "DDD":
+                (string Package, string Json)? packed = MipRoomFrames.Decode(m.Tag, m.Data);
+                handled = packed is not null;
+                if (packed is { } p) Package?.Invoke(p.Package, p.Json);
+                break;
             default: handled = false; break;
         }
         TagSeen?.Invoke(m.Tag, m.Data, handled);

@@ -238,6 +238,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         Profile = profile;
         _reconnectEnabled = profile.AutoReconnect;
         _encoding = profile.ResolveEncoding();
+        _mip.Encoding = _encoding;
         _decoder = _encoding.GetDecoder();
         _ansi = new AnsiParser();
         _automation = new AutomationEngine(_variables);
@@ -372,6 +373,15 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         {
             MipAudit.ObserveTag(tag, data, handled);
             if (!handled) _state.Set("mip." + tag.ToLowerInvariant(), StateValue.Str(data));
+        };
+        // 3Kingdoms' room, contents and XP frames reach plugins the way GMCP does, as the
+        // client's own Mip.* packages - under names of their own, because what they say is not
+        // what the GMCP packages say (no area, no exit destinations, rounded XP).
+        _mipProc.Package += (pkg, json) =>
+        {
+            _state.SetJson(pkg, json);
+            GmcpReplay.Record(pkg, json);
+            GmcpReceived?.Invoke(pkg, json);
         };
         _mipProc.Notice += text => Echo(text);
         // These used to also RaiseLine a "[Channel] text" copy into the output pane. They no
@@ -1823,6 +1833,9 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
         _mailbox.Writer.TryWrite(new SessionMessage.SendText($"3klient {_mipId}~~Scrye"));
         _mailbox.Writer.TryWrite(new SessionMessage.SendText("3klient LINEFEED on"));
         _mailbox.Writer.TryWrite(new SessionMessage.SendText("3klient HAA off"));
+        // the nouns of every description, which nothing here reads: more than half of all the
+        // frames in a 3Kingdoms capture (560 HAB, 26 Dec 2026)
+        _mailbox.Writer.TryWrite(new SessionMessage.SendText("3klient HAB off"));
         // 'forcehp' used to follow (removed 28 Aug - see the machine copy for the note)
         _mipSent = true;
         _mipRetries++;
