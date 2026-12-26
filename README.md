@@ -75,7 +75,7 @@ What's there today:
 - **Updates** — Scrye knows its own version and says when a newer release is out.
 - **Coming from MUSHclient** — `.import` reads a MUSHclient world file or exported plugin and brings the triggers, aliases, timers, macros and variables across, saying what it left behind and why.
 - **Idle guard** — a dead-man's switch: when nobody has been at the keyboard for a while, timers, sequences and plugin bots stop. Its opposite, the **anti-idle**, presses Enter for you when nothing has gone to the MUD for a few minutes (off by default).
-- **Output** — a virtualized renderer, find-in-scrollback, tab completion from seen words, command history, capture panes for routed lines (chat, tells), session logging, and recording/replay.
+- **Output** — a virtualized renderer, find-in-scrollback, tab completion from seen words, command history, capture panes for routed lines (chat, tells), a notes pane to type in, session logging, and recording/replay.
 - **Appearance** — themes, a monospace-only font picker with live preview, and a choice between the modern xterm and classic MUSHclient ANSI palettes.
 - **Text-to-speech** for incoming output (Windows only at runtime).
 

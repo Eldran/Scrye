@@ -233,6 +233,8 @@ with a dot, and they're intercepted before plugins see them, so a plugin can't s
 | `.log html` | Same, but a self-contained HTML file that keeps the colours. |
 | `.log off` | Stop logging. A bare `.log` while already logging also stops it. |
 | `.history` | Whether this character's commands and output are kept when the tab closes. `.history on` / `.history off` switches it (default on); off also deletes what was saved. |
+| `.notes` | Open or close the [Notes pane](#notes). |
+| `.note <text>` · `.noteall <text>` | Add a line to this character's notes, or to the ones all your characters on this MUD share. |
 | `.walk north;north;east x3;wait 2` | Run an ad-hoc walk. `x3` repeats a step, `wait N` pauses. |
 | `.seq <name>` | Run a saved sequence — or pick it from the **sequence strip** above the input line and press Run. |
 | `.stop` · `.pause` · `.resume` | Control the running walk or sequence. The same three buttons appear in the sequence strip while one is running. |
@@ -929,6 +931,26 @@ Panes appear on their own. A plugin that captures into one declares it in its ma
 their colours. Click it again, or **✕**, to close them.
 
 Closing a floated pane's window puts it back where it was docked before (top, bottom or right).
+
+## Notes
+
+**Notes** in the bottom bar (or `.notes`) opens a pane you type in yourself. It has two pages: one for
+the character, and **Shared**, which all your characters on the same MUD see, also while several are
+logged in. A quick connect has the shared page only.
+
+- It is **saved as you go**, about a second after a change, and when the tab closes.
+- `.note <text>` adds a line to the character's page from the command line, `.noteall <text>` to the
+  shared one. The pane does not have to be open.
+- **From the output or a capture pane:** right-click and pick *Add … to Keyser's notes* or *… to the
+  shared notes*. It takes what you have marked, or the line you clicked when nothing is.
+- **Right-click in the notes** to send to the MUD: the marked lines, or the line the caret is on. They go as they
+  are, with no aliases and no `;` splitting, like a paste of several lines.
+- Right-click the **Notes** tab to dock it at the top, bottom or right, or to float it. It comes back
+  where you left it.
+
+The pages are plain text files (see [Where files live](#where-files-live)) that you can also edit in
+another program. If a page is changed there and here at once, Scrye keeps yours, puts the other version
+beside it as *Keyser (changed elsewhere …).txt* and tells you.
 
 ## Plugins
 
@@ -2959,6 +2981,7 @@ Scrye stores its data under your user profile:
 | Pane and HUD layout | `%APPDATA%/Scrye/layouts/<world>.json` |
 | What the GMCP feed has looked like (`.gmcp`) | `%APPDATA%/Scrye/gmcp-shape/<host>.json` |
 | Debugger recordings | `%APPDATA%/Scrye/recordings` |
+| Your notes | `%APPDATA%/Scrye/notes/<host>/<character>.txt`, and `_shared.txt` beside it |
 | Saved commands and output | `%APPDATA%/Scrye/session-history/<host>/<character>.json` |
 | Crash / session logs | `%APPDATA%/Scrye/logs` |
 | User plugins | `%APPDATA%/Scrye/plugins` (also loaded from the `plugins` folder next to the app) |
@@ -2968,7 +2991,7 @@ Scrye stores its data under your user profile:
 
 `<world>` and `<character>` are the character's name. When two of your characters share a name on two
 MUDs, the second is filed as `Keyser (3K)`, so each has its own chat history, plugin settings, layout,
-scrollback and logs. The name is given the first time a character is opened and is kept if you rename it.
+scrollback, notes and logs. The name is given the first time a character is opened and is kept if you rename it.
 
 (On macOS/Linux "%APPDATA%" maps to the platform's application‑data folder.)
 
