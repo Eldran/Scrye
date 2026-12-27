@@ -1407,6 +1407,10 @@ What a room holds comes from MIP's HAA frames, which the plugin turns on once yo
 neither, it says so and fights nothing. The MUD sends the list when a room is *looked at*, so brief mode
 may leave rooms without one: keep full descriptions on while you farm. A `look` reads the room again.
 
+- The MUD never says where an exit leads, only that it is there. In an area you walked one way, the Farmer
+  takes an exit pointing straight back along one you walked to lead back, and corrects itself if it does
+  not. Rooms entered some other way (`enter`, a hole) need their way out walked once: `mapk explore area`
+  does that. A start says how many rooms it knows no way to.
 - XP is the MUD's own rounded figure, so the panel shows a rate (after ten minutes), the run's gain and
   how far you are towards the next level (or that you have enough for it), and nothing per kill.
 - 3Kingdoms has no line-of-sight map, so the patrol cannot see mobs in the next room: it goes to the
