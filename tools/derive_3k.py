@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS = ROOT / "src/Scrye.App/plugins"
 TOOLS = ROOT / "tools"
-MAP_VERSION, FARMER_VERSION = "0.1.0", "0.1.0"
+MAP_VERSION, FARMER_VERSION = "0.1.0", "0.1.1"
 
 
 def read(p): return p.read_text(encoding="utf-8").replace("\r\n", "\n")

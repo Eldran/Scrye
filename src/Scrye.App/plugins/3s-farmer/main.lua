@@ -657,17 +657,54 @@ end
 -- or the rest room (where it stands only to rest)
 local function passing(num) return RR[num] == "pass" or RR[num] == "rest" end
 
+-- Where an exit leads. On 3Kingdoms the MUD never says: a destination is known only once it
+-- has been walked, so an area walked one way has no way back in the graph, and the patrol
+-- stood where it was started (Land of the Ice People, 27 Dec 2026: 79 rooms, not one step).
+-- There, an exit nobody has walked that points straight back along one somebody has is
+-- taken to lead back. The step is checked on landing like any other and what it proves is
+-- written down; the assumption itself never is. 3Scapes names its destinations, so an
+-- unnamed one there is news, and is left alone. Second result: true when it is assumed.
+function S.way(at, dir)
+  local g = G[at]
+  local dest = g and tonumber(g.exits[dir]) or nil
+  if dest ~= 0 then return dest, false end
+  local b = S.back and S.back[at] and S.back[at][dir] or nil
+  return b or 0, b ~= nil and b ~= false
+end
+
+function S.ways_back()
+  S.back = nil
+  if not scrye.k3 then return end
+  local back = {}
+  for at, g in pairs(G) do
+    if in_area(at) then
+      for dir, dest in pairs(g.exits) do
+        dest = tonumber(dest)
+        local rev, to = DIRS[dir], dest and G[dest]
+        if rev and to and dest ~= at and tonumber(to.exits[rev]) == 0
+           and not (g.shift and g.shift[dir]) and not (to.shift and to.shift[rev]) then
+          back[dest] = back[dest] or {}
+          -- two rooms leading here the same way: no telling which one the way back means
+          if back[dest][rev] == nil then back[dest][rev] = at else back[dest][rev] = false end
+        end
+      end
+    end
+  end
+  S.back = back
+end
+
 -- Breadth-first over the fenced graph. Collects every reachable in-area room, the first
 -- step toward each and the room each was reached from, in one pass - target choice,
 -- routing and the leg the map lights all come out of the same search.
 local function survey()
   if not here or not in_area(here) then return nil end
+  S.ways_back()
   local first, order, prev = {}, {}, {}
   local seen, queue, qi = { [here] = true }, { here }, 1
   while queue[qi] do
     local at = queue[qi] ; qi = qi + 1
-    for dir, dest in pairs(G[at].exits) do
-      dest = tonumber(dest)
+    for dir in pairs(G[at].exits) do
+      local dest = S.way(at, dir)
       if dest and not seen[dest] and patrol_link(dir, dest) then
         seen[dest] = true
         first[dest] = (at == here) and dir or first[at]
@@ -937,6 +974,7 @@ local function blocker()
   local held = strange and pick_from_roster(true)
   if held then return why_strange .. " - leaving " .. held .. " alone" end
   if S.step then return "stepping " .. S.step.dir end
+  if S.nowhere then return "no known way on from this room" end
   return nil
 end
 
@@ -963,7 +1001,8 @@ retreat_step = function()
     return
   end
   S.route = leg_to(B.retreat, prev)
-  S.step = { dir = dir, to = tonumber(G[here].exits[dir]), at = now }
+  local to, guess = S.way(here, dir)
+  S.step = { dir = dir, to = to, at = now, guess = guess }
   S.led = false
   go(dir)
   draw()
@@ -995,8 +1034,14 @@ step_out = function()
   if not target then
     -- A one-room area, or the fence has nothing else reachable. Not an error: sit here
     -- (phase 3 fights what respawns) and look again in a while. The circuit, such as it
-    -- is, is done - so a rotation can move on from here.
+    -- is, is done - so a rotation can move on from here. Said once: a patrol that stands
+    -- still without a word looks broken.
     S.swept = true
+    if not S.nowhere then
+      S.nowhere = true
+      note("standing here: no other explored room of " .. S.lock .. " can be reached from this one by a way the map knows.")
+      note("  Fighting what turns up. Walk on yourself, or 'mapg explore area' to learn the ways, then start again.")
+    end
     S.timer = scrye.after(math.max(C.pace, 1) * 5, step_out)
     return
   end
@@ -1017,8 +1062,9 @@ step_out = function()
       note(string.format("full circuit - every reachable %s room visited this run; looping", S.lock))
     end
   end
-  local dest = tonumber(G[here].exits[dir])
-  S.step = { dir = dir, to = dest, at = now }
+  S.nowhere = nil
+  local dest, guess = S.way(here, dir)
+  S.step = { dir = dir, to = dest, at = now, guess = guess }
   S.led = why_target ~= nil
   S.route = prev and leg_to(target, prev) or { dest }   -- the leg, for the map to light
   -- A search sends the first few steps of the leg AT ONCE (1.9.0, Joakim: "make it quicker
@@ -1161,6 +1207,19 @@ local function on_room_info(json)
   end
   G[num] = { area = area, name = tostring(r.name or ""), exits = exits, last = now, shift = shift }
   if named_area(area) then ask_mapper(area) end
+
+  -- A step along an assumed way back (see S.way) has landed: now it is known where that exit
+  -- leads, right or wrong. Wrong, but still inside the area: no reason to stop.
+  if S.on and moved and S.step and S.step.guess and G[here] and G[here].exits[S.step.dir] then
+    G[here].exits[S.step.dir] = num
+    graph_dirty = true ; dirty = true
+    if not explained and in_area(num) then
+      note(string.format("'%s' did not lead straight back - it goes to %d %s; walking on from there",
+                         S.step.dir, num, tostring(r.name or "")))
+      if B.retreat then B.retreat = nil ; S.route = nil end     -- rest where we stand instead
+      explained = true
+    end
+  end
 
   if S.on and moved and not explained and S.adrift > 0 then
     -- one of a refused burst's later steps, landing from wherever we actually were
@@ -1656,7 +1715,7 @@ local function start()
   S.on = true ; S.paused = false ; S.lock = area ; S.visited = 0 ; S.step = nil
   B.skip = {} ; B.kwidx = {}
   scrye.emit("mdb.query.tagged", '{ "tag": "avoid" }')   -- the compendium, if it is there, answers at once
-  S.swept = false
+  S.swept = false ; S.nowhere = nil
   S.held_on = nil
   S.started = now ; S.ended = nil
   XP.run0 = XP.seen and XP.xp or nil ; XP.run1 = nil   -- the run's gain counts from here
@@ -1670,6 +1729,16 @@ local function start()
                      area, area_rooms(area)))
   note("  only rooms you have stood in, only in this area. 'farm stop' stops it; so does")
   note("  moving yourself, or anything moving you.")
+  do
+    local out = 0
+    for num, g in pairs(G) do if g.area == area and RR[num] ~= "avoid" then out = out + 1 end end
+    local near = #(survey() or {})
+    out = out - 1 - near
+    -- none reachable at all is said by the first step, which finds nowhere to go
+    if out > 0 and near > 0 then
+      note(string.format("  %d of them cannot be reached from here by a way the map knows - 'mapg explore area' finds the ways.", out))
+    end
+  end
   schedule_step()
   draw()
 end

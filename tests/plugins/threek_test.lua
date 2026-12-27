@@ -445,6 +445,46 @@ check(said("does not answer 'rating'") and count("rating") == 0, "no answer: giv
 rated() ; show(200) ; mapk("rating off") ; tick(5) ; sent = {} ; walk("n") ; check(count("rating") == 0, "'rating off' asks nothing")
 W[300] = nil
 
+-- 10b. an area walked one way (27 Dec 2026, Land of the Ice People: 79 rooms and not one step).
+-- 3K never says where an exit leads, so nothing on the map led back from where the walk ended.
+local function answer(n, ticks)       -- the MUD: carries out what the Farmer sends, up to n moves
+  local moves = {}
+  for _ = 1, ticks or 60 do
+    if #moves >= n then break end
+    tick(1)
+    while #sent > 0 and #moves < n do
+      local c = table.remove(sent, 1)
+      if c == "rating" then rating("Ice") elseif #c < 6 then moves[#moves + 1] = c ; land(c) end
+    end
+  end
+  return moves
+end
+local function ice(world)
+  for num, r in pairs(world) do W[num] = r end
+  rated() ; show(700) ; rating("Ice") ; sent = {}
+end
+ice({ [700] = { "Ice a", { e = 701 } }, [701] = { "Ice b", { w = 700, n = 702 } }, [702] = { "Ice c", { s = 701 } } })
+tick(2) ; walk("e") ; rating("Ice") ; tick(2) ; walk("n") ; rating("Ice") ; tick(2) ; sent, printed = {}, {}
+farmk("start")
+local went = answer(3)
+check(went[1] == "s" and went[2] == "w", "an exit straight back along a walked one is taken to lead back")
+check(not said("cannot be reached") and not said("patrol stopped"), "and nothing is wrong")
+
+-- it does not lead back: what it does is learned, and the patrol goes on
+ice({ [700] = { "Ice a", { e = 701 } }, [701] = { "Ice b", { n = 702 } }, [702] = { "Ice c", { s = 700 } } })
+walk("e") ; rating("Ice") ; walk("n") ; rating("Ice") ; sent, printed = {}, {}
+farmk("start") ; went = answer(3)
+check(went[1] == "s" and said("did not lead straight back") and not said("patrol stopped"), "a wrong guess is said and learned")
+check(#went == 3, "and the patrol walks on")
+
+-- in through a hole, no compass way back: it says why it stands there
+ice({ [700] = { "Ice a", { hole = 701 } }, [701] = { "Ice b", { out = 700 } } })
+walk("hole") ; sent, printed = {}, {}
+farmk("start") ; went = answer(3)
+local told = 0 ; for _, p in ipairs(printed) do if p:find("standing here", 1, true) then told = told + 1 end end
+check(#went == 0 and told == 1, "a patrol with nowhere to go says so, once")
+for num = 700, 704 do W[num] = nil end
+
 -- 11. nothing of the 3S pair is left in what a player sees or in what they store under
 for _, id in ipairs({ "3k-map", "3k-farmer" }) do
   local f = assert(io.open(PLUGINS .. id .. "/main.lua")) ; local s = f:read("a") ; f:close()
