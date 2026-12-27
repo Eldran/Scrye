@@ -70,7 +70,8 @@ The plugins for [3Scapes](https://www.3scapes.org/) come with Scrye:
 - **Everyday:** 3S Chat, 3S Vitals, 3S Crafting, the 3S Compendium hunting log and 3S Corpses.
 - **For fun:** 3S Balatro, a table for the card game.
 
-There is also a classic Chaos Sea bot for 3K-3Kingdoms.
+For [3K-3Kingdoms](https://3k.org/) there are Map 3K, Farmer 3K and Vitals 3K. The plugin list
+folds away the ones for the MUD you are not on.
 
 Plugins are **off until you turn them on, per character**, so if you play elsewhere they
 simply sit there unused. New versions show up under **Plugins → Catalogue** between releases.
