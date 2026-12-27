@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "1.23.0",
-  "tag": "v1.23.0",
-  "notes": "v1.23.0 - 3Kingdoms gets its map back, and Scrye starts faster. 3K's MIP now says which room you are in, so there are three new plugins for it: Map 3K (mapk) draws the map as you walk, takes area names from the MUD's rating command, walks routes and explores; Farmer 3K (farmk) patrols and fights in an area you have explored; Vitals 3K (vitalsk) is the vitals panel. 3K never says where an exit leads, so both take the way straight back as known until it is walked. The plugin list folds away the plugins for the MUD you are not on. New Notes pane: free text, with a page for the character and one shared by every character on the MUD; the Notes button or .notes opens it, .note adds a line, and a right-click in the output adds the marked text. Two characters with the same name on two MUDs no longer share saved data, such as the chat history. The Windows and Linux programs and the Mac app are compiled ahead of time, so they start noticeably faster; they take more room on disk. The text window does much less work in a busy fight. Avalonia is 12.2.2. Plugins since 1.22.0: 3S Map 1.25.1 keeps the name you gave a map as it grows; 3S Farmer 1.19.1 says so when it has nowhere to walk, instead o…",
+  "version": "1.23.1",
+  "tag": "v1.23.1",
+  "notes": "v1.23.1 - Fixes a freeze in 1.23.0. The text window could stop drawing for good, so that Scrye had to be closed, when its text suddenly got shorter: the oldest lines dropped from a long scrollback, a cleared window, or a switch to a world with less text. That is fixed, and an error while drawing any one panel can no longer freeze the whole window. Scrye now also asks 3Scapes for its new world event data (WorldEvent.Announce and WorldEvent.Status); nothing shows it yet, but .gmcp and plugins can see it. No plugin changes.",
   "published": "2026-12-27"
 }
