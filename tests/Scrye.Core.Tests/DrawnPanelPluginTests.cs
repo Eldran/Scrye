@@ -37,10 +37,13 @@ public sealed class DrawnPanelPluginTests
         public void SetState(string path, string value) => State[path] = value;
         public IDisposable WatchState(string path, Action<string, string> onChange) => new Nothing();
         public void AddPanel(string pluginId, PanelSpec panel) => Panels.Add(panel);
-        public string? StoreGet(string pluginId, string key) => null;
-        public void StoreSet(string pluginId, string key, string value) { }
-        public void StoreDelete(string pluginId, string key) { }
-        public string[] StoreKeys(string pluginId) => Array.Empty<string>();
+        public readonly Dictionary<string, string> Stored = new(StringComparer.Ordinal), Shared = new(StringComparer.Ordinal);
+        public string? StoreGet(string pluginId, string key) => Stored.GetValueOrDefault(key);
+        public void StoreSet(string pluginId, string key, string value) => Stored[key] = value;
+        public void StoreDelete(string pluginId, string key) => Stored.Remove(key);
+        public string[] StoreKeys(string pluginId) => Stored.Keys.ToArray();
+        public string? SharedGet(string pluginId, string key) => Shared.GetValueOrDefault(key);
+        public void SharedSet(string pluginId, string key, string value) => Shared[key] = value;
         private sealed class Nothing : IDisposable { public void Dispose() { } }
     }
 
@@ -105,5 +108,30 @@ public sealed class DrawnPanelPluginTests
         Assert.Equal("error", reagents[0].Color);                  // run out
         Assert.Null(reagents[1].Color);
         Assert.Equal("1 out", S("s.reagents_note"));
+    }
+
+    [Fact]
+    public void AWorldEventIsACardWithItsTextUnderIt()
+    {
+        var host = new FakeHost();
+        const string id = "3s-worldevents";
+        IPluginRuntime rt = new KeraLuaPluginRuntime(new PluginDescriptor(
+            new PluginManifest { Id = id, Name = id }, PluginFolder(id)), host);
+        rt.Load();
+        string S(string key) => host.State.TryGetValue($"plugin.{id}.{key}", out string? v) ? v : "";
+        Assert.Contains(Assert.Single(host.Panels).Widgets, w => w.Type == "entries" && w.Style == "card");
+        Assert.NotEqual("", S("note"));
+
+        for (int i = 0; i < 8; i++) rt.Tick(0.25);                // past the replay at load
+        rt.DispatchGmcp("WorldEvent.Announce", """{ "full": 1, "theme": "undead_tower", "realm": "Fantasy", "difficulty": "Normal", "lines": [ "A dark gateway manifests, leading to a tower of undeath!" ] }""");
+        EntryRow now = HudRows.Entries(S("now"))[0];
+        Assert.Equal("Undead tower", now.Title);
+        Assert.Equal("Fantasy", now.Badge);
+        Assert.Contains("tower of undeath", S("now"));
+        Assert.Equal("", S("note"));
+
+        rt.DispatchGmcp("WorldEvent.Status", """{ "full": 1, "state": "open", "floors": { "left": 4 } }""");
+        Assert.Equal(new[] { "floors.left", "state" }, HudRows.Stats(S("status")).SelectMany(r => r).Select(r => r.Label).ToArray());
+        rt.Dispose();
     }
 }
