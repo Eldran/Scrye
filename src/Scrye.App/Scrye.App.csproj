@@ -46,4 +46,13 @@
     <None Include="..\..\packaging\linux\*" Link="%(Filename)%(Extension)"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+
+  <!-- The Windows graphics libraries bring 100 MB of debug symbols with them, which went into
+       every download. Nobody debugs Skia from a copy of Scrye. -->
+  <Target Name="NoNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb' Or '%(Filename)%(Extension)' == 'libHarfBuzzSharp.pdb'" />
+    </ItemGroup>
+  </Target>
 </Project>
