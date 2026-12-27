@@ -381,6 +381,12 @@ public class ColorGridView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         string[] rows = Rows(GridText);
         if (rows.Length == 0) return;
         Dictionary<char, Color>? palette = Palette;

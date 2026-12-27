@@ -65,6 +65,12 @@ public class QrCodeView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         bool[,]? m = Matrix();
         if (m is null) return;
 

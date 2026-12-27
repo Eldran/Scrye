@@ -127,6 +127,12 @@ public class StyledTextView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         EnsureMetrics();
         List<IReadOnlyList<StyledRun>> lines = ParsedLines();
 

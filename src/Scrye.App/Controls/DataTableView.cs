@@ -225,6 +225,12 @@ public class DataTableView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         string[][] grid = Grid();
         string[]? headers = Columns;
         bool hasHeader = headers is { Length: > 0 };

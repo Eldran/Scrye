@@ -43,6 +43,7 @@ public static class CrashLog
     /// </summary>
     public static void InstallUiThread(Action<Exception> tell)
     {
+        _tell = tell;
         Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) =>
         {
             Write("Dispatcher.UIThread.UnhandledException", e.Exception);
@@ -59,6 +60,31 @@ public static class CrashLog
             try { tell(e.Exception); } catch { /* the reporter must not throw from here */ }
         };
     }
+
+    /// <summary>
+    /// A control's Render threw. Every custom-drawn control catches its own and reports it here,
+    /// because the handler above is too late for this one: an exception that gets out of Render
+    /// leaves Avalonia's compositor waiting for a commit that never comes, and nothing in the
+    /// window is drawn again (27 Dec 2026 - the text window froze and Scrye had to be closed).
+    /// Caught in the control, it costs that control one frame. UI thread; it may be called for
+    /// every frame, so it logs and tells at most once every ten seconds.
+    /// </summary>
+    public static void DrawFailed(string control, Exception ex)
+    {
+        DateTime now = DateTime.UtcNow;
+        if (now - _lastDrawFault < TimeSpan.FromSeconds(10)) return;
+        _lastDrawFault = now;
+        Write(control + ".Render", ex);
+        if (_tell is not { } tell) return;
+        // not from inside the draw: a toast changes the window that is being drawn
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            try { tell(ex); } catch { /* the reporter must not throw from here */ }
+        });
+    }
+
+    private static DateTime _lastDrawFault = DateTime.MinValue;
+    private static Action<Exception>? _tell;
 
     private const int BurstLimit = 20;
     private static readonly TimeSpan BurstWindow = TimeSpan.FromSeconds(10);

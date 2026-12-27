@@ -139,6 +139,12 @@ public partial class Scene3DView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         var size = Bounds.Size;
         if (RoomsLook) { RenderRooms(context, size); return; }
         // a backdrop the size of the view: it marks the area and makes all of it hit-testable

@@ -44,6 +44,12 @@ public class MeterListView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         var parsed = HudRows.Meters(Rows);
         if (parsed.Count == 0) return;
         // a label or caption may carry colour markup; a bar has no links

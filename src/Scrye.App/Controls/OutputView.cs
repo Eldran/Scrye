@@ -692,6 +692,12 @@ public class OutputView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         Rect bounds = new(Bounds.Size);
         double offsetY = _scrollViewer?.Offset.Y ?? 0;
         double viewportH = _scrollViewer?.Viewport.Height ?? bounds.Height;
@@ -704,6 +710,9 @@ public class OutputView : Control
 
         int first = Math.Max(0, (int)(offsetY / _lineHeight));
         int last = Math.Min(src.Count - 1, (int)((offsetY + viewportH) / _lineHeight));
+        // The text just got shorter (oldest lines trimmed, cleared, another world's buffer) and the
+        // scroll offset has not caught up: it points past the end, so there is nothing to draw.
+        if (last < first) return;
 
         (int line, int col)? selA = null, selB = null;
         if (_selAnchor is not null && _selCaret is not null && _selAnchor.Value != _selCaret.Value)

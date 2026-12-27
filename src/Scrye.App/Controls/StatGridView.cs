@@ -81,6 +81,12 @@ public class StatGridView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         var t = HudDraw.Theme;
         IImmutableBrush dim = HudDraw.Brush(t.TextDim);
         IImmutableBrush surface = HudDraw.Brush(Compact ? t.InsetBg : t.PanelAlt);

@@ -127,6 +127,12 @@ public class BarListView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         string[] lines = Lines(Rows);
         if (lines.Length == 0) return;
         double rowH = LineHeight();

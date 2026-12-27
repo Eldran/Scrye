@@ -221,6 +221,12 @@ public class EntryListView : Control
 
     public override void Render(DrawingContext context)
     {
+        try { RenderCore(context); }
+        catch (Exception ex) { Services.CrashLog.DrawFailed(GetType().Name, ex); }
+    }
+
+    private void RenderCore(DrawingContext context)
+    {
         _links.Clear();
         List<Placed> rows = Layout(Bounds.Width, out _);
         if (rows.Count == 0) return;
