@@ -1,9 +1,9 @@
 {
   "id": "3k-map",
   "name": "Map 3K",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Joakim",
-  "description": "3S Map for 3Kingdoms: the automapper on the room numbers 3Kingdoms' MIP sends (BAH). Alias 'mapk', and the same commands and panel as 3S Map ('mapk help'). Two things differ because MIP says less than 3Scapes' GMCP. It never says where an exit leads, so a link is known once you have walked it, in each direction. And it names no area, so the map asks: it sends 'rating' once in every room, takes the area's name from the answer and hides it ('mapk rating off' stops that). 'mapk area <name>' names an area yourself, 'mapk area all <name>' the whole map you stand on up to its borders, 'mapk border <dir>' marks an exit the area ends at. The map is kept apart from 3S Map's. For 3Scapes, use 3S Map.",
+  "description": "3S Map for 3Kingdoms: the automapper on the room numbers 3Kingdoms' MIP sends (BAH). Alias 'mapk', and the same commands and panel as 3S Map ('mapk help'). Two things differ because MIP says less than 3Scapes' GMCP. It never says where an exit leads, so a link is known once you have walked it, and the way straight back is assumed until you do ('mapk assume off' stops that). And it names no area, so the map asks: it sends 'rating' once in every room, takes the area's name from the answer and hides it ('mapk rating off' stops that). 'mapk area <name>' names an area yourself, 'mapk area all <name>' the whole map you stand on up to its borders, 'mapk border <dir>' marks an exit the area ends at. The map is kept apart from 3S Map's. For 3Scapes, use 3S Map.",
   "mudIds": [
     "*"
   ],

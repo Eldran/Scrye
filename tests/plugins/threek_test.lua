@@ -264,7 +264,7 @@ do
 end
 
 -- 3. the sweep of an area: does not take a border, learns the ways back
-both()
+both() ; mapk("assume off")
 show(200) ; mapk("area Forest") ; mapk("border out")
 sent = {}
 mapk("explore area")
@@ -483,6 +483,55 @@ walk("hole") ; sent, printed = {}, {}
 farmk("start") ; went = answer(3)
 local told = 0 ; for _, p in ipairs(printed) do if p:find("standing here", 1, true) then told = told + 1 end end
 check(#went == 0 and told == 1, "a patrol with nowhere to go says so, once")
+for num = 700, 704 do W[num] = nil end
+
+-- 10c. the map takes an unwalked exit straight back along a walked one to lead back
+local function lands(n) local i = 1 ; while sent[i] and i <= n do if sent[i] == "rating" then rating("Ice") else land(sent[i]) end i = i + 1 end return i - 1 end
+local function ways() local t = {} ; for _, c in ipairs(sent) do if c ~= "rating" then t[#t + 1] = c end end return table.concat(t, " ") end
+local function line3()
+  ice({ [700] = { "Ice a", { e = 701 } }, [701] = { "Ice b", { w = 700, n = 702 } }, [702] = { "Ice c", { s = 701 } } })
+  walk("e") ; rating("Ice") ; walk("n") ; rating("Ice") ; sent, printed = {}, {}
+end
+line3() ; mapk("go 700") ; lands(9)
+check(ways() == "s w" and at == 700 and said("arrived"), "a walk goes back the way you came")
+check(stored(702).walked.s == 701 and stored(701).walked.w == 700, "and then it is known, not assumed")
+line3() ; check(not stored(702).walked or stored(702).walked.s == nil, "an assumption is not stored")
+mapk("explore area") ; check(said("explore finished") and ways() == "", "an explore does not go and look")
+line3() ; mapk("assume off") ; mapk("go 700") ; check(ways() == "" and said("no known route"), "'assume off': only what was walked")
+mapk("explore area") ; lands(20) ; check(ways() == "s w" and said("explore finished"), "and an explore walks them all")
+
+-- with several steps on the way at once, nothing follows an assumed one before it has landed
+line3() ; mapk("fast 3") ; mapk("go 700") ; check(ways() == "s", "an assumed step goes alone") ; lands(9)
+check(ways() == "s w" and at == 700, "and the walk gets there")
+
+-- it does not lead back: learned, and another way is planned
+local function ring() -- c's south goes to d, whose west goes to a
+  ice({ [700] = { "Ice a", { e = 701 } }, [701] = { "Ice b", { w = 700, n = 702 } }, [702] = { "Ice c", { s = 703 } }, [703] = { "Ice d", { w = 700 } } })
+  walk("e") ; rating("Ice") ; walk("n") ; rating("Ice") ; walk("s") ; rating("Ice") ; walk("w") ; rating("Ice")   -- all of it known...
+  mapk("save")
+end
+ring()
+check(stored(702).walked.s == 703, "a walked exit is what it is")
+ice({ [700] = { "Ice a", { e = 701, s = 703 } }, [701] = { "Ice b", { w = 700, n = 702 } }, [702] = { "Ice c", { s = 703 } }, [703] = { "Ice d", { n = 700, x = 702 } } })
+walk("s") ; rating("Ice") ; walk("n") ; walk("e") ; rating("Ice") ; walk("n") ; rating("Ice") ; sent, printed = {}, {}
+mapk("go 700") ; lands(9)
+check(ways() == "s n" and at == 700 and said("does not lead back to 701") and said("arrived"), "a wrong one: another way from where it led")
+check(stored(702).walked.s == 703, "and what it does lead to is learned")
+
+-- refused: blocked for the session, and the walk says so
+line3() ; W[702][2].s = nil ; mapk("go 700") ; sent = {} ; line("nogo", "s") ; prompt()
+check(said("left alone for this session") and said("no other known way"), "a refused one stops the walk, with the reason")
+sent = {} ; mapk("go 700") ; check(ways() == "", "and is not tried again")
+
+-- two rooms lead north into the same one: no telling which its south goes to
+ice({ [700] = { "Ice a", { n = 702, e = 701 } }, [701] = { "Ice b", { w = 700, n = 702 } }, [702] = { "Ice c", { s = 701 } } })
+walk("n") ; rating("Ice") ; show(700) ; walk("e") ; rating("Ice") ; walk("n") ; sent, printed = {}, {}
+mapk("go 700") ; check(ways() == "", "two ways in: no assumption")
+
+-- after a restart the Farmer has only what the map hands over: it still gets to try the ways back
+line3() ; mapk("save") ; both(true) ; show(702) ; tick(2) ; sent, printed = {}, {}
+farmk("start") ; went = answer(2)
+check(went[1] == "s" and went[2] == "w", "the Farmer gets the exits, not the guess, and makes its own")
 for num = 700, 704 do W[num] = nil end
 
 -- 11. nothing of the 3S pair is left in what a player sees or in what they store under

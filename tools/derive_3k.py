@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS = ROOT / "src/Scrye.App/plugins"
 TOOLS = ROOT / "tools"
-MAP_VERSION, FARMER_VERSION = "0.1.0", "0.1.1"
+MAP_VERSION, FARMER_VERSION = "0.1.1", "0.1.1"
 
 
 def read(p): return p.read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -214,6 +214,116 @@ local function on_room_info(json)''')
                          from, mv.dir, num))
     end
 ''', '')
+    # -- ways back nobody has walked --
+    m.rep('''local function link(r, dir)
+''', '''-- Ways back (3K, asked for by Joakim 27 Dec 2026). The MUD never says where an exit leads, so
+-- an area walked one way had no way back on the map. An exit nobody has walked, pointing straight
+-- back along one somebody has, is taken to lead back: routes use it, and an explore does not go
+-- and look. It is a guess and stays one - never stored, never handed to the Farmer as fact - until
+-- it is walked, which settles it. Two rooms leading in the same way: no telling which, no guess.
+function HL.back_of(r, dir)
+  if not HL.back then
+    HL.back = {}
+    for num, from in pairs(rooms) do
+      for d, dest in pairs(from.walked or {}) do
+        local to, rev = rooms[dest], OPPOSITE[d]
+        if to and rev and to ~= from and to.exits and to.exits[rev] == 0
+           and not (to.walked and to.walked[rev]) and not (to.shift and to.shift[rev])
+           and not (to.blocked and to.blocked[rev]) and not (from.shift and from.shift[d]) and not unlisted(from, d) then
+          HL.back[to] = HL.back[to] or {}
+          if HL.back[to][rev] == nil then HL.back[to][rev] = num else HL.back[to][rev] = false end
+        end
+      end
+    end
+  end
+  return HL.back[r] and HL.back[r][dir] or nil
+end
+
+local function link(r, dir)
+''')
+    m.rep('''  if t and t ~= 0 then return t, "told" end
+''', '''  if t and t ~= 0 then return t, "told" end
+  if t == 0 and HL.assume then
+    local b = HL.back_of(r, dir)
+    if b then return b, "assumed" end
+  end
+''')
+    m.rep('''    local dest = link(r, dir)
+    if dest then out[#out + 1] = { dir = dir, to = dest } end
+''', '''    local dest, how = link(r, dir)
+    if dest then out[#out + 1] = { dir = dir, to = dest, guess = how == "assumed" or nil } end
+''')
+    m.rep('(how == "walked" and "*" or "")', '(how == "walked" and "*" or how == "assumed" and "?" or "")')
+    m.rep('forget_adjacency = function() ', 'forget_adjacency = function() HL.back = nil ; ')
+    m.rep('table.insert(steps, 1, { dir = p.dir, to = cur, custom = p.custom })',
+          'table.insert(steps, 1, { dir = p.dir, to = cur, custom = p.custom, guess = p.guess })')
+    m.rep('prev[e.to] = { from = at, dir = e.dir, custom = e.custom }',
+          'prev[e.to] = { from = at, dir = e.dir, custom = e.custom, guess = e.guess }')
+    # nothing follows a guess until it has landed
+    m.rep('if HL.in_flight() > 0 and (nxt.custom or (last and last.custom)) then break end',
+          'if HL.in_flight() > 0 and (nxt.custom or (last and (last.custom or last.guess))) then break end')
+    m.rep('''-- Called from the feed once the arrival has been recorded, so 'here' is the
+-- room we are actually in''', '''-- A step along a guessed way back went elsewhere, or nowhere. The map knows better now (the
+-- arrival taught it, or the exit is marked blocked), so plan again: every guess is spent once.
+function HL.guess_wrong(st, why)
+  local from = walk.idx == 1 and walk.start or (walk.steps[walk.idx - 1] or {}).to
+  note(string.format("'%s' from %s does not lead back to %d - %s", st.dir, tostring(from or "?"), st.to, why))
+  if exploring then
+    walk = nil
+    if walk_timer then scrye.cancel(walk_timer) ; walk_timer = nil end
+    last_probe = here ~= from and from and { from = from, dir = st.dir } or nil   -- it looked behind a door after all
+    scrye.emit("map.walk.stopped", scrye.json.encode({ reason = "planning again" }))
+    explore_continue()
+    return
+  end
+  if here == walk.target then walk.idx = #walk.steps + 1 ; walk_step() return end
+  local steps = here and rooms[here] and bfs(here, function(at) return at == walk.target end)
+  if not steps then
+    walk_stop(string.format("no other known way from here to %d %s - walk stopped", walk.target, name_of(walk.target)))
+    return
+  end
+  walk.steps, walk.idx, walk.ahead, walk.start, walk.own = steps, 1, 0, here, nil
+  note(string.format("  another way: %d step(s) on to %d %s", #steps, walk.target, name_of(walk.target)))
+  walk_step()
+  draw()
+end
+
+-- The step in hand was a guess and was refused, or nothing came of it. True when it was dealt with.
+function HL.guess_shut(why)
+  local st = walk and not walk.settling and not fighting and walk.steps[walk.idx]
+  local r = here and rooms[here]
+  if not (st and st.guess and r) then return false end
+  r.blocked = r.blocked or {} ; r.blocked[st.dir] = true
+  forget_adjacency()
+  HL.guess_wrong(st, why .. "; left alone for this session")
+  return true
+end
+
+-- Called from the feed once the arrival has been recorded, so 'here' is the
+-- room we are actually in''')
+    m.rep('''  if not st.any and here ~= st.to then
+''', '''  if st.guess and here ~= st.to then
+    HL.guess_wrong(st, "it goes to " .. here .. " " .. name_of(here))
+    return
+  end
+  if not st.any and here ~= st.to then
+''')
+    m.rep('''    local mid_fight = fighting
+    walk_stop(string.format(
+''', '''    local mid_fight = fighting
+    if HL.guess_shut("nothing arrived in " .. WALK_WAIT .. "s") then return end
+    walk_stop(string.format(
+''')
+    m.rep('''  elseif walk and walk.settling then return ''', '''  elseif HL.guess_shut("'You cannot go'") then return
+  elseif walk and walk.settling then return ''')
+    # what goes to the Farmer is what is known; a guess goes as "not known" (0), and it makes its own
+    m.rep('if resolved[e.dir] ~= nil and (tonumber(resolved[e.dir]) or 0) == 0 then',
+          'if not e.guess and resolved[e.dir] ~= nil and (tonumber(resolved[e.dir]) or 0) == 0 then')
+    m.rep('''      for _, e in ipairs(neighbours(r)) do ex[e.dir] = e.to end
+''', '''      for _, e in ipairs(neighbours(r)) do ex[e.dir] = not e.guess and e.to or 0 end
+      for dir in pairs(r.exits or {}) do if not ex[dir] and HL.back_of(r, dir) then ex[dir] = 0 end end
+''')
+    m.rep('HL.fast = scrye.store.get("fast") ~= "0"\n', 'HL.assume = scrye.store.get("assume") ~= "0"\nHL.fast = scrye.store.get("fast") ~= "0"\n')
     # an area given by hand carries a counter, so two characters' maps agree on the newer name
     m.rep('  if type(r.note) == "string" and r.note ~= "" then room.note = r.note:sub(1, NT.MAX) end\n',
           '  if type(r.note) == "string" and r.note ~= "" then room.note = r.note:sub(1, NT.MAX) end\n'
@@ -293,6 +403,17 @@ function HL.rating_cmd(rest)
   if R.on then HL.rate_ask() end
 end
 
+-- 'mapg assume [on|off]': whether an unwalked exit back along a walked one is taken to lead back
+function HL.assume_cmd(rest)
+  rest = rest:lower()
+  if rest == "on" or rest == "off" then
+    HL.assume = rest == "on" ; scrye.store.set("assume", HL.assume and "1" or "0")
+    forget_adjacency() ; draw()
+  end
+  note(HL.assume and "ways back: assumed - north in means south out, until it is walked ('?' after its number in the room lines)"
+                  or "ways back: only the ones you have walked - an explore tries every one of them")
+end
+
 -- 'mapg border <dir> [off]': the area you stand in ends at this exit
 function HL.border_cmd(rest)
   local r = here and rooms[here]
@@ -336,11 +457,13 @@ scrye.addAlias{
     m.rep('    elseif verb == "areas" then areas()\n',
           '    elseif verb == "areas" then areas()\n    elseif verb == "area" then HL.area_cmd(rest)\n'
           '    elseif verb == "rating" then HL.rating_cmd(rest)\n'
+          '    elseif verb == "assume" then HL.assume_cmd(rest)\n'
           '    elseif verb == "border" then HL.border_cmd(rest)\n')
     m.rep('      note("mapg areas        rooms grouped by area")\n',
           '      note("mapg areas        rooms grouped by area")\n'
           '      note("mapg area [all] <name>  name the area this room (or this whole map) is in yourself; mapg area auto: the MUD\'s name")\n'
           '      note("mapg rating on|off  ask the MUD for area names (once in every room, hidden)")\n'
+          '      note("mapg assume on|off  take an unwalked exit back the way you came to lead back (on)")\n'
           '      note("mapg border <dir> [off] the area ends at this exit")\n')
     m.rep('  if #menu == 0 then return end\n  return menu\nend\n\nlocal function row_go', '''  if #menu == 0 then return end
   if num == here then
@@ -465,7 +588,8 @@ OUT = {
     "3k-map/plugin.json": manifest("3s-map-gmcp", id="3k-map", name="Map 3K", version=MAP_VERSION, description=(
         "3S Map for 3Kingdoms: the automapper on the room numbers 3Kingdoms' MIP sends (BAH). Alias 'mapk', and the "
         "same commands and panel as 3S Map ('mapk help'). Two things differ because MIP says less than 3Scapes' GMCP. "
-        "It never says where an exit leads, so a link is known once you have walked it, in each direction. And it names "
+        "It never says where an exit leads, so a link is known once you have walked it, and the way straight back is "
+        "assumed until you do ('mapk assume off' stops that). And it names "
         "no area, so the map asks: it sends 'rating' once in every room, takes the area's name from the answer and hides "
         "it ('mapk rating off' stops that). 'mapk area <name>' names an area yourself, 'mapk area all <name>' the whole map "
         "you stand on up to its borders, 'mapk border <dir>' marks an exit the area ends at. The map is kept apart from 3S Map's. For 3Scapes, use 3S Map.")),
