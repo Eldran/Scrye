@@ -1062,6 +1062,7 @@ character.
 | `mhud` | 3S Mercenary |
 | `crafthud` | 3S Crafting |
 | `mdb` | 3S Compendium |
+| `wev` | 3S World Events |
 | `mage` | 3S Mage |
 | `vfx` | Viking Effects |
 | `araid` | Auto‑Raid |
@@ -2136,6 +2137,32 @@ A finished job is announced in the output window.
 On a Scrye with plugin API 1.26 (0.20.0) every tab but Raw is drawn - bars, tiles and striped
 lists under headings - with every click and menu above where it was. An older Scrye shows the
 same content as text, where a block that is empty says so instead of being left out.
+
+---
+
+### 3S World Events — `wev`
+
+3Scapes announces a world event to everyone at once, in the middle of whatever is scrolling by.
+This plugin catches the announcement from GMCP (`WorldEvent.Announce`), so it is not lost in a
+fight. The panel shows the latest event: its theme, realm, difficulty, the text, and how long ago
+it was announced. Events before it are listed under **Earlier**; click one to read its text.
+
+A new event gives a notification (on a paired phone too) and a beep. The list keeps the last 50
+events between sessions and is shared by all your characters on the MUD. An event several of them
+hear at once is listed and notified once.
+
+| Command | What it does |
+|---|---|
+| `wev` | Print the latest event. |
+| `wev history` | Print the list, newest last. |
+| `wev notify on\|off` | The notification. Default **on**, per character. |
+| `wev sound on\|off` | The beep. Default **on**, per character. |
+| `wev raw` | The WorldEvent messages as the server sent them, for working out what they mean. |
+
+The game has not been seen to say when an event **ends**, so the panel gives its age and never
+claims it is still on. The server also offers `WorldEvent.Status`, which nobody has seen arrive
+yet; if it does, a **Status** block shows its fields under the server's own names. An event that
+came before the plugin was switched on is listed as *before* that time. Needs Scrye 1.23.1.
 
 ---
 

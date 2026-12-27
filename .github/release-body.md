@@ -67,7 +67,8 @@ The plugins for [3Scapes](https://www.3scapes.org/) come with Scrye:
   3S Warfields.
 - **Guild HUDs:** Bladesinger, Changeling, Cyborg, Elemental, Gentech, Juggernaut, Mage,
   Necromancer, Shaman and Viking, plus one for a hired mercenary.
-- **Everyday:** 3S Chat, 3S Vitals, 3S Crafting, the 3S Compendium hunting log and 3S Corpses.
+- **Everyday:** 3S Chat, 3S Vitals, 3S Crafting, the 3S Compendium hunting log, 3S Corpses
+  and 3S World Events.
 - **For fun:** 3S Balatro, a table for the card game.
 
 For [3K-3Kingdoms](https://3k.org/) there are Map 3K, Farmer 3K and Vitals 3K. The plugin list
