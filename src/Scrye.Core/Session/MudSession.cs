@@ -1604,7 +1604,7 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// <c>Char.Something</c> later starts sending it without a client release — GMCP's own
     /// reason for allowing "Char 1" to stand for the family.
     ///
-    /// <para>These seven are every root <c>Core.Supported</c> names: Char (vitals, combat),
+    /// <para>These are every root <c>Core.Supported</c> names: Char (vitals, combat),
     /// Room (info, contents, map), Comm (chat), Guild (identity, state, guild-specific
     /// extras), Merc (hireable NPCs), Craft and Mud. Subscribing to everything is the right
     /// default for a client with an inspector: a package you did not ask for is invisible,
@@ -1619,6 +1619,9 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// <para>Balatro (the card game) joined on 28 Nov 2026: a capture showed its six packages
     /// (State, Shop, Cards, Score, Info, Profile) advertised and all at 0, the same
     /// "not on for you" as Merc and Craft before it.</para>
+    ///
+    /// <para>WorldEvent joined on 27 Dec 2026 the same way: WorldEvent.Announce and
+    /// WorldEvent.Status were advertised and both at 0.</para>
     ///
     /// <para>Craft is subscribed even though the system is not live in game: the fields exist,
     /// the cost of asking is one word in the handshake, and a server that sends nothing costs
@@ -1637,7 +1640,8 @@ public sealed class MudSession : IAsyncDisposable, IWorldActions
     /// the silent kind of missing this list exists to prevent.</para>
     /// </summary>
     public static readonly string[] GmcpPackages =
-        { "Char 1", "Char.XP 1", "Room 1", "Comm 1", "Guild 1", "Merc 1", "Craft 1", "Mud 1", "Balatro 1" };
+        { "Char 1", "Char.XP 1", "Room 1", "Comm 1", "Guild 1", "Merc 1", "Craft 1", "Mud 1", "Balatro 1",
+          "WorldEvent 1" };
 
     private bool _gmcpHandshakeSent;
     private int _gmcpSecondsSinceSubscribe = -1;
