@@ -10,10 +10,10 @@
 
   <ItemGroup>
     <!-- Avalonia 12.x (latest stable). -->
-    <PackageReference Include="Avalonia" Version="12.1.1" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.1" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.1" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.1" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <!-- NOTE: Avalonia.Diagnostics was removed in Avalonia 12.
          The built-in F12 DevTools no longer exist; the replacement is the
          AvaloniaUI.DiagnosticsSupport package (Avalonia Plus Dev Tools). -->
