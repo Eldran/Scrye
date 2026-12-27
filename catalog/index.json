@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "v1.23.1",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/v1.23.1/src/Scrye.App/plugins/",
-  "generated": "2026-12-27T20:38:02Z",
+  "ref": "2f7e956382fb940cdec8209d6778e8922e605c04",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/2f7e956382fb940cdec8209d6778e8922e605c04/src/Scrye.App/plugins/",
+  "generated": "2026-12-27T20:57:17Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -1201,6 +1201,45 @@
         }
       ],
       "totalSize": 100080
+    },
+    {
+      "id": "3s-worldevents",
+      "name": "3S World Events",
+      "version": "0.1.0",
+      "author": "Joakim",
+      "description": "Catches 3Scapes' world events, which the game announces to everyone in the middle of whatever is scrolling by ('A dark gateway manifests, leading to a tower of undeath!'). The panel shows the latest one - its theme, realm, difficulty, the announcement and how long ago it came - and the ones before it, a click on one opening its text. A new event gives a notification (a phone push too) and a beep; 'wev notify on|off' and 'wev sound on|off' turn those off. The list is kept between sessions and shared by all your characters on the MUD, and an event several of them hear at once is listed and notified once, not once each. 'wev' prints the latest, 'wev history' the list. Needs Scrye 1.23.1 or later, the first to ask the server for world events (GMCP WorldEvent.Announce and WorldEvent.Status). 0.1.0 (27 Dec 2026) is built from the first event seen, whose field names are known but not all their values; WorldEvent.Status has not been seen at all, so whatever it sends is shown under the server's own names, and the messages are kept as they came: 'wev raw' prints them.",
+      "mudIds": [
+        "*"
+      ],
+      "feeds": [
+        "gmcp"
+      ],
+      "lang": "lua",
+      "requires": ">=1.26 <2.0",
+      "permissions": [
+        "state.write",
+        "timers.manage",
+        "aliases.manage",
+        "notifications.show",
+        "sound.play",
+        "ui.panels",
+        "storage.private",
+        "storage.shared"
+      ],
+      "folder": "3s-worldevents",
+      "files": [
+        {
+          "path": "main.lua",
+          "sha256": "76b9803fa688cf6bd9f3e0588cfb793876c6f1e0764f6df9eff7d89371a07bff",
+          "size": 13217
+        },
+        {
+          "path": "plugin.json",
+          "sha256": "75b28c9dbcda1445ee0d3cd72bc8a6b691beb9c93d69c422fcd3c0691f873ac7",
+          "size": 1546
+        }
+      ],
+      "totalSize": 14763
     }
   ]
 }
