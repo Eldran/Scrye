@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform; // Avalonia 12: SetTextAsync is now an extension method (ClipboardExtensions)
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Scrye.Core.Text;
@@ -131,6 +132,7 @@ public class OutputView : Control
                 _surfaceBrush = new ImmutableSolidColorBrush(c);
                 _surfaceRgb = new Rgb(c.R, c.G, c.B);
                 _readableCache.Clear();   // the lift floor moved with the surface
+                DropLayouts();            // and so did the colours laid out over it
             }
             return _surfaceBrush;
         }
@@ -304,6 +306,7 @@ public class OutputView : Control
         if (_scrollViewer is not null)
             _scrollViewer.PropertyChanged -= ScrollViewerOnPropertyChanged;
         _scrollViewer = null;
+        DropLayouts();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -422,6 +425,7 @@ public class OutputView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == FontFamilyProperty || change.Property == FontSizeProperty) DropLayouts();
         if (change.Property == ActiveMatchLineProperty)
             ScrollLineIntoView(change.GetNewValue<int>());
     }
@@ -654,6 +658,8 @@ public class OutputView : Control
             TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(text);
     }
 
+    private (FontFamily, double)? _metricsFor;
+
     private (int line, int col) HitTest(Point p)
     {
         int line = _lineHeight > 0 ? (int)(p.Y / _lineHeight) : 0;
@@ -668,6 +674,9 @@ public class OutputView : Control
 
     private void MeasureMetrics()
     {
+        // every new line asks for a measure; the size of an M only changes with the font
+        if (_metricsFor == (FontFamily, FontSize)) return;
+        _metricsFor = (FontFamily, FontSize);
         var ft = new FormattedText("M", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
             new Typeface(FontFamily), FontSize, Brushes.White);
         _charWidth = ft.Width <= 0 ? FontSize * 0.6 : ft.Width;
@@ -715,6 +724,7 @@ public class OutputView : Control
             DrawLine(context, src[i], y);
             DrawLinks(context, src[i], y);
         }
+        TrimLayouts(src, first, last);
     }
 
     /// <summary>Cyan underline beneath every clickable region (MXP links + detected URLs).</summary>
@@ -763,52 +773,111 @@ public class OutputView : Control
     /// <summary>Dim HH:mm:ss (local time) in the gutter.</summary>
     private void DrawTimestamp(DrawingContext context, Line line, double y)
     {
-        var ft = new FormattedText(line.ReceivedUtc.ToLocalTime().ToString("HH:mm:ss"),
-            CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+        LaidOutLine laid = LayoutsFor(line);
+        laid.Stamp ??= new TextLayout(line.ReceivedUtc.ToLocalTime().ToString("HH:mm:ss"),
             new Typeface(FontFamily), FontSize, TimestampBrush);
-        context.DrawText(ft, new Point(2, y));
+        laid.Stamp.Draw(context, new Point(2, y));
+    }
+
+    // ---- laid-out text, kept while it is on screen ----------------------------
+    // Every new line repaints the whole band, and laying text out (fonts, shaping, glyphs) was
+    // most of what a repaint cost: some forty lines set again for each one that was new. A Line
+    // never changes, so its layouts are made once and kept for as long as it stays in view.
+
+    private sealed class LaidOutLine
+    {
+        public TextLayout[]? Runs;       // one per StyledRun
+        public IImmutableBrush[]? Fore;  // the colour each was laid out in (underline, strikeout)
+        public TextLayout? Stamp;
+        public void Dispose()
+        {
+            if (Runs is not null) foreach (TextLayout t in Runs) t.Dispose();
+            Stamp?.Dispose();
+        }
+    }
+
+    private readonly Dictionary<Line, LaidOutLine> _layouts = new(ReferenceEqualityComparer.Instance);
+
+    private LaidOutLine LayoutsFor(Line line)
+    {
+        if (!_layouts.TryGetValue(line, out LaidOutLine? laid)) _layouts[line] = laid = new LaidOutLine();
+        return laid;
+    }
+
+    private void DropLayouts()
+    {
+        foreach (LaidOutLine laid in _layouts.Values) laid.Dispose();
+        _layouts.Clear();
+    }
+
+    /// <summary>Let go of the lines that have scrolled away. Not on every repaint: once there are
+    /// as many of them as there are on screen, and some to spare.</summary>
+    private void TrimLayouts(ScrollbackBuffer src, int first, int last)
+    {
+        int shown = last - first + 1;
+        if (_layouts.Count <= shown * 2 + 32) return;
+        var visible = new HashSet<Line>(shown, ReferenceEqualityComparer.Instance);
+        for (int i = first; i <= last; i++) visible.Add(src[i]);
+        foreach (KeyValuePair<Line, LaidOutLine> kv in _layouts)
+        {
+            if (visible.Contains(kv.Key)) continue;
+            kv.Value.Dispose();
+            _layouts.Remove(kv.Key);     // allowed while enumerating a Dictionary
+        }
     }
 
     private void DrawLine(DrawingContext context, Line line, double y)
     {
+        LaidOutLine laid = LayoutsFor(line);
+        laid.Runs ??= LayOutRuns(line, laid);
         double x = OriginX;
-        foreach (StyledRun run in line.Runs)
+        for (int i = 0; i < line.Runs.Count; i++)
         {
-            Rgb fore = run.Fore, back = run.Back;
-            if ((run.Flags & RunFlags.Inverse) != 0) (fore, back) = (back, fore);
-
+            StyledRun run = line.Runs[i];
+            Rgb back = (run.Flags & RunFlags.Inverse) != 0 ? run.Fore : run.Back;
             double w = run.Text.Length * _charWidth;
 
-            // the surface behind this run: its own background, or the panel background for default-back runs
-            Rgb surface = back.Equals(Rgb.DefaultBack) ? SurfaceRgb : back;
             if (!back.Equals(Rgb.DefaultBack))
                 context.FillRectangle(BrushFor(back), new Rect(x, y, w, _lineHeight));
 
-            // lift near-invisible text (e.g. MUD "black" body text) to a readable contrast
-            IImmutableBrush foreBrush = BrushFor(ReadableFore(fore, surface));
-
-            var weight = (run.Flags & RunFlags.Bold) != 0 ? FontWeight.Bold : FontWeight.Normal;
-            var slant = (run.Flags & RunFlags.Italic) != 0 ? FontStyle.Italic : FontStyle.Normal;
-            var typeface = new Typeface(FontFamily, slant, weight);
-
-            var ft = new FormattedText(run.Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                typeface, FontSize, foreBrush);
-            context.DrawText(ft, new Point(x, y));
+            laid.Runs[i].Draw(context, new Point(x, y));
 
             if ((run.Flags & RunFlags.Underline) != 0)
             {
                 double uy = y + _lineHeight - 1;
-                context.DrawLine(new Pen(foreBrush), new Point(x, uy), new Point(x + w, uy));
+                context.DrawLine(new Pen(laid.Fore![i]), new Point(x, uy), new Point(x + w, uy));
             }
             if ((run.Flags & RunFlags.Strikeout) != 0)
             {
                 // through the middle of the glyph box, not the baseline
                 double sy = y + _lineHeight * 0.5;
-                context.DrawLine(new Pen(foreBrush), new Point(x, sy), new Point(x + w, sy));
+                context.DrawLine(new Pen(laid.Fore![i]), new Point(x, sy), new Point(x + w, sy));
             }
 
             x += w;
         }
+    }
+
+    private TextLayout[] LayOutRuns(Line line, LaidOutLine laid)
+    {
+        var texts = new TextLayout[line.Runs.Count];
+        laid.Fore = new IImmutableBrush[texts.Length];
+        for (int i = 0; i < texts.Length; i++)
+        {
+            StyledRun run = line.Runs[i];
+            Rgb fore = run.Fore, back = run.Back;
+            if ((run.Flags & RunFlags.Inverse) != 0) (fore, back) = (back, fore);
+
+            // the surface behind this run: its own background, or the panel background for default-back runs
+            Rgb surface = back.Equals(Rgb.DefaultBack) ? SurfaceRgb : back;
+            // lift near-invisible text (e.g. MUD "black" body text) to a readable contrast
+            laid.Fore[i] = BrushFor(ReadableFore(fore, surface));
+
+            var weight = (run.Flags & RunFlags.Bold) != 0 ? FontWeight.Bold : FontWeight.Normal;
+            var slant = (run.Flags & RunFlags.Italic) != 0 ? FontStyle.Italic : FontStyle.Normal;
+            texts[i] = new TextLayout(run.Text, new Typeface(FontFamily, slant, weight), FontSize, laid.Fore[i]);
+        }
+        return texts;
     }
 
     private IImmutableBrush BrushFor(Rgb c)
