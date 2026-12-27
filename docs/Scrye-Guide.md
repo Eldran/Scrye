@@ -1366,8 +1366,14 @@ The mapper's `map.room` feed keeps the farmer's idea of "here" in step with the 
 in the profile. 3Kingdoms tells the client less than 3Scapes does, so two things differ.
 
 **Links come from walking.** The MUD says which exits a room has, never where they lead. An exit is
-known once you have walked it, and the way back is known once you have walked that too, so an
-explore takes more steps than on 3Scapes.
+known once you have walked it. The way straight back is assumed until you walk it: go north into a room
+that has a south exit, and south is taken to lead back. Routes use such an exit, and an explore does not
+go and look behind it. In the room lines its number has a `?` after it. If it turns out to lead somewhere
+else, the map learns that and plans another way. `enter`, `out` and the like have no opposite, so those
+are still known only by walking, and where two rooms lead the same way into one, nothing is assumed.
+
+In an area with crooked exits an explore can therefore miss a room that is only reached by such an exit.
+`mapk assume off` and another `mapk explore area` walks every exit.
 
 **Area names come from `rating`.** MIP names no area, but the MUD's `rating` command does. The map sends
 it once in every room, takes the name (`Chess Board [Tiro]` is filed as Chess Board) and hides the
@@ -1381,6 +1387,7 @@ after 100 new rooms unless you give a number.
 
 | Command | What it does |
 |---|---|
+| `mapk assume on\|off` | Whether the way straight back is assumed. On to begin with. |
 | `mapk rating on\|off` | Whether the map asks. On to begin with. |
 | `mapk area <name>` | Name the room you stand in yourself; the MUD's name does not replace it. The **area** box on the Map tab does the same. |
 | `mapk area all <name>` | The same for every room of the map you stand on, up to its borders. |
