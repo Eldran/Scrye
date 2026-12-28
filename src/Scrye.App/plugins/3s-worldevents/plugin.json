@@ -1,9 +1,9 @@
 {
   "id": "3s-worldevents",
   "name": "3S World Events",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Joakim",
-  "description": "Catches 3Scapes' world events, which the game announces to everyone in the middle of whatever is scrolling by ('A dark gateway manifests, leading to a tower of undeath!'). The panel shows the latest one - its theme, realm, difficulty, the announcement and how long ago it came - and the ones before it, a click on one opening its text. A new event gives a notification (a phone push too) and a beep; 'wev notify on|off' and 'wev sound on|off' turn those off. The list is kept between sessions and shared by all your characters on the MUD, and an event several of them hear at once is listed and notified once, not once each. 'wev' prints the latest, 'wev history' the list. Needs Scrye 1.23.1 or later, the first to ask the server for world events (GMCP WorldEvent.Announce and WorldEvent.Status). 0.1.0 (27 Dec 2026) is built from the first event seen, whose field names are known but not all their values; WorldEvent.Status has not been seen at all, so whatever it sends is shown under the server's own names, and the messages are kept as they came: 'wev raw' prints them.",
+  "description": "Catches 3Scapes' world events, which the game announces to everyone in the middle of whatever is scrolling by ('A dark gateway manifests, leading to a tower of undeath!'). The panel shows the latest one - its theme, realm, difficulty, the announcement and how long ago it came - and the ones before it, a click on one opening its text. A new event gives a notification (a phone push too) and a beep; 'wev notify on|off' and 'wev sound on|off' turn those off. The list is kept between sessions and shared by all your characters on the MUD, and an event several of them hear at once is listed and notified once, not once each. Step into an event's dungeon and the Map tab draws it as you walk: every room visited, the exits not taken yet, the entrance, stairs and treasure rooms, one map per floor, with the enemies left and the time left as the server gives them. On a floor with 'swirling patterns of energy', 'study patterns' there fills in the rest of it - the rooms not visited, the boss, puzzles, treasure and stairs - laid over what you have walked. It only listens - nothing is sent and nothing walks for you - and it puts 3S Map on hold meanwhile, because all the rooms in there share one number. 'wev' prints the latest event, 'wev history' the list, 'wev map new' starts the map over. Needs Scrye 1.23.1 or later, the first to ask the server for world events (GMCP WorldEvent.Announce and WorldEvent.Status). The messages are kept as they came: 'wev raw' prints them. 0.2.0 (28 Dec 2026): the Map tab, built from one walk through a dungeon's first floor and the pattern of its second; a new announcement no longer clears the status of the event you are in. 0.1.1 (28 Dec 2026): the game's colour codes in the text ('@mystical gateway@white:') are read as colours instead of shown, in the panel, the notification and the commands; events already in the list come out right too. 0.1.0 (27 Dec 2026): the first version.",
   "mudIds": [
     "*"
   ],
@@ -11,12 +11,13 @@
   "entry": "main.lua",
   "lang": "lua",
   "requires": {
-    "scryeApi": ">=1.26 <2.0"
+    "scryeApi": ">=1.27 <2.0"
   },
   "permissions": [
     "state.write",
     "timers.manage",
     "aliases.manage",
+    "triggers.manage",
     "notifications.show",
     "sound.play",
     "ui.panels",

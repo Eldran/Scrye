@@ -119,7 +119,10 @@ public sealed class DrawnPanelPluginTests
             new PluginManifest { Id = id, Name = id }, PluginFolder(id)), host);
         rt.Load();
         string S(string key) => host.State.TryGetValue($"plugin.{id}.{key}", out string? v) ? v : "";
-        Assert.Contains(Assert.Single(host.Panels).Widgets, w => w.Type == "entries" && w.Style == "card");
+        PanelSpec panel = Assert.Single(host.Panels);
+        Assert.Equal(new[] { "Events", "Map" }, panel.Tabs.Select(t => t.Title).ToArray());
+        Assert.Contains(panel.Tabs[0].Widgets, w => w.Type == "entries" && w.Style == "card");
+        Assert.Contains(panel.Tabs[1].Widgets, w => w.Type == "colorgrid" && w.Style == "rooms");
         Assert.NotEqual("", S("note"));
 
         for (int i = 0; i < 8; i++) rt.Tick(0.25);                // past the replay at load
@@ -130,8 +133,17 @@ public sealed class DrawnPanelPluginTests
         Assert.Contains("tower of undeath", S("now"));
         Assert.Equal("", S("note"));
 
-        rt.DispatchGmcp("WorldEvent.Status", """{ "full": 1, "state": "open", "floors": { "left": 4 } }""");
-        Assert.Equal(new[] { "floors.left", "state" }, HudRows.Stats(S("status")).SelectMany(r => r).Select(r => r.Label).ToArray());
+        // stepped in, and one step on: two rooms, the exits not taken, the server's own figures
+        rt.DispatchGmcp("Room.Info", """{ "exits": { "e": 0, "portal": 0, "se": 0 }, "area": "Unknown", "name": "Ancient Dungeon - Level 1", "num": 51667 }""");
+        rt.DispatchGmcp("WorldEvent.Status", """{ "inside": 1, "type": "dungeon", "modifiers": [ "no_escape" ], "theme": "elven_ruins", "enemies": 59, "full": 1, "depth": 2, "remaining": 20892, "difficulty": "easy" }""");
+        rt.DispatchCommand("e");
+        rt.DispatchGmcp("Room.Info", """{ "exits": { "w": 0, "n": 0, "sw": 0 }, "area": "Unknown", "name": "Crumbling stone intersection - Level 1", "num": 51667 }""");
+        var tiles = HudRows.Stats(S("map_tiles")).SelectMany(r => r).ToDictionary(r => r.Label, r => r.Value);
+        Assert.Equal("1 of 2", tiles["Floor"]);
+        Assert.Equal("2", tiles["Rooms"]);
+        Assert.Equal("59", tiles["Enemies"]);
+        Assert.Contains("E-@", S("map"));
+        Assert.Equal("inside", HudRows.Entries(S("map_head"))[0].Badge);
         rt.Dispose();
     }
 }

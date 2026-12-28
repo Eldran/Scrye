@@ -1,9 +1,9 @@
 -- Harness for 3s-worldevents.
 --
--- The announcement is the first one seen (27 Dec 2026, 20:40:31): its text is VERBATIM from the
--- transcript and its field names from Scrye's shape memory. How the server fills them was not
--- kept: "theme" and the split between fields and lines are a GUESS, so both ways round are
--- tested. WorldEvent.Status has never been seen; its payload here is made up.
+-- TOMB is VERBATIM, from 'wev raw' (28 Dec 2026, 05:32:36). TOWER is the first event seen (27
+-- Dec): its text is from the transcript, the rest of the message made up before a whole one had
+-- been kept. The Status messages, the rooms and the walk through them are from Goran's visit to an
+-- elven ruins dungeon on 28 Dec 2026; a few further Status payloads are made up, and say so.
 --
 --   lua5.4 worldevents_test.lua      (from anywhere; tests/plugins/run.sh runs them all, as CI does)
 
@@ -82,19 +82,25 @@ end
 local NOW = 1798400431                       -- 27 Dec 2026, 20:40:31 in Sweden
 local real_time = os.time
 os.time = function(t) if t then return real_time(t) end return NOW end
+local real_date = os.date                    -- "today" is NOW's day, whatever day this runs
+os.date = function(f, t) return real_date(f, t or NOW) end
 
 local function kv(data)
   return { data = data, get = function(k) return data[k] end, set = function(k, v) data[k] = v end }
 end
 -- one character: its own store, the MUD's shared one
 local function client(shared, own)
-  local c = { printed = {}, state = {}, notes = {}, beeps = 0, hooks = {}, timers = {}, own = own or {}, alias = nil }
+  local c = { printed = {}, state = {}, notes = {}, beeps = 0, hooks = {}, timers = {}, own = own or {}, alias = nil, emitted = {}, triggers = {} }
   local host = {
     id = "3s-worldevents", api = "1.29",
     print = function(x) c.printed[#c.printed + 1] = tostring(x) end,
     json = { decode = decode, encode = encode },
     onGmcp = function(pkg, fn) c.hooks[pkg] = fn end,
     onConnect = function(fn) c.connect = fn end,
+    onDisconnect = function(fn) c.disconnect = fn end,
+    onCommand = function(fn) c.sent = fn end,
+    addTrigger = function(t) c.triggers[#c.triggers + 1] = t end,
+    emit = function(name, data) c.emitted[#c.emitted + 1] = name .. " " .. data end,
     addAlias = function(a) c.alias = a end,
     addPanel = function(p) c.panel = p end,
     setState = function(k, v) c.state[k] = v end,
@@ -123,6 +129,10 @@ local TOWER = '{ "theme": "undead_tower", "full": 1, "realm": "Fantasy", "diffic
   .. '"A dark gateway manifests, leading to a tower of undeath!", '
   .. '"Unholy energies pulse as legions of undead serve their dark master.", '
   .. '"Only death awaits the unprepared in this citadel of necromancy." ] }'
+local TOMB = '{ "lines": [ "A @mystical gateway@white: reveals the entrance to an ancient burial chamber!", '
+  .. '"Long-dormant guardians stir as sacred seals are broken.", '
+  .. '"Forgotten treasures and deadly curses await those who dare disturb the dead." ], '
+  .. '"full": 1, "realm": "fantasy", "theme": "ancient_tomb", "difficulty": "easy" }'
 -- the other way the server may do it: the notice as printed, nothing in theme
 local PRINTED = '{ "theme": "", "full": 1, "realm": "Fantasy", "difficulty": "Normal", "lines": [ '
   .. '"[WORLD EVENT NOTICE]", "", "A dark gateway manifests, leading to a tower of undeath!", '
@@ -201,6 +211,19 @@ e.gmcp("Announce", '{ "theme": "a\tb\nc", "lines": "one line" }')
 check(e.st("now") == "A b c\tjust now\t\tdim\n| one line", "tabs and breaks are spaces, a bare string is a line: " .. e.st("now"))
 check(#e.notes == 3, "each notified")
 
+-- 8b. the real message: the game's colour codes are colours, not text
+local t = client({})
+t.settle()
+t.gmcp("Announce", TOMB)
+check(t.st("now"):match("^[^\n]*") == "Ancient tomb\tjust now\tFantasy\t#B48CF0", "lower-case names are tidied: " .. t.st("now"))
+check(t.st("now"):find("\n| A @{#B48CF0}mystical gateway@{} reveals the entrance to an ancient burial chamber!\n", 1, true) ~= nil, "the coloured words, in the realm's colour: " .. t.st("now"))
+check(t.st("facts"):find("Difficulty\tEasy", 1, true) ~= nil, "Easy")
+check(t.notes[1] == "World event: A mystical gateway reveals the entrance to an ancient burial chamber! (Fantasy, Easy)", "no codes in the notification: " .. tostring(t.notes[1]))
+check(t.type("wev"):find("white:", 1, true) == nil and t.type("wev history"):find("A mystical gateway reveals", 1, true) ~= nil, "nor in what is printed")
+check(t.type("wev raw"):find("@@mystical gateway@@white:", 1, true) ~= nil, "'wev raw' keeps them")
+t.gmcp("Announce", '{ "realm": "chaos", "lines": [ "A @red:rift@white: and a @storm", "a @ b" ] }')
+check(t.st("now"):find("| A @{#E0605A}rift@{} and a @{#E0605A}storm@{}\n| a @@ b", 1, true) ~= nil, "a named colour, one left open, a plain @: " .. t.st("now"))
+
 -- 9. a message with nothing in it is kept, not shown
 e.gmcp("Announce", '{ "full": 1 }')
 check(e.st("now"):find("^A b c") ~= nil and #e.notes == 3, "an empty announcement is no event")
@@ -208,7 +231,8 @@ check(e.type("wev raw"):find('{ "full": 1 }', 1, true) ~= nil, "but 'wev raw' ha
 e.gmcp("Announce", "not json")
 check(#e.notes == 3, "nor is a broken one")
 
--- 10. Status: whatever it is, under its own names; changes merge, a snapshot starts over
+-- 10. Status outside the known fields: under its own names; changes merge, a snapshot starts over
+-- (these payloads are made up)
 e.gmcp("Status", '{ "full": 1, "state": "open", "floors": { "left": 4 } }')
 check(e.st("status") == "floors.left\t4\nstate\topen", "raw names: " .. e.st("status"))
 e.gmcp("Status", '{ "state": "closing" }')
@@ -256,6 +280,409 @@ check(a.type("wev nonsense"):find("no such command: nonsense", 1, true) ~= nil, 
 -- 15. the list is bounded
 for i = 1, 70 do NOW = NOW + 600; a.gmcp("Announce", '{ "theme": "e' .. i .. '" }') end
 check(#decode(shared.events) == 50, "fifty events kept")
+
+-- =====================================================================
+-- THE MAP. The rooms Goran walked, in the order first seen, and everything he did that matters:
+-- a direction or a look, '!' a step refused, a number the room that came up.
+local ROOMS = {
+  "Ancient Dungeon|e,portal,se", "Crumbling stone intersection|w,n,sw", "Echoing passage tunnel|n,s",
+  "Weathered sanctum tunnel|n,s,nw,ne", "Damp sanctum room|se,ne", "Musty sanctum tunnel|sw",
+  "Stone Stairway|d,sw,ne", "Dusty crypt crossing|w,sw", "Cobwebbed passage archway|e,nw",
+  "Damp catacomb alcove|se", "Crumbling vault intersection|e,sw,se,ne", "Cobwebbed vault gallery|e,sw,ne",
+  "Shadowed vault alcove|e,sw,ne", "Ancient dungeon junction|nw,se,ne", "Cobwebbed dungeon room|nw",
+  "Musty sanctum pathway|se", "Dusty stone archway|w,s,nw,ne", "Damp chamber junction|n,se,ne",
+  "Weathered crypt intersection|n,nw,se,ne", "Dusty passage gallery|nw", "Treasure Cache|w,n,sw,se,ne",
+  "Ancient catacomb junction|s,nw", "Cobwebbed crypt junction|w,sw,nw,se", "Dusty chamber pathway|n,se",
+  "Forgotten chamber intersection|w,s,ne", "Damp dungeon intersection|n,sw,nw",
+  "Weathered crypt junction|s,sw", "Crumbling stone alcove|ne", "Damp stone junction|e",
+  "Ancient catacomb pathway|s", "Cobwebbed chamber alcove|e,w,nw,se,ne", "Musty dungeon gallery|nw",
+  "Crumbling vault room|e,sw,se,ne", "Echoing passage intersection|w,se", "Shadowed dungeon junction|nw",
+  "Damp stone crossing|w,sw", "Crumbling sanctum junction|e,nw", "Treasure Vault|w",
+  "Ancient hall corridor|n,sw", "Echoing tomb room|n,s,ne", "Ancient sanctum archway|s,se",
+  "Echoing chamber pathway|n,sw", "Musty crypt crossing|s", "Forgotten hall crossing|e,nw",
+  "Echoing stone pathway|e,w,n,sw", "Cobwebbed catacomb corridor|e,n,s", "Ancient stone tunnel|s",
+  "Dusty stone corridor|w", "Weathered vault archway|w,se,ne", "Dusty chamber archway|sw",
+  "Shadowed sanctum alcove|n,nw", "Damp crypt gallery|e,s,se", "Ancient vault alcove|w",
+  "Forgotten hall archway|e,nw", "Weathered tomb archway|w", "Forgotten crypt pathway|e,s",
+  "Shadowed crypt archway|se",
+}
+local WALK = [[
+1 e 2 n 3 n 4 l 4 nw 5 ne 6 sw 5 se 4 ne 7 l 7 ne 8 w 9 l 9 nw 10 se 9 e 8 sw 7 d !d sw 4 s 3 s 2 w 1 e
+2 sw 11 l 11 sw 12 l 12 sw 13 l 13 sw 14 se 15 nw 14 nw 16 l 16 se 14 ne 13 e 17 l 17 s 18 se 19 se 20
+nw 19 ne 21 l 21 n 22 l 22 nw 23 w 12 e 23 nw 24 n 25 ne 26 l 26 n 27 l 27 sw 28 ne 27 s 26 sw 25 w 29 l
+29 e 25 s 24 se 23 w 12 ne 11 ne 2 w 1 e 2 n 3 n 4 n 30 s 4 ne 7 d !d l 7 ne 8 w 9 e 8 s !s sw 7 sw 4 w
+!w n 30 s 4 nw 5 ne 6 sw 5 se 4 s 3 s 2 w 1 se 31 l 31 w 11 sw 12 sw 13 sw 14 nw 16 se 14 se 15 nw 14 ne
+13 e 17 s 18 se 19 se 20 nw 19 ne 21 n 22 s 21 se 32 nw 21 ne 33 e 34 l 34 se 35 nw 34 w 33 ne 36 l 36 w
+37 nw 31 e 38 l 38 l 38 w 31 w 11 e 31 ne 39 l 39 n 40 n 41 l 41 s 40 ne 42 n 43 s 42 sw 40 n 41 se 44 e
+45 n 46 l 46 n 47 s 46 e 48 l 48 w 46 n 47 s 46 s 45 e 49 l 49 ne 50 sw 49 se 51 l 51 n 52 e 53 w 52 se
+54 l 54 e 55 w 54 nw 52 s 51 n 52 e 53 w 52 s 51 nw 49 ne 50 sw 49 w 45 n 46 n 47 s 46 e 48 w 46 s 45 w
+44 nw 41 s 40 ne 42 sw 40 s 39 sw 31 e 38 w 31 se 37 e 36 w 37 nw 31 w 11 sw 12 e 23 sw 17 s 18 se 19 se
+20 nw 19 ne 21 se 32 nw 21 w 56 l 56 e 21 w 56 s 19 nw 18 n 17 w 13 ne 12 ne 11 ne 2 n 3 n 4 n 30 s 4 sw
+!sw nw 5 ne 6 sw 5 se 4 s 3 s 2 w 1 e 2 n 3 n 4 ne 7 d !d sw 4 s 3 s 2 sw 11 e 31 e 38 w 31 w 11 sw 12 e
+23 w 12 se !se sw 13 e 17 s 18 se 19 se 20 nw 19 ne 21 se 32 nw 21 w 56 s 19 n 56 e 21 n 22 nw 23 sw 17
+ne 23 nw 24 n 25 w 29 e 25 ne 26 sw 25 s 24 n 25 ne 26 n 27 sw 28 ne 27 s 26 n 27 s 26 nw 57 se 26 sw 25
+s 24 se 23 se 22 s 21 se 32 nw 21 w 56 e 21 n 22 s 21 ne 33 e 34 se 35 nw 34 w 33 ne 36 w 37 nw 31 w 11
+sw 12 sw 13 ne 12 ne 11 e 31 nw 1 se 31 e 38 w 31 se 37 e 36 sw 33 e 34 se 35 nw 34 w 33 ne 36 w 37 nw
+31 e 38 w 31 ne 39 n 40 ne 42 n 43 s 42 sw 40 n 41 se 44 e 45 n 46 n 47 s 46 e 48 w 46 s 45 e 49 ne 50
+sw 49 se 51 n 52 e 53 w 52 se 54 e 55 w 54
+]]
+
+local STATUS = '{ "inside": 1, "type": "dungeon", "modifiers": [ "no_escape" ], "theme": "elven_ruins", "enemies": 59, "full": 1, "depth": 2, "remaining": 20892, "difficulty": "easy" }'
+local LONG = { n = "north", s = "south", e = "east", w = "west", ne = "northeast", nw = "northwest", se = "southeast", sw = "southwest" }
+local function info(name, exits, floor, to)
+  local x = {}
+  for d in exits:gmatch("[^,]+") do x[#x + 1] = '"' .. d .. '": ' .. (to or 0) end
+  return '{ "exits": { ' .. table.concat(x, ", ") .. ' }, "no_explorer": 0, "area": "Unknown", "name": "'
+    .. name .. (floor and " - Level " .. floor or "") .. '", "num": 51667 }'
+end
+-- the client's part in a walk
+local function walker(c)
+  local w = {}
+  function w.room(name, exits, floor) c.hooks["Room.Info"](info(name, exits, floor or 1)) end
+  function w.town() c.hooks["Room.Info"](info("Commercial Boulevard", "n,s", nil, 5)) end
+  function w.go(d) c.sent(d) end
+  function w.play(walk)
+    for t in walk:gmatch("%S+") do
+      if t:match("^%d+$") then
+        local n, x = ROOMS[tonumber(t)]:match("^(.*)|(.*)$")
+        w.room(n, x)
+      elseif t:sub(1, 1) ~= "!" then w.go(t) end    -- a refusal is only text: nothing tells us
+    end
+  end
+  return w
+end
+local function tile(c, name) return c.st("map_tiles"):match(name .. "\t([^\t\n]*)") end
+local function count(text, ch) return select(2, text:gsub(ch:gsub("%W", "%%%0"), "")) end
+local function badge(c) return c.st("map_head"):match("\t([^\t]*)\t[^\t]*$") end
+
+-- 16. the whole walk
+local m = client({})
+m.settle()
+local w = walker(m)
+check(m.st("map") == "" and m.st("map_note"):find("Step into", 1, true) ~= nil and m.st("map_head") == "", "nothing before the first visit")
+w.town()
+check(#m.emitted == 0, "an ordinary room is not our business")
+w.play(WALK:match("^%s*(%d+)"))              -- stepped in
+m.gmcp("Status", STATUS)
+check(m.emitted[1] == 'map.hold {"on":true}', "3S Map looks away")
+check(tile(m, "Rooms") == "1" and tile(m, "Floor") == "1 of 2" and tile(m, "Enemies") == "59", "the tiles: " .. m.st("map_tiles"))
+check(tile(m, "Time") == "5 h 48 min", "time left: " .. tostring(tile(m, "Time")))
+check(m.st("map_head") == "Elven ruins\tEasy, no escape\tinside\tsuccess", "the heading: " .. m.st("map_head"))
+w.play(WALK:gsub("^%s*%d+", "", 1))
+check(tile(m, "Rooms") == "57", "57 rooms, as walked: " .. tostring(tile(m, "Rooms")))
+check(badge(m) == "inside", "never lost")
+check(tile(m, "Unwalked") == "5", "the five exits he did not take: " .. tostring(tile(m, "Unwalked")))
+local map = m.st("map")
+check(count(map, "@") == 1 and count(map, "E") == 1 and count(map, "v") == 1 and count(map, "T") == 2 and count(map, "#") == 52, "you, the entrance, the stairs, two treasure rooms, the rest")
+check(count(map, "?") == 5, "the unwalked are drawn")
+check(count(map, "x") > 0, "crossing diagonals are a crossing")
+local lines = {}
+for l in (map .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = l end
+check(#lines == 29 and #lines[1] == 33, "the grid is 17 x 15 rooms with links between")
+m.settle()
+check(#m.printed == 0, "and not a word in the output")
+
+-- 17. walked with looks that send the room again, and all of it typed ahead of the answers
+do
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town()
+  v.room("Ancient Dungeon", "e,portal,se")
+  v.go("east") v.go("n") v.go("look") v.go("N")          -- three steps and a look before one answer
+  v.room("Crumbling stone intersection", "w,n,sw")
+  v.room("Echoing passage tunnel", "n,s")
+  v.room("Echoing passage tunnel", "n,s")
+  v.room("Weathered sanctum tunnel", "n,s,nw,ne")
+  check(tile(c, "Rooms") == "4" and badge(c) == "inside", "typed ahead: " .. c.st("map_tiles"))
+  -- a step that nothing answered (no line we know): the next one is still read right
+  v.go("n") v.go("s")
+  v.room("Echoing passage tunnel", "n,s")
+  check(tile(c, "Rooms") == "4" and badge(c) == "inside", "a silent refusal does not shift the map: " .. c.st("map_tiles"))
+  -- the room shown again unasked
+  v.room("Echoing passage tunnel", "n,s")
+  check(tile(c, "Rooms") == "4", "shown again is not a new room")
+
+  -- 18. led by someone else: known rooms are found, and the only way that fits is taken
+  v.room("Crumbling stone intersection", "w,n,sw")
+  check(tile(c, "Rooms") == "4" and badge(c) == "inside", "led to a known room")
+  v.room("Crumbling vault intersection", "e,sw,se,ne")
+  check(tile(c, "Rooms") == "5" and badge(c) == "inside", "led to a new one, by the one exit that has a way back")
+
+  -- 19. moved out of all reckoning: lost, nothing drawn wrong, found again
+  v.room("Strange hall", "n")
+  check(badge(c) == "lost" and tile(c, "Rooms") == "5" and c.st("map_note"):find("Lost track", 1, true) ~= nil, "lost says so")
+  check(count(c.st("map"), "@") == 0, "and does not guess where you are")
+  v.go("n") v.room("Another hall", "s")
+  check(tile(c, "Rooms") == "5", "nothing is added while lost")
+  v.go("s") v.room("Weathered sanctum tunnel", "n,s,nw,ne")
+  check(badge(c) == "inside" and tile(c, "Rooms") == "5", "a known room and it goes on")
+  v.go("s") v.room("Echoing passage tunnel", "n,s")
+  check(badge(c) == "inside" and tile(c, "Rooms") == "5", "from there by steps again")
+
+  -- 20. another floor has its own map, and the way back up is known
+  v.go("s") v.room("Crumbling stone intersection", "w,n,sw")
+  v.go("n") v.room("Echoing passage tunnel", "n,s")
+  v.go("n") v.room("Weathered sanctum tunnel", "n,s,nw,ne")
+  v.go("ne") v.room("Stone Stairway", "d,sw,ne")
+  v.go("d")                                  -- the barrier: nothing comes of it
+  v.go("d") v.room("Lower landing", "u,e", 2)
+  check(tile(c, "Floor") == "2" and tile(c, "Rooms") == "1" and count(c.st("map"), "E") == 0, "floor 2 starts empty: " .. c.st("map_tiles"))
+  v.go("e") v.room("Lower hall", "w", 2)
+  v.go("w") v.room("Lower landing", "u,e", 2)
+  v.go("u") v.room("Stone Stairway", "d,sw,ne")
+  check(tile(c, "Floor") == "1" and tile(c, "Rooms") == "6" and badge(c) == "inside", "back up on the stairs")
+
+  -- 21. out and in again: the same map
+  v.town()
+  check(badge(c) == "left" and c.emitted[#c.emitted] == 'map.hold {"on":false}', "out: 3S Map is let go, the map stays")
+  v.room("Ancient Dungeon", "e,portal,se")
+  check(tile(c, "Rooms") == "6" and badge(c) == "inside" and count(c.st("map"), "@") == 1, "in again on the same map")
+  -- and after a restart of Scrye
+  c.disconnect()
+  local r = client({}, c.own)
+  r.settle()
+  r.connect()
+  local rv = walker(r)
+  rv.room("Stone Stairway", "d,sw,ne")
+  check(tile(r, "Rooms") == "6" and badge(r) == "inside", "a restart in the middle of it")
+
+  -- 22. another dungeon behind the same sort of entrance: told by its rooms
+  rv.town()
+  rv.room("Ancient Dungeon", "e,portal,se")
+  check(tile(r, "Rooms") == "6", "the entrance alone cannot tell")
+  rv.go("e") rv.room("Mossy corner", "w,s")
+  check(tile(r, "Rooms") == "2" and badge(r) == "inside", "the first room that differs does: " .. r.st("map_tiles"))
+  -- told by an entrance never seen
+  rv.town()
+  rv.room("Dragon gate", "n,portal")
+  check(tile(r, "Rooms") == "1", "a new entrance is a new dungeon")
+  -- told by Status, the theme and then the clock
+  r.gmcp("Status", STATUS)
+  rv.go("n") rv.room("Lair", "s")
+  rv.town() rv.room("Dragon gate", "n,portal")
+  check(tile(r, "Rooms") == "2", "same again")
+  r.gmcp("Status", (STATUS:gsub("elven_ruins", "dragon_lair")))
+  check(tile(r, "Rooms") == "1", "another theme")
+  rv.go("n") rv.room("Lair", "s")
+  rv.town() NOW = NOW + 6 * 3600
+  rv.room("Dragon gate", "n,portal")
+  check(tile(r, "Rooms") == "1", "the old one's time was up")
+
+  -- 23. Start over
+  rv.go("n") rv.room("Lair", "s")
+  r.type("wev map new")
+  check(tile(r, "Rooms") == "1" and badge(r) == "inside" and count(r.st("map"), "@") == 1, "starts again from here")
+end
+
+do                                           -- a step into a room with no way back is not that step
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town() v.room("Gate", "e,portal")
+  v.go("e") v.room("Pit", "n,s")
+  check(tile(c, "Rooms") == "1" and badge(c) == "lost", "no way back: not where the step led")
+end
+
+-- 24. the clock and the count follow the server; another event's news leaves them alone
+do
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town() v.room("Ancient Dungeon", "e,portal,se")
+  c.gmcp("Status", STATUS)
+  NOW = NOW + 192
+  c.gmcp("Status", '{ "remaining": 20700, "enemies": 57 }')
+  check(tile(c, "Enemies") == "57" and tile(c, "Time") == "5 h 45 min", "a change: " .. c.st("map_tiles"))
+  c.gmcp("Announce", TOMB)
+  check(tile(c, "Enemies") == "57" and tile(c, "Floor") == "1 of 2", "a new announcement does not wipe where you are")
+  NOW = NOW + 20700 - 600
+  c.tick()
+  check(c.st("map_tiles"):find("Time\t10 min\terror", 1, true) ~= nil, "ten minutes left, in red")
+  NOW = NOW + 700
+  c.tick()
+  check(tile(c, "Time") == "over", "over")
+end
+
+-- 25. a floor larger than the view follows you
+do
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town() v.room("Gate", "e,portal")
+  for i = 1, 30 do v.go("e") v.room("Hall " .. i, "e,w") end
+  check(tile(c, "Rooms") == "31" and count(c.st("map"), "@") == 1 and count(c.st("map"), "E") == 0, "you stay in view")
+  local grid = c.panel.tabs[2].widgets[5]
+  local col = select(1, c.st("map"):match("[^\n]*@[^\n]*")):find("@", 1, true) - 1
+  local row = 0
+  for l in (c.st("map") .. "\n"):gmatch("([^\n]*)\n") do if l:find("@", 1, true) then break end row = row + 1 end
+  grid.onHover(col, row)
+  check(c.st("map_hover") == "Hall 30 @{dim}(e,w)@{}", "the room under the pointer: " .. c.st("map_hover"))
+  grid.onHover(-1, -1)
+  check(c.st("map_hover") == "", "and none when it leaves")
+end
+
+-- 26. THE CHART, verbatim from 'study patterns' on floor 2 (28 Dec 2026), and the room it was in
+local PATTERN = [=[
+Legend: [E] Entrance  [B] Boss  [T] Treasure  [P] Puzzle
+        [M] Map  [S] Stairs  [.] Room  [X] You
+--- Level 2 ---
+                  [.]            
+               [.][.][.][.]      
+            [.][.][P][.][.][.][.]
+               [.][.][.][.][.][.]
+         [.][.][.][.][.][.][.]   
+   [.]      [.][.][.][.][X][.][.]
+   [.][.][.][.][.][S][T][.][.][.]
+[.][.][.][.][.][.][.][.][.][.][.]
+      [.][.][.][.][.][.][.]      
+      [.][.][.]      [.]         
+   [.][.][.]                     
+         [B]
+]=]
+-- the two triggers' regexes, as Lua
+local function study(c, text)
+  for l in text:gmatch("([^\n]*)\n") do
+    local floor = l:match("^%-%-%- Level (%d+) %-%-%-")
+    if floor then c.triggers[1].run(floor) end
+    if l:find("[", 1, true) and l:gsub(" *%[[A-Z.]%]", "") :find("^%s*$") then c.triggers[2].run((l:gsub("%s+$", ""))) end
+  end
+  c.settle()
+end
+do
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town() v.room("Ancient Dungeon", "e,portal,se")
+  v.go("e") v.room("Stone Stairway", "d,w")
+  v.go("d") v.room("Landing", "s,u,w", 2)
+  -- a few made-up rooms to the real one, which had these four exits
+  v.go("s") v.room("Dusty crypt alcove", "n,sw,se,w", 2)
+  check(tile(c, "Rooms") == "2", "two rooms before the pattern")
+  study(c, PATTERN)
+  check(tile(c, "Rooms") == "2 of 69", "the whole floor: " .. tostring(tile(c, "Rooms")))
+  local map = c.st("map")
+  check(count(map, "B") == 1 and count(map, "P") == 1 and count(map, "T") == 1 and count(map, "S") == 1 and count(map, "@") == 1, "boss, puzzle, treasure, stairs and you")
+  check(count(map, "^") == 1, "the way up is where it was walked")
+  -- where they lie from you: T is southwest, S west of that, as printed
+  local g = {}
+  for l in (map .. "\n"):gmatch("([^\n]*)\n") do g[#g + 1] = l end
+  local yr, yc
+  for i, l in ipairs(g) do local q = l:find("@", 1, true) if q then yr, yc = i, q end end
+  check(g[yr + 2]:sub(yc - 2, yc - 2) == "T" and g[yr + 2]:sub(yc - 4, yc - 4) == "S", "treasure to the southwest")
+  check(g[yr + 1]:sub(yc - 1, yc - 1) == "/", "with the way to it drawn")
+  -- walking on fills it in, and the pattern's own room keeps its letter
+  v.go("sw") v.room("Treasure Cache", "ne,e", 2)
+  map = c.st("map")
+  check(tile(c, "Rooms") == "3 of 69" and count(map, "M") == 1 and count(map, "T") == 0, "a step on it: " .. c.st("map_tiles"))
+  -- the pointer over a room not visited
+  local gridw
+  for _, q in ipairs(c.panel.tabs[2].widgets) do if q.type == "colorgrid" then gridw = q end end
+  local row, col = 0
+  for l in (map .. "\n"):gmatch("([^\n]*)\n") do col = l:find("B", 1, true) if col then break end row = row + 1 end
+  gridw.onHover(col - 1, row)
+  check(c.st("map_hover") == "Boss @{dim}(on the pattern, not visited)@{}", "the boss under the pointer: " .. c.st("map_hover"))
+  -- the other floor has none, and it comes through a restart
+  c.disconnect()
+  local saved = { map = c.own.map }
+  local r = client({}, c.own)
+  r.settle() r.connect()
+  local rv = walker(r)
+  rv.room("Ancient Dungeon", "e,portal,se")
+  check(tile(r, "Rooms") == "2", "floor 1 is as it was")
+  rv.go("e") rv.room("Stone Stairway", "d,w")
+  rv.go("d") rv.room("Landing", "s,u,w", 2)
+  check(tile(r, "Rooms") == "3 of 69" and count(r.st("map"), "B") == 1, "floor 2's pattern is kept")
+  -- another dungeon does not inherit it
+  rv.town() rv.room("Dragon gate", "n,portal")
+  rv.go("n") rv.room("Steps", "s,d")
+  rv.go("d") rv.room("Cave", "n,u", 2)
+  check(tile(r, "Rooms") == "1" and count(r.st("map"), "B") == 0, "a new dungeon has no pattern yet")
+
+  -- a pattern that cannot lie over what was walked is refused, not forced
+  rv.go("n") rv.room("Cave mouth", "s,n", 2)
+  for i = 1, 14 do rv.go("n") rv.room("Shaft " .. i, "s,n", 2) end
+  study(r, PATTERN)
+  check(tile(r, "Rooms") == "16" and r.said():find("does not fit", 1, true) ~= nil, "a pattern that does not fit is not used")
+  -- lost on the floor: the pattern says where we are, if it can lie only one way
+  local z = client({}, saved)
+  z.settle() z.connect()
+  local zv = walker(z)
+  zv.room("Treasure Cache", "ne,e", 2)
+  zv.room("Nowhere", "", 2)
+  check(badge(z) == "lost", "lost")
+  zv.room("Dusty crypt alcove", "n,sw,se,w", 2)
+  study(z, PATTERN)
+  check(badge(z) == "inside" and tile(z, "Rooms") == "3 of 69", "found")
+end
+-- lost before ever seeing the pattern, in a room not on the map: the pattern places both
+do
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town() v.room("Gate", "d,portal")
+  v.go("d") v.room("Far west", "e,u", 2)
+  -- the bottom row but one, walked from its west end: only one way to lay eleven in a row
+  for i = 1, 9 do v.go("e") v.room("Row " .. i, "e,w", 2) end
+  v.go("e") v.room("Far east", "w", 2)
+  v.room("Dusty crypt alcove", "n,sw,se", 2)
+  check(badge(c) == "lost" and tile(c, "Rooms") == "11", "lost in a room never mapped")
+  study(c, PATTERN)
+  check(badge(c) == "inside" and tile(c, "Rooms") == "12 of 69" and count(c.st("map"), "@") == 1, "the pattern places it: " .. c.st("map_tiles"))
+end
+
+-- lost with too little walked: the pattern could lie many ways, so it is not guessed
+do
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town() v.room("Gate", "d,portal")
+  v.go("d") v.room("Landing", "e,u", 2)
+  v.room("Dusty crypt alcove", "n,sw,se", 2)
+  check(badge(c) == "lost", "lost")
+  study(c, PATTERN)
+  check(badge(c) == "lost" and tile(c, "Rooms") == "1", "a pattern that could lie many ways is not guessed at")
+end
+
+-- 27. floor 2 for real: rooms of Goran's second capture (28 Dec 2026, 07:45), laid the one way
+-- they fit the pattern, and the end of it. The pattern's room has a number of its own (51668).
+do
+  local c = client({})
+  c.settle()
+  local v = walker(c)
+  v.town()
+  v.room("Shadowed vault crossing", "nw", 2)
+  c.gmcp("Status", '{ "inside": 1, "type": "dungeon", "modifiers": [ "no_escape" ], "theme": "elven_ruins", "enemies": 10, "full": 1, "depth": 2, "remaining": 21900, "difficulty": "easy" }')
+  v.go("nw") v.room("Damp passage crossing", "se,w", 2)
+  v.go("w") v.room("Musty sanctum room", "ne,se,s,e", 2)
+  v.go("s")
+  c.hooks["Room.Info"]('{ "exits": { "se": 0, "sw": 0, "n": 0, "w": 0 }, "no_explorer": 0, "area": "Unknown", "name": "Shadowed crypt alcove - Level 2", "num": 51668 }')
+  c.hooks["Room.Contents"]('{ "entry": 1, "full": 1, "items": [ { "type": "item", "count": 1, "name": "Swirling patterns of energy" } ] }')
+  check(c.st("map_note"):find("study patterns", 1, true) ~= nil, "it says what the room is for")
+  study(c, PATTERN)
+  check(tile(c, "Rooms") == "4 of 69" and c.st("map_note") == "", "the real pattern over the real rooms: " .. c.st("map_tiles"))
+  v.go("w") v.room("Shadowed vault corridor", "sw,e", 2)
+  v.go("sw") v.room("Stone Stairway", "ne,u,w", 2)
+  v.go("w") v.room("Dusty tomb tunnel", "se,n,e", 2)
+  v.go("n") v.room("Echoing sanctum corridor", "ne,n,s", 2)
+  v.go("ne") v.room("Cobwebbed passage pathway", "ne,n,sw,nw", 2)
+  check(tile(c, "Rooms") == "9 of 69" and badge(c) == "inside", "on it all the way: " .. c.st("map_tiles"))
+  check(count(c.st("map"), "^") == 1 and count(c.st("map"), "S") == 0 and count(c.st("map"), "M") == 1, "its stairs are the way up, where the pattern has them")
+  -- an exit that names a number in there is still in there
+  c.hooks["Room.Info"]('{ "exits": { "ne": 51668, "n": 0, "sw": 0, "nw": 0 }, "area": "Unknown", "name": "Cobwebbed passage pathway - Level 2", "num": 51667 }')
+  check(badge(c) == "inside", "a numbered exit does not put us outside")
+
+  -- the boss dies and the game puts you out
+  c.gmcp("Status", '{ "remaining": -1 }')
+  check(badge(c) == "finished" and tile(c, "Time") == nil, "finished: " .. c.st("map_head"))
+  c.hooks["Room.Info"]('{ "exits": { "s": 18, "climb": 0 }, "no_explorer": 0, "area": "Frost Giant Lair and Ice Crevice", "name": "Icelands", "num": 12050 }')
+  c.gmcp("Status", '{ "full": 1, "inside": 0 }')
+  check(c.st("map_head") == "Elven ruins\tEasy, no escape\tfinished\tinfo" and tile(c, "Rooms") == "9 of 69", "the map can still be read: " .. c.st("map_head"))
+  check(c.emitted[#c.emitted] == 'map.hold {"on":false}', "3S Map is let go")
+  -- the next dungeon starts empty, whatever its first room looks like
+  v.room("Shadowed vault crossing", "nw", 2)
+  check(tile(c, "Rooms") == "1" and badge(c) == "inside", "the next one is a new map")
+end
 
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
