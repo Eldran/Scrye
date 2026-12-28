@@ -2144,12 +2144,31 @@ same content as text, where a block that is empty says so instead of being left 
 
 3Scapes announces a world event to everyone at once, in the middle of whatever is scrolling by.
 This plugin catches the announcement from GMCP (`WorldEvent.Announce`), so it is not lost in a
-fight. The panel shows the latest event: its theme, realm, difficulty, the text, and how long ago
+fight. The **Events** tab shows the latest event: its theme, realm, difficulty, the text, and how long ago
 it was announced. Events before it are listed under **Earlier**; click one to read its text.
 
 A new event gives a notification (on a paired phone too) and a beep. The list keeps the last 50
 events between sessions and is shared by all your characters on the MUD. An event several of them
 hear at once is listed and notified once.
+
+**The Map tab** draws an event's dungeon as you walk it (0.2.0). It only listens: nothing is sent
+to the game, and nothing walks for you. Every room you have been in is drawn, with the ways between
+them and a dashed square for each exit you have not taken; `E` is the entrance, `v` and `^` stairs,
+`T` a treasure room, and the ringed one is you. Point at a room for its name and exits. Each floor
+has its own map. Above it are the floor, the rooms walked, the exits left to try, and the enemies
+and time left as the server reports them (every five minutes; the time counts down in between).
+
+One room of a floor may have *swirling patterns of energy* on its walls; the map marks it `M` and
+says so. Type `study patterns` there and the map takes in the whole floor: the rooms you have not been in as dark squares, and `B` the
+boss, `P` a puzzle, `T` treasure, `S` stairs, `M` the pattern's own room. The pattern does not say
+how the rooms are joined, so the ways between them still appear as you walk. If it does not fit the
+rooms you have walked, it is not used and the output says so.
+
+The rooms in there share one number, so the map counts your steps. If something moves you in a
+way it cannot explain, it says *lost* and draws nothing until you reach a room it knows. The map is
+kept when you step out, reconnect or restart, and starts afresh in a new dungeon; **Start over** (or
+`wev map new`) does it by hand. When the boss is dead the map says *finished*; it can still be read until you enter
+the next dungeon. 3S Map is put on hold while you are inside.
 
 | Command | What it does |
 |---|---|
@@ -2157,12 +2176,12 @@ hear at once is listed and notified once.
 | `wev history` | Print the list, newest last. |
 | `wev notify on\|off` | The notification. Default **on**, per character. |
 | `wev sound on\|off` | The beep. Default **on**, per character. |
+| `wev map new` | Start the dungeon map over from where you stand. |
 | `wev raw` | The WorldEvent messages as the server sent them, for working out what they mean. |
 
-The game has not been seen to say when an event **ends**, so the panel gives its age and never
-claims it is still on. The server also offers `WorldEvent.Status`, which nobody has seen arrive
-yet; if it does, a **Status** block shows its fields under the server's own names. An event that
-came before the plugin was switched on is listed as *before* that time. Needs Scrye 1.23.1.
+How long an event stays open is only told to those inside it, so the Events tab gives an event's age
+and never claims it is still on. An event that came before the plugin was
+switched on is listed as *before* that time. Needs Scrye 1.23.1.
 
 ---
 
