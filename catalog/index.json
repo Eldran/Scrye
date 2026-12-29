@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "3193e2d5c337ada060bdc5f42ad4ace7b6f3a2c1",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/3193e2d5c337ada060bdc5f42ad4ace7b6f3a2c1/src/Scrye.App/plugins/",
-  "generated": "2026-12-28T06:52:31Z",
+  "ref": "fdce2f354a933d7334dfcbfcef4fe3fdfb57e86a",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/fdce2f354a933d7334dfcbfcef4fe3fdfb57e86a/src/Scrye.App/plugins/",
+  "generated": "2026-12-29T07:10:22Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -132,9 +132,9 @@
     {
       "id": "3k-vitals",
       "name": "Vitals 3K",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": "Joakim",
-      "description": "Compact vitals HUD for 3Kingdoms, from its MIP feed: HP, SP and your guild's two pools as bars, the guild's own status lines in the guild's colours, the enemy with its condition and the combat round, and your level with how far you are towards the next. A pool your guild does not have gets no bar. The pools are named by the MUD when it sends the names, which it seldom does in time - name them yourself on the Settings tab or with 'vitalsk gp1 <name>'. Settings also hides any part. Alias 'vitalsk'. It sends nothing. For 3Scapes, use 3S Vitals.",
+      "description": "Compact vitals HUD for 3Kingdoms, from its MIP feed: HP, SP and your guild's two pools as bars, the guild's own status lines in the guild's colours, the enemy with its condition and the combat round, and your level with how far you are towards the next. A pool your guild does not have gets no bar. The pools are named by the MUD when it sends the names, which it seldom does in time - name them yourself on the Settings tab or with 'vitalsk gp1 <name>'. Settings also hides any part. Alias 'vitalsk'. It sends nothing. For 3Scapes, use 3S Vitals. 0.2.0: the bars are light when full and darker the lower they get, with the numbers beside them: HP green, SP blue, the enemy red, the guild's pools violet and brass.",
       "mudIds": [
         "*"
       ],
@@ -154,16 +154,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "f6741b11b3f2e92c034708550139cefb2ea3efb0962d10065249941c3645525b",
-          "size": 9832
+          "sha256": "0d40f275b18eb26a6aa4c711bf945a5cbf76c0129851ea7f3d13cfa99adff96d",
+          "size": 10756
         },
         {
           "path": "plugin.json",
-          "sha256": "e3f3fb332b93902dbeda1eba0798359ee1aab1365d3dd37fc8e2417524eae080",
-          "size": 938
+          "sha256": "e42dd846c2ec08e7bbe8ca0f53755a683ad5640e0b6ec5a4ddd00805008ad27b",
+          "size": 1105
         }
       ],
-      "totalSize": 10770
+      "totalSize": 11861
     },
     {
       "id": "3s-balatro",
@@ -1129,9 +1129,9 @@
     {
       "id": "3s-vitals",
       "name": "3S Vitals",
-      "version": "2.6.0",
+      "version": "2.7.0",
       "author": "Joakim",
-      "description": "Compact vitals HUD: stat gauges plus the current enemy and its health, now with a Settings tab. Works on both feeds: GMCP (3Scapes - Char.Vitals + Guild.State, enemy from Char.Combat, plus a Coffin gauge) and MIP (3K, or 3S with MIP on - the classic character./vik./enemy. paths). A Viking gets HP / Seid / Vig / Rad by their drift-proof named keys; every other guild gets HP / SP plus its two guild pools labelled with the server's own names for them (guild.info gp1_name/gp2_name), so any guild's bars come out right without the plugin knowing the guild. A Cyborg gets HP / Power / Heat, a Gentech HP / PU / CPC, a Mage HP / SP / Umbra / Conc (2.1.0), a Juggernaut HP / SP / Heat / Stim (2.2.0), an Elemental HP / SP / Energy (2.3.0), a Bladesinger HP / SP / Nekra / Sokra (2.4.0), a Shaman HP / SP / Vis / Vis Major, the two pools under the server's own names (2.5.0), and a Necromancer HP / SP / NP, its necro points (2.6.0). Settings pins Auto / Viking / Cyborg / Gentech / Mage / Juggernaut / Elemental / Bladesinger / Shaman / Necromancer / Generic ('vitals guild ...' works too).",
+      "description": "Compact vitals HUD: stat gauges plus the current enemy and its health, now with a Settings tab. Works on both feeds: GMCP (3Scapes - Char.Vitals + Guild.State, enemy from Char.Combat, plus a Coffin gauge) and MIP (3K, or 3S with MIP on - the classic character./vik./enemy. paths). A Viking gets HP / Seid / Vig / Rad by their drift-proof named keys; every other guild gets HP / SP plus its two guild pools labelled with the server's own names for them (guild.info gp1_name/gp2_name), so any guild's bars come out right without the plugin knowing the guild. A Cyborg gets HP / Power / Heat, a Gentech HP / PU / CPC, a Mage HP / SP / Umbra / Conc (2.1.0), a Juggernaut HP / SP / Heat / Stim (2.2.0), an Elemental HP / SP / Energy (2.3.0), a Bladesinger HP / SP / Nekra / Sokra (2.4.0), a Shaman HP / SP / Vis / Vis Major, the two pools under the server's own names (2.5.0), and a Necromancer HP / SP / NP, its necro points (2.6.0). Settings pins Auto / Viking / Cyborg / Gentech / Mage / Juggernaut / Elemental / Bladesinger / Shaman / Necromancer / Generic ('vitals guild ...' works too). 2.7.0: the bars are drawn like the guild panels' - light when full and darker the lower they get, with the numbers beside them. HP is green, SP blue, the enemy red, and the guild's pools, heat and the coffin each have a colour of their own (Scrye 1.20 or later; an older one keeps the plain bars).",
       "mudIds": [
         "*"
       ],
@@ -1151,16 +1151,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "5fd029df044902a4f0817a4427ce7c61dc9d9921a9194f2b8f80fc8f01245ecf",
-          "size": 19793
+          "sha256": "b0da0ecfef8a86662f0572a029468b2d4208d2b37b29713e6886353b94ebc8f7",
+          "size": 23376
         },
         {
           "path": "plugin.json",
-          "sha256": "30faa852be7c9a1d47f598068ea28fd4b3cd3e10d90c5ee43d04f003d95aa180",
-          "size": 1478
+          "sha256": "589b2aff2f21c2fd8821a4f89cd0796324bf4dee9d5a57e50026978f7e0fb881",
+          "size": 1776
         }
       ],
-      "totalSize": 21271
+      "totalSize": 25152
     },
     {
       "id": "3s-warfields",
@@ -1205,9 +1205,9 @@
     {
       "id": "3s-worldevents",
       "name": "3S World Events",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": "Joakim",
-      "description": "Catches 3Scapes' world events, which the game announces to everyone in the middle of whatever is scrolling by ('A dark gateway manifests, leading to a tower of undeath!'). The panel shows the latest one - its theme, realm, difficulty, the announcement and how long ago it came - and the ones before it, a click on one opening its text. A new event gives a notification (a phone push too) and a beep; 'wev notify on|off' and 'wev sound on|off' turn those off. The list is kept between sessions and shared by all your characters on the MUD, and an event several of them hear at once is listed and notified once, not once each. Step into an event's dungeon and the Map tab draws it as you walk: every room visited, the exits not taken yet, the entrance, stairs and treasure rooms, one map per floor, with the enemies left and the time left as the server gives them. On a floor with 'swirling patterns of energy', 'study patterns' there fills in the rest of it - the rooms not visited, the boss, puzzles, treasure and stairs - laid over what you have walked. It only listens - nothing is sent and nothing walks for you - and it puts 3S Map on hold meanwhile, because all the rooms in there share one number. 'wev' prints the latest event, 'wev history' the list, 'wev map new' starts the map over. Needs Scrye 1.23.1 or later, the first to ask the server for world events (GMCP WorldEvent.Announce and WorldEvent.Status). The messages are kept as they came: 'wev raw' prints them. 0.2.0 (28 Dec 2026): the Map tab, built from one walk through a dungeon's first floor and the pattern of its second; a new announcement no longer clears the status of the event you are in. 0.1.1 (28 Dec 2026): the game's colour codes in the text ('@mystical gateway@white:') are read as colours instead of shown, in the panel, the notification and the commands; events already in the list come out right too. 0.1.0 (27 Dec 2026): the first version.",
+      "description": "Catches 3Scapes' world events, which the game announces to everyone in the middle of whatever is scrolling by ('A dark gateway manifests, leading to a tower of undeath!'). The panel shows the latest one - its theme, realm, region, difficulty, the announcement and how long ago it came - and the ones before it, a click on one opening its text. A new event gives a notification (a phone push too) and a beep; 'wev notify on|off' and 'wev sound on|off' turn those off. The list is kept between sessions and shared by all your characters on the MUD, and an event several of them hear at once is listed and notified once, not once each. Step into an event's dungeon and the Map tab draws it as you walk: every room visited, the exits not taken yet, the entrance, stairs and treasure rooms, one map per floor, with the enemies left and the time left as the server gives them. On a floor with 'swirling patterns of energy', 'study patterns' there fills in the rest of it - the rooms not visited, the boss, puzzles, treasure and stairs - laid over what you have walked. It only listens - nothing is sent and nothing walks for you - and it puts 3S Map on hold meanwhile, because all the rooms in there share one number. 'wev' prints the latest event, 'wev history' the list, 'wev map new' starts the map over. Needs Scrye 1.23.1 or later, the first to ask the server for world events (GMCP WorldEvent.Announce and WorldEvent.Status). The messages are kept as they came: 'wev raw' prints them. 0.2.1 (29 Dec 2026): the region, which the game now sends ('Plains'), in the panel, the notification and the commands; and when the panel is behind another page of a book, or rolled up, a new event lights its tab until you open it (needs Scrye 1.24; an older one just does not light it). 0.2.0 (28 Dec 2026): the Map tab, built from one walk through a dungeon's first floor and the pattern of its second; a new announcement no longer clears the status of the event you are in. 0.1.1 (28 Dec 2026): the game's colour codes in the text ('@mystical gateway@white:') are read as colours instead of shown, in the panel, the notification and the commands; events already in the list come out right too. 0.1.0 (27 Dec 2026): the first version.",
       "mudIds": [
         "*"
       ],
@@ -1231,16 +1231,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "17075bc32a1ba4b94819f38b779a693678fa2da3d6e81f550b845a5bb7e9cb5f",
-          "size": 36344
+          "sha256": "905965c9a6b4e4c84317faf317b5a41767d51fb2ab5130416aeabf3c64520568",
+          "size": 37148
         },
         {
           "path": "plugin.json",
-          "sha256": "5cbcdbea93fd50e80af5a5900e94c2e30dda54fc7be976c3f6b36ff95cd5650b",
-          "size": 2420
+          "sha256": "f2fd000eef4e10076e041529a460c4ca340506312164bb109de3ca6d9fd1a34f",
+          "size": 2716
         }
       ],
-      "totalSize": 38764
+      "totalSize": 39864
     }
   ]
 }
