@@ -449,7 +449,7 @@ check(#sent == 1 and sent[1] == "e", "...and the patrol takes the other in-area 
 -- 10. Combat pauses the patrol and its end resumes it - the one deliberate resume.
 fresh_client() ; load_plugin()
 explore()
-farm("start") ; fire_timers()
+farm("start") ; farm("exclude angry bull") ; fire_timers()   -- left alone, so only waited out
 room(F2)                           -- arrived; next step now on the pace timer
 clear()
 combat('{ "attacker": "an angry bull", "attacker_hp": "healthy", "rounds": 1, "target": "you" }')
@@ -473,7 +473,7 @@ check(#sent == 1, "...and the next step goes out")
 --      fight - the patrol resumes.
 fresh_client() ; load_plugin()
 explore()
-farm("start") ; fire_timers()
+farm("start") ; farm("exclude angry bull") ; fire_timers()   -- left alone, so only waited out
 room(F2)
 combat('{ "attacker": "an angry bull", "attacker_hp": "healthy", "rounds": 2, "target": "you" }')
 clear()
@@ -488,7 +488,7 @@ check(#sent == 1, "...and the patrol steps on")
 --      through the ordinary combat-over path - same note, same resume.
 fresh_client() ; load_plugin()
 explore()
-farm("start") ; fire_timers()
+farm("start") ; farm("exclude angry bull") ; fire_timers()   -- left alone, so only waited out
 room(F2)
 combat('{ "attacker": "an angry bull", "attacker_hp": "healthy", "rounds": 1, "target": "you" }')
 clear()
@@ -4304,6 +4304,218 @@ do
   local plain_kl = state["plugin.3s-farmer.killlog"] or ""
   local xp = plain_kl:match("Small cur\t2\t[^\t]*\t([^\t\n]*)")
   check(xp == "-" or xp == "" or (cur and cur:find(xp .. " xp", 1, true) ~= nil), "drawn: what the last one paid reads '<n> xp' (" .. tostring(cur) .. ")")
+  HOST_API = nil
+end
+
+-- A MOB THAT CAME TO US (28 Dec 2026). The room is listed only on the way in, so a mob that
+-- wanders in later is known only by attacking: between hunts that fight becomes the hunt.
+do
+  local function foe(name, hp, r) combat('{ "attacker": "' .. name .. '", "attacker_hp": ' .. (hp or 90) .. ', "rounds": ' .. (r or 1) .. ', "target": "you" }') end
+  local function over() combat('{ "attacker": "", "attacker_hp": 0, "rounds": 0 }') end
+  local function count(cmd) local n = 0 ; for _, c in ipairs(sent) do if c == cmd then n = n + 1 end end ; return n end
+  local function kills() return tonumber((state["plugin.3s-farmer.counters"] or ""):match("Kills\t(%d+)")) end
+  local function logged(name) return (state["plugin.3s-farmer.killlog"] or ""):find(name .. "\t1\t", 1, true) ~= nil end
+  local function begin()
+    fresh_client() ; load_plugin() ; explore()
+    farm("after get all from corpse")
+    farm("start") ; contents(EMPTY) ; sent = {}
+  end
+
+  begin()
+  foe("a grey wolf", 99, 0) ; foe("a grey wolf", 40, 3)
+  check(said("attacked by a grey wolf") and not said("patrol waiting"), "came to us: the attacker is taken on")
+  check(#sent == 0, "came to us: no 'kill' and no step goes out, the fight is already on")
+  fire_trigger("dealt the killing blow", "You", "a grey wolf") ; over()
+  fire_timers() ; fire_timers()
+  check(count("get all from corpse") == 1, "came to us: its corpse is looted, once")
+  check(kills() == 1, "came to us: it counts as the patrol's kill")
+  check(logged("a grey wolf"), "came to us: logged under its own name")
+  fire_timers()
+  check(#sent >= 2, "came to us: and the patrol walks on")
+
+  begin() ; farm("exclude grey wolf") ; sent = {}
+  foe("a grey wolf")
+  check(not said("attacked by") and said("patrol waiting"), "came to us: an excluded mob is only waited out")
+  fire_trigger("dealt the killing blow", "You", "a grey wolf") ; over() ; fire_timers()
+  check(count("get all from corpse") == 0 and kills() == 0, "came to us: ...not looted, not the patrol's")
+
+  begin() ; farm("pause") ; clear() ; foe("a grey wolf")
+  check(not said("attacked by"), "came to us: a paused patrol takes nothing on")
+
+  begin() ; contents('{ "items": [ { "type": "player", "name": "Bob", "count": 1 } ] }') ; clear() ; foe("a grey wolf")
+  check(not said("attacked by"), "came to us: nor one with a stranger who was here first")
+
+  -- it ends with no kill of ours - it fled, or the rounds just stop coming: the patrol walks on
+  begin() ; foe("a grey wolf") ; over() ; fire_timers() ; fire_timers()
+  check(#sent == 1 and kills() == 0, "came to us: a fight that ends with no kill lets the patrol go")
+  begin() ; foe("a grey wolf")
+  for _ = 1, 9 do tick() end
+  fire_timers() ; fire_timers()
+  check(#sent == 1, "came to us: so does one that goes silent")
+
+  -- the step already on its way lands first
+  begin() ; fire_timers() ; clear() ; foe("a grey wolf")
+  check(not said("attacked by"), "came to us: nothing is taken on with a step in flight")
+
+  -- a pass room is walked through, whatever is in it
+  begin() ; farm("room 1 pass") ; farm("room 2 pass") ; farm("room 3 pass") ; clear() ; foe("a grey wolf")
+  check(not said("attacked by"), "came to us: nor in a pass room")
+
+  -- joining a hunt: each kill under its own name, and no-loot asks about the one that died
+  begin() ; farm("noloot grey wolf")
+  contents(CUR) ; prompt() ; sent = {}
+  foe("Small cur") ; foe("a grey wolf")
+  check(not said("attacked by"), "joined: a hunt already on is left as it is")
+  fire_trigger("dealt the killing blow", "You", "a grey wolf")
+  fire_timers()
+  check(logged("a grey wolf") and not logged("Small cur"), "joined: logged as the wolf, not as the target")
+  check(count("get all from corpse") == 0, "joined: the no-loot list is asked about the wolf")
+  foe("Small cur", 20, 5)
+  fire_trigger("dealt the killing blow", "You", "a small cur") ; contents(EMPTY) ; over()
+  fire_timers() ; fire_timers()
+  check(logged("Small cur") and kills() == 2, "joined: then the target under its own")
+  check(count("get all from corpse") >= 1, "joined: and the target is looted")
+
+  -- the one still fighting is timed from the other's death, not from the hunt's start
+  begin() ; contents(CUR) ; prompt() ; foe("Small cur") ; foe("a grey wolf")
+  for _ = 1, 5 do tick() end
+  fire_trigger("dealt the killing blow", "You", "a grey wolf")
+  for _ = 1, 3 do tick() end
+  fire_trigger("dealt the killing blow", "You", "a small cur")
+  local log = state["plugin.3s-farmer.killlog"] or ""
+  check(log:find("a grey wolf\t1\t5s", 1, true) and log:find("Small cur\t1\t3s", 1, true), "joined: each is timed on its own (" .. log .. ")")
+
+  -- a blow worded unlike any name we know is still the target's
+  begin() ; contents(CUR) ; prompt() ; foe("Small cur")
+  fire_trigger("dealt the killing blow", "You", "the beast")
+  check(logged("Small cur"), "joined: an unknown wording is the target")
+end
+
+-- SPAWNS (28 Dec 2026): a mob a kill can bring out is on no list, so once the room is clear
+-- it is tried by name before the patrol walks on ('farm spawn valkyrie').
+do
+  local EIN = '{ "items": [ { "type": "monster", "name": "An Einherjer", "count": 1 } ] }'
+  local EIN2 = '{ "items": [ { "type": "monster", "name": "An Einherjer", "count": 2 } ] }'
+  local function count(cmd) local n = 0 ; for _, c in ipairs(sent) do if c == cmd then n = n + 1 end end ; return n end
+  local function gone(w) fire_trigger("There is no", w) end
+  local function over() combat('{ "attacker": "", "attacker_hp": 0, "rounds": 0 }') end
+  local function foe(name) combat('{ "attacker": "' .. name .. '", "attacker_hp": 80, "rounds": 2 }') end
+  local function slay(name) fire_trigger("dealt the killing blow", "You", name) ; over() ; fire_timers() end
+  local function moved() for _, c in ipairs(sent) do if not c:find("^kill") and c ~= "get all from corpse" then return true end end return false end
+  local function log() return state["plugin.3s-farmer.killlog"] or "" end
+  local function begin(what)
+    fresh_client() ; load_plugin() ; explore() ; farm("start")
+    farm("spawn " .. (what or "Valkyrie")) ; sent = {}
+  end
+
+  begin()
+  check(state["plugin.3s-farmer.spawnlist"] == "valkyrie", "spawn: on the Mobs tab")
+  contents(EMPTY) ; prompt() ; fire_timers()
+  check(count("kill valkyrie") == 0 and moved(), "spawn: not tried in a room nothing died in")
+
+  begin() ; contents(EIN2) ; prompt() ; slay("An Einherjer")
+  check(count("kill einherjer") == 2 and count("kill valkyrie") == 0, "spawn: the rest of the room first")
+  slay("An Einherjer")
+  check(count("kill valkyrie") == 1 and not moved(), "spawn: the room clear, it is tried before any step")
+  gone("valkyrie") ; fire_timers()
+  check(count("kill valkyrie") == 1 and moved(), "spawn: not there - tried once, and on")
+
+  begin() ; farm("after get all from corpse") ; contents(EIN) ; prompt() ; slay("An Einherjer")
+  foe("a Valkyrie of Odin") ; fire_timers()
+  check(not moved() and (state["plugin.3s-farmer.target"] or ""):find("Valkyrie of Odin", 1, true) ~= nil, "spawn: there - it is fought, and the panel names it (" .. tostring(state["plugin.3s-farmer.target"]) .. ")")
+  slay("a Valkyrie of Odin")
+  check(log():find("a Valkyrie of Odin\t1\t", 1, true) and count("get all from corpse") == 2, "spawn: logged by its full name, looted (" .. log() .. ")")
+  check(count("kill valkyrie") == 2, "spawn: its own kill asks again")
+  gone("valkyrie") ; fire_timers()
+  check(moved(), "spawn: then on")
+
+  -- killed before Char.Combat named it: the blow's name, not the word typed
+  begin() ; contents(EIN) ; prompt() ; slay("An Einherjer") ; slay("the Valkyrie")
+  check(log():find("Valkyrie\t1\t", 1, true) and not log():find("valkyrie\t", 1, true), "spawn: named by the blow (" .. log() .. ")")
+
+  -- the fight ends with no kill: asked for once more, then let go
+  begin() ; contents(EIN) ; prompt() ; slay("An Einherjer") ; foe("a Valkyrie") ; over() ; fire_timers()
+  check(count("kill valkyrie") == 2, "spawn: a fight that lapsed is taken up again")
+  gone("valkyrie") ; fire_timers()
+  check(count("kill valkyrie") == 2 and moved(), "spawn: it fled - on")
+
+  -- several, in order; and one nothing answers is given up on
+  begin() ; farm("spawn raven") ; contents(EIN) ; prompt() ; slay("An Einherjer") ; gone("valkyrie")
+  check(sent[#sent] == "kill raven", "spawn: the next on the list is tried")
+  for _ = 1, 12 do tick() end
+  fire_timers()
+  check(moved(), "spawn: a try nothing answers does not hold the patrol")
+
+  -- what must not be attacked is not tried
+  begin() ; farm("never valkyrie") ; contents(EIN) ; prompt() ; slay("An Einherjer") ; fire_timers()
+  check(count("kill valkyrie") == 0 and moved(), "spawn: a never-listed one is not tried")
+
+  -- the box, the bad word, the drop, the other area, the reload
+  begin() ; clear() ; farm("spawn valkyrie; quit")
+  check(said("the word you would kill it by") and state["plugin.3s-farmer.spawnlist"] == "valkyrie", "spawn: only a name is taken")
+  farm("spawn valkyrie") ; check(said("already tried"), "spawn: once is enough")
+  farm("stop") ; room(W4)
+  check(state["plugin.3s-farmer.spawnlist"]:find("none in Woods", 1, true) ~= nil, "spawn: per area")
+  disconnect() ; fresh_client(true) ; load_plugin() ; room(F3)
+  check(state["plugin.3s-farmer.spawnlist"] == "valkyrie", "spawn: survives a reload")
+  farm("spawn -valkyrie")
+  check(state["plugin.3s-farmer.spawnlist"]:find("none in Farmland", 1, true) ~= nil, "spawn: dropped")
+end
+
+-- STEADY (29 Dec 2026, Joakim: "a bit jerky when it changes mobs"). On a host that draws, a
+-- patrol going from fight to fight changes words on the Patrol tab, never its layout: no
+-- rebuild of the panel, and nothing above the roster gains or loses a line.
+do
+  local R = "plugin.3s-farmer.r."
+  local EIN2 = '{ "items": [ { "type": "monster", "name": "An Einherjer", "count": 2 }, { "type": "monster", "name": "A gnome", "count": 1 } ] }'
+  local function lines(key) local n = 0 ; for l in (state[R .. key] or ""):gmatch("[^\n]+") do if l then n = n + 1 end end return n end
+  local function at(key)
+    for i, w in ipairs(panel.tabs[1].widgets) do if w.bind == R .. key and w.type ~= "section" then return i end end
+  end
+  HOST_API = "1.26"
+  fresh_client() ; load_plugin() ; explore()
+  check(at("tiles") < at("facts") and at("facts") < at("target") and at("target") < at("roster") and at("roster") < at("killlog"),
+        "steady: Session stands over what changes with every mob")
+  farm("start")
+  local was, seen, moods = panel, nil, {}
+  local function look(what)
+    local sub = (state[R .. "status"] or ""):match("^[^\t]*\t([^\t]*)")
+    local now_ = table.concat({ sub ~= "" and "sub" or "bare", lines("tiles"), lines("facts"), lines("target") }, "/")
+    check(seen == nil or now_ == seen, "steady: the same lines over the roster " .. what .. " (" .. now_ .. ", was " .. tostring(seen) .. ")")
+    seen = now_
+    check(lines("roster") >= 1, "steady: the roster keeps a line " .. what)
+    moods[(state[R .. "status"] or ""):match("([^\t]*)\t[^\t]*$") or "?"] = true
+  end
+  local function slay(name)
+    fire_trigger("dealt the killing blow", "You", name) ; combat('{ "attacker": "", "attacker_hp": 0, "rounds": 0 }')
+    look("as " .. name .. " falls") ; fire_timers() ; look("after it")
+  end
+  look("at the start")
+  contents(EMPTY) ; prompt() ; look("in an empty room")
+  check(state[R .. "roster"] == "nobody here\t\t\t\tdim" and state[R .. "target"] == "no target\t\t\t\tdim", "steady: empty, it says so")
+  local before = #sent
+  for _, w in ipairs(panel.tabs[1].widgets) do if w.bind == R .. "roster" and w.onRowClick then w.onRowClick("nobody here", 1) ; w.onRowMenu("nobody here", 1) end end
+  check(#sent == before and (state["plugin.3s-farmer.exlist"] or ""):find("nothing excluded", 1, true) ~= nil, "steady: a click on that line does nothing")
+  contents(EIN2) ; prompt() ; look("in a room with mobs")
+  combat('{ "attacker": "An Einherjer", "attacker_hp": 80, "rounds": 2 }') ; look("in a fight")
+  slay("An Einherjer") ; slay("An Einherjer") ; slay("A gnome")
+  room(F2) ; contents(EMPTY) ; prompt() ; tick() ; look("in the next room")
+  check(moods.fighting and moods.patrolling, "steady: it did go from patrolling to fighting and back")
+  check(panel == was, "steady: and the panel was never rebuilt")
+
+  -- the one word on a button does need it, in a fight too
+  local function pause_button()
+    for _, w in ipairs(panel.tabs[1].widgets) do
+      if w.type == "buttonrow" then for _, b in ipairs(w.buttons) do if b.text == "Pause" or b.text == "Resume" then return b end end end
+    end
+  end
+  pause_button().action()
+  check(panel ~= was and pause_button().text == "Resume", "steady: paused, the button says Resume")
+  was = panel
+  pause_button().action()
+  check(panel ~= was and pause_button().text == "Pause", "steady: and Pause again")
+  farm("stop")
+  check(state[R .. "target"] == "" and state[R .. "status"]:find("\toff\tdim$") ~= nil, "steady: off patrol the target card goes")
   HOST_API = nil
 end
 
