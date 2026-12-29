@@ -157,6 +157,7 @@ check(a.st("facts") == "Difficulty\tNormal\nAnnounced\t" .. os.date("%H:%M", NOW
 check(a.st("note") == "", "the 'none yet' line goes")
 check(#a.notes == 1 and a.notes[1] == "World event: A dark gateway manifests, leading to a tower of undeath! (Fantasy, Normal)", "one notification: " .. tostring(a.notes[1]))
 check(a.beeps == 1, "one beep")
+check(a.panel.attention == "plugin.3s-worldevents.attention" and a.st("attention") ~= "", "the panel's tab is lit")
 
 -- 3. a second character hears the same one, and it is one event
 local b = client(shared)
@@ -165,12 +166,15 @@ check(b.st("now"):find("Undead tower", 1, true) ~= nil, "another character sees 
 NOW = NOW + 2
 b.gmcp("Announce", TOWER)
 check(#b.notes == 0 and b.beeps == 0, "no second notification")
+check(b.st("attention") ~= "", "but its own window's tab is lit too")
+local lit = b.st("attention")
 check(#decode(shared.events) == 1, "listed once")
 
 -- 4. the same tower another day is a new event
 NOW = NOW + 86400
 b.gmcp("Announce", TOWER)
 check(#decode(shared.events) == 2 and #b.notes == 1, "the same announcement a day later counts")
+check(b.st("attention") ~= lit, "and lights it again")
 check(b.st("past"):find("Undead tower", 1, true) ~= nil and b.st("past_note") == "1", "the first is under Earlier")
 
 -- 5. time moves on; the first character's panel picks up what the second heard
@@ -191,7 +195,7 @@ c.settle()
 local late_shared = {}
 local d = client(late_shared)
 d.gmcp("Announce", TOWER)
-check(#d.notes == 0 and d.beeps == 0, "a replayed event does not notify")
+check(#d.notes == 0 and d.beeps == 0 and d.st("attention") == "", "a replayed event does not notify, nor light the tab")
 check(d.st("now"):match("^[^\n]*") == "Undead tower\t\tFantasy\t#B48CF0", "nor claim an age: " .. d.st("now"):match("^[^\n]*"))
 check(d.st("facts"):find("Announced\tbefore ", 1, true) ~= nil, "'before' when it was heard")
 d.settle()
@@ -682,6 +686,30 @@ do
   -- the next dungeon starts empty, whatever its first room looks like
   v.room("Shadowed vault crossing", "nw", 2)
   check(tile(c, "Rooms") == "1" and badge(c) == "inside", "the next one is a new map")
+end
+
+-- 28. the region, sent since 29 Dec 2026 (VERBATIM, Goran's capture, 04:02:14)
+do
+  local LAB = '{ "lines": [ "A @hazard rift@white: opens to a quarantined bio-lab!", "Mutated viral strains have infected all personnel and security systems.", "Contamination spreads as biohazard protocols fail catastrophically." ], "full": 1, "theme": "viral_containment", "realm": "science", "region": "Plains", "difficulty": "normal" }'
+  local mud = {}
+  local c = client(mud)
+  c.settle()
+  c.gmcp("Announce", LAB)
+  check(c.st("facts"):find("^Region\tPlains\nDifficulty\tNormal\nAnnounced\t") ~= nil, "region on the card: " .. c.st("facts"))
+  check(c.notes[1] == "World event: A hazard rift opens to a quarantined bio-lab! (Science, Plains, Normal)", "in the notification: " .. tostring(c.notes[1]))
+  check(c.type("wev"):find("Science, Plains, Normal", 1, true) ~= nil and c.type("wev history"):find("Plains", 1, true) ~= nil, "in what is printed")
+  local other = client(mud)
+  other.settle()
+  other.gmcp("Announce", (LAB:gsub("Plains", "Hills")))
+  check(#other.notes == 1 and #decode(mud.events) == 2, "the same theme elsewhere is another event")
+  check(other.st("past"):find(", Plains, Normal\t", 1, true) ~= nil, "and under Earlier: " .. other.st("past"))
+  -- listed by 0.2.0, which dropped the region: the replay at load is that event, not a new one
+  local old = {}
+  local a1 = client(old) ; a1.settle()
+  a1.gmcp("Announce", (LAB:gsub('"region": "Plains", ', "")))
+  check(a1.st("facts"):find("Region") == nil, "no region, no tile")
+  client(old).gmcp("Announce", LAB)
+  check(#decode(old.events) == 1, "an upgrade does not list it twice")
 end
 
 print(string.format("%d passed, %d failed", pass, fail))

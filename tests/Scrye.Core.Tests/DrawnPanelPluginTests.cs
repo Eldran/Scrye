@@ -132,6 +132,8 @@ public sealed class DrawnPanelPluginTests
         Assert.Equal("Fantasy", now.Badge);
         Assert.Contains("tower of undeath", S("now"));
         Assert.Equal("", S("note"));
+        Assert.Equal($"plugin.{id}.attention", panel.Attention);  // what lights its tab in a book
+        Assert.NotEqual("", S("attention"));
 
         // stepped in, and one step on: two rooms, the exits not taken, the server's own figures
         rt.DispatchGmcp("Room.Info", """{ "exits": { "e": 0, "portal": 0, "se": 0 }, "area": "Unknown", "name": "Ancient Dungeon - Level 1", "num": 51667 }""");

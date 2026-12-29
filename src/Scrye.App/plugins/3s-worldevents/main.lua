@@ -5,6 +5,7 @@
 --                           "difficulty": "easy", "lines": [
 --                             "A @mystical gateway@white: reveals the entrance to an ancient burial chamber!",
 --                             ... one whole sentence each, not wrapped as on screen ] }
+--                         Since 29 Dec 2026 also "region": "Plains", where to look for the way in.
 --                         The '@' and '@white:' are the game's colour codes: on screen the words
 --                         between them, and the realm's name, were cyan. See COLOURS below.
 --   WorldEvent.Status     sent to a player inside an event, from the moment of stepping in:
@@ -110,7 +111,7 @@ local function keep_raw(pkg, json)
 end
 
 -- ------------------------------------------------------------- the events
--- newest first: { t, theme, realm, difficulty, lines = {...}, late }
+-- newest first: { t, theme, realm, region, difficulty, lines = {...}, late }
 -- late = heard from the replay a plugin gets when it loads, so the time is only "by then"
 local function events()
   local e = decode(BOOK.get("events"))
@@ -122,7 +123,7 @@ local function save_events(e)
 end
 
 local function read_event(d)
-  local e = { theme = clean(d.theme), realm = clean(d.realm), difficulty = clean(d.difficulty), lines = {} }
+  local e = { theme = clean(d.theme), realm = clean(d.realm), region = clean(d.region), difficulty = clean(d.difficulty), lines = {} }
   local list = type(d.lines) == "table" and d.lines or { d.lines }
   for _, l in ipairs(list) do
     l = clean(l)
@@ -137,6 +138,11 @@ end
 local function key(e)
   return table.concat({ S(e.theme), S(e.realm), S(e.difficulty), table.concat(e.lines or {}, "\n") }, "\n"):lower()
 end
+-- the same announcement; one kept before the region was sent, or by 0.2.0, has none
+local function same_event(a, b)
+  local ra, rb = S(a.region):lower(), S(b.region):lower()
+  return key(a) == key(b) and (ra == rb or ra == "" or rb == "")
+end
 local function title(e)
   if S(e.theme) ~= "" then return words(e.theme) end
   return "World event"
@@ -144,6 +150,7 @@ end
 local function facts(e)
   local f = {}
   if S(e.realm) ~= "" then f[#f + 1] = words(e.realm) end
+  if S(e.region) ~= "" then f[#f + 1] = words(e.region) end
   if S(e.difficulty) ~= "" then f[#f + 1] = words(e.difficulty) end
   return table.concat(f, ", ")
 end
@@ -478,7 +485,8 @@ local function draw()
     out[1] = esc(title(now)) .. "\t" .. (now.late and "" or esc(ago(now.t))) .. "\t" .. badge(now)
     for _, l in ipairs(now.lines or {}) do out[#out + 1] = "| " .. text(l, colour(now) or "info") end
     local facts_row = {}
-    if S(now.difficulty) ~= "" then facts_row[1] = "Difficulty\t" .. esc(words(now.difficulty)) end
+    if S(now.region) ~= "" then facts_row[1] = "Region\t" .. esc(words(now.region)) end
+    if S(now.difficulty) ~= "" then facts_row[#facts_row + 1] = "Difficulty\t" .. esc(words(now.difficulty)) end
     facts_row[#facts_row + 1] = "Announced\t" .. esc(when(now))
     scrye.setState(P .. "facts", table.concat(facts_row, "\n"))
     scrye.setState(P .. "note", "")
@@ -492,7 +500,7 @@ local function draw()
   for i = 2, #all do
     local e = all[i]
     past[#past + 1] = "@{click=wev show " .. i .. "}" .. esc(title(e)) .. "@{}\t"
-      .. esc(when(e) .. (S(e.difficulty) ~= "" and ", " .. words(e.difficulty) or "")) .. "\t" .. badge(e)
+      .. esc(when(e) .. (S(e.region) ~= "" and ", " .. words(e.region) or "") .. (S(e.difficulty) ~= "" and ", " .. words(e.difficulty) or "")) .. "\t" .. badge(e)
     if e.t == open_t then
       for _, l in ipairs(e.lines or {}) do past[#past + 1] = "| " .. text(l, colour(e) or "info") end
     end
@@ -662,14 +670,15 @@ scrye.onGmcp("WorldEvent.Announce", function(json)
   end
   e.t = os.time()
   local all = events()
-  local k = key(e)
   if loading then
-    for _, old in ipairs(all) do if key(old) == k then return end end
+    for _, old in ipairs(all) do if same_event(old, e) then return end end
     e.late = true
   end
   keep_raw("WorldEvent.Announce", json)
+  -- the panel's tab lights up when it is behind another page of a book (Scrye API 1.30)
+  if not loading then scrye.setState(P .. "attention", e.t .. " " .. key(e) .. S(e.region)) end
   -- another character on this MUD heard it first: it is in the list and has been told
-  if all[1] and key(all[1]) == k and e.t - all[1].t <= SAME_WITHIN then draw(); return end
+  if all[1] and same_event(all[1], e) and e.t - all[1].t <= SAME_WITHIN then draw(); return end
   table.insert(all, 1, e)
   save_events(all)
   draw()
@@ -797,6 +806,7 @@ scrye.addPanel{
   title = "World Events",
   width = 490,
   accent = "#D9A441",
+  attention = P .. "attention",
   tabs = {
     { title = "Events", widgets = {
       { type = "text",    bind = P .. "note" },
