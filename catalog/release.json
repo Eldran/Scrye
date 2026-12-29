@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "version": "1.23.1",
-  "tag": "v1.23.1",
-  "notes": "v1.23.1 - Fixes a freeze in 1.23.0. The text window could stop drawing for good, so that Scrye had to be closed, when its text suddenly got shorter: the oldest lines dropped from a long scrollback, a cleared window, or a switch to a world with less text. That is fixed, and an error while drawing any one panel can no longer freeze the whole window. Scrye now also asks 3Scapes for its new world event data (WorldEvent.Announce and WorldEvent.Status); nothing shows it yet, but .gmcp and plugins can see it. No plugin changes.",
-  "published": "2026-12-27"
+  "version": "1.24.0",
+  "tag": "v1.24.0",
+  "notes": "v1.24.0 - Tabs that tell you when something happens. When you stack panels in a book, a page you can't see now lights up its tab when its plugin has news, and stays lit until you open it; a rolled-up panel says \"new\" on its title. 3S World Events is the first to use it, for a new event, and other plugins can follow through the catalogue (plugin API 1.30, attention on scrye.addPanel). Plugins since 1.23.1: 3S World Events 0.2.1 is new - it catches 3Scapes' world events with their region, notifies you, and draws a map of the event's dungeon as you walk it. 3S Vitals 2.7.0 and Vitals 3K 0.2.0 have new bars with the numbers beside them, light when full and darker as they drop: HP green, SP blue, the enemy red. 3S Farmer 1.20.1 and Farmer 3K 0.2.1 can try a mob that a kill may bring out (farm spawn, farmk spawn), take on mobs that walk in and attack, and have a Patrol tab that holds still from fight to fight.",
+  "published": "2026-12-29"
 }

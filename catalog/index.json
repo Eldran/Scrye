@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "d1e3aace962571ce97c9eda6fe2bbad37dce0e7a",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/d1e3aace962571ce97c9eda6fe2bbad37dce0e7a/src/Scrye.App/plugins/",
-  "generated": "2026-12-29T09:31:45Z",
+  "ref": "v1.24.0",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/v1.24.0/src/Scrye.App/plugins/",
+  "generated": "2026-12-29T10:02:04Z",
   "plugins": [
     {
       "id": "3k-chaossea",
