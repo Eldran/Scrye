@@ -267,6 +267,10 @@ local PT = {}             -- party: real player names (lowercase fragments) who 
                           -- strangers - their presence does not park the fists (persisted)
 local PF = {}             -- prefer: area -> { "name fragment", ... } in order - the mob to
                           -- attack first when several are in the room (persisted, shared)
+local SP = { areas = {} } -- spawns: area -> { "name", ... } - mobs a kill can bring out in the room
+                          -- (Idavallen: an Einherjer dies, a Valkyrie may appear). No list
+                          -- ever names them, so the patrol tries each once the room is
+                          -- clear, before it walks on (Joakim, 28 Dec 2026; persisted, shared)
 local AL = {}             -- always: mob name fragments attacked even with a stranger in the
                           -- room - the aggro ones that will not let you walk on (persisted, shared)
 local RT = { on = false, areas = {}, idle = 300, kills = 0 }   -- area rotation ('farmk rota'): after a
@@ -314,6 +318,8 @@ local B = {               -- the current room's population and the fight (never 
   parking = false,        -- the run limit was reached: walking to the rest room to stop there
   hunting = false,        -- committed to clearing this room before patrolling on
   target = nil,           -- { name, kw } of the mob last attacked
+  tries = {},             -- spawns still to try in this room (see SP), refilled by every kill
+  foes = {},              -- bare names Char.Combat has named since the hunt opened
   hunt_at = 0,            -- clock stamp of the last 'kill' sent (times the fight)
   live_at = 0,            -- last sign of life in the hunt: the 'kill' sent, or a fight ending
   breath_until = 0,       -- when the after-kill delay armed last runs out: waiting on purpose
@@ -415,6 +421,7 @@ local function save()
   scrye.store.set("after_cmd", table.concat(C.after, "\n"))
   WORLD.set("noloot", scrye.json.encode(NL))
   WORLD.set("prefer", scrye.json.encode(PF))
+  WORLD.set("spawns", scrye.json.encode(SP.areas))
   WORLD.set("always", scrye.json.encode(AL))
   scrye.store.set("rota", scrye.json.encode(RT))
   if KLGEN ~= kl_saved then
@@ -525,6 +532,8 @@ local function load()
   if ok7 and type(nl) == "table" then NL = nl end
   local ok8, pf = pcall(scrye.json.decode, WORLD.get("prefer") or "")
   if ok8 and type(pf) == "table" then PF = pf end
+  local ok11, sp = pcall(scrye.json.decode, WORLD.get("spawns") or "")
+  if ok11 and type(sp) == "table" then SP.areas = sp end
   local ok9, al = pcall(scrye.json.decode, WORLD.get("always") or "")
   if ok9 and type(al) == "table" then AL = al end
   local ok10, rt = pcall(scrye.json.decode, scrye.store.get("rota") or "")
@@ -1322,7 +1331,7 @@ local function on_room_info(json)
     -- dance with your own guards (Goran, 17 Sep 2026). A room that was simply empty is
     -- not "quiet" in this sense: an 'm' appearing there is something new, worth a look.
     B.left = { num = here, quiet = #B.mobs > 0 and pick_from_roster(true) == nil }   -- B.mobs is still that room's
-    B.skip = {} ; B.kwidx = {} ; B.los = nil   -- give-ups, keyword tries and the LOS picture are per room
+    B.skip = {} ; B.kwidx = {} ; B.tries = {} ; B.los = nil   -- give-ups, keyword tries and the LOS picture are per room
     -- did the grid show a player in the room we are walking into? (see stranger())
     B.ghost = UNSEEN.sight[num] ~= nil and now - UNSEEN.sight[num] <= UNSEEN.keep
     B.owner = nil
@@ -1528,17 +1537,24 @@ local function attack()
   if in_combat() then return end
   local name, kw = current_target()
   if not name then name, kw = next_target() end
+  -- the room is clear as far as anybody told us: what the kill may have brought out
+  local try = nil
+  while not name and #B.tries > 0 do
+    try = table.remove(B.tries, 1)
+    if S.on and not (here and passing(here)) and fightable(try, false) then name, kw = try, try end
+  end
   if not name then
     B.hunting = false
     B.target = nil
     if S.on and not S.paused then schedule_step() end
     return
   end
-  B.target = { name = name, kw = kw }
+  B.target = { name = name, kw = kw, try = try }
   B.hunting = true
   B.hunt_at = now
   B.live_at = now
   B.engaged = false
+  B.foes = {}
   scrye.send("kill " .. kw)
   draw()
 end
@@ -1608,6 +1624,41 @@ resume_hunt = function()
   attack()   -- next mob from the fresh roster, or hunting ends and the patrol resumes
 end
 
+-- ---------- a mob that came to us ----------
+-- The server lists a room when you walk in and never again (25 Nov 2026 capture: no list
+-- after any of 14 kills; Joakim, 28 Dec 2026: a 'look' brings none either). So a mob that
+-- wanders in afterwards is on no roster, and Char.Combat naming it as our attacker is the
+-- first we hear of it. Between hunts, that fight becomes the hunt, so its kill is looted
+-- and counted like one we opened. No 'kill' is sent: the fight is already on. A mob we are
+-- told to leave alone (excluded, party, never) is still only waited out.
+function B.take_on(name)
+  if not S.on or S.paused or S.seek or S.step or S.adrift > 0 then return false end
+  if B.hunting or B.resting or B.parking then return false end
+  if here and (RR[here] == "pass" or RR[here] == "rest") then return false end
+  if not fightable(name, false) then return false end
+  B.target = { name = name, kw = keyword(name) or "" }
+  B.hunting = true
+  B.hunt_at = now
+  B.live_at = now
+  B.foes = {}
+  if S.timer then scrye.cancel(S.timer) ; S.timer = nil end
+  note("attacked by " .. name .. " - fighting it")
+  return true
+end
+
+-- Which mob a kill of the hunt was: the target, unless the blow names another one exactly -
+-- on the roster, or among those that joined the fight. The blow's wording can differ from
+-- the roster's ("Wiremouth" for "Wiremouth guard"), so a name that is nobody's is the target's.
+function B.killed(victim)
+  local t = B.target and B.target.name
+  local key = bare(victim)
+  if key == "" or not t then return t end
+  if key == bare(t) and t ~= B.target.try then return t end
+  for _, name in ipairs(B.mobs) do if bare(name) == key then return name end end
+  -- a spawn is only known by the word it was tried with: the blow names it better
+  return B.foes[key] or (not B.target.try or t ~= B.target.try) and t or nil
+end
+
 -- ---------- combat we did not start: wait it out ----------
 -- Char.Combat active means something is on us - our own attack or an aggro mob's. Either
 -- way no steps go out until it ends; when it ends and we were hunting, the hunt continues
@@ -1630,19 +1681,30 @@ local function on_combat(json)
   CC.seen = true
   CC.active = active
   if active then CC.at = now end
+  local took = active and B.take_on(tostring(c.attacker))
+  if active then B.foes[bare(c.attacker)] = tostring(c.attacker) end
   -- the hunt's 'kill' became a fight: from here on only the fight's END resumes the hunt
-  if active and B.hunting then B.engaged = true end
+  if active and B.hunting then
+    B.engaged = true
+    -- a spawn we tried is there: from here on it goes by the name the server gives it
+    if B.target and B.target.try and tostring(c.attacker):lower():find(B.target.try, 1, true) then
+      B.target.name = tostring(c.attacker)
+    end
+  end
   local was = S.fighting
   S.fighting = active
   if active and not was and S.on and S.seek then
     note("attacked - the search walks on")
   elseif active and not was and S.on then
     if S.timer then scrye.cancel(S.timer) ; S.timer = nil end
-    note("combat - patrol waiting for it to end")
+    if not took then note("combat - patrol waiting for it to end") end
   elseif was and not active and S.on and S.seek then
     -- nothing to resume: the search never stopped for it
   elseif was and not active and S.on and not S.paused then
     if B.hunting then
+      -- a spawn's fight that ended with no kill: it is on no roster to be found again, so
+      -- it is asked for once more ("There is no X here" if it fled)
+      if B.target and B.target.try then table.insert(B.tries, 1, B.target.try) end
       B.engaged = false          -- the fight is over: resume_hunt takes it from here
       B.live_at = now
       breathe(resume_hunt)
@@ -1748,6 +1810,34 @@ local function prefer_drop(name)
     end
   end
   note("'" .. name .. "' is not preferred here")
+end
+
+function SP.here() return S.lock and SP.areas[S.lock] or nil end
+function SP.add(name)
+  if not S.lock then note("not standing in a named area - spawns are per area") return end
+  name = name:lower()
+  if not name:match("^%a[%a '%-]*$") then note("a spawn is the word you would kill it by, e.g. 'farmk spawn valkyrie'") return end
+  SP.areas[S.lock] = SP.areas[S.lock] or {}
+  for _, e in ipairs(SP.areas[S.lock]) do
+    if e == name then note("'" .. name .. "' is already tried after kills in " .. S.lock) return end
+  end
+  table.insert(SP.areas[S.lock], name)
+  dirty = true ; save()
+  note("tried once a room is cleared in " .. S.lock .. ", before walking on: " .. table.concat(SP.areas[S.lock], ", "))
+  draw()
+end
+function SP.drop(name)
+  name = name:lower()
+  for i, e in ipairs(SP.here() or {}) do
+    if e == name then
+      table.remove(SP.areas[S.lock], i)
+      if #SP.areas[S.lock] == 0 then SP.areas[S.lock] = nil end
+      dirty = true ; save() ; draw()
+      note("'" .. name .. "' no longer tried after kills in " .. S.lock)
+      return
+    end
+  end
+  note("'" .. name .. "' is not on the spawn list here")
 end
 local function always_add(who)
   for _, m in ipairs(AL) do if m == who then note("'" .. who .. "' is already on the always-list") return end end
@@ -1882,7 +1972,7 @@ local function start()
     return
   end
   S.on = true ; S.paused = false ; S.lock = area ; S.visited = 0 ; S.step = nil
-  B.skip = {} ; B.kwidx = {}
+  B.skip = {} ; B.kwidx = {} ; B.tries = {}
   scrye.emit("mdb.query.tagged", '{ "tag": "avoid" }')   -- the compendium, if it is there, answers at once
   S.swept = false ; S.nowhere = nil
   S.held_on = nil
@@ -2289,6 +2379,13 @@ farm_cmd = function(args)
         else note(S.lock and ("no preference in " .. S.lock .. " - the roster's own order") or "not in a named area - preferences are per area") end
       elseif rest:sub(1, 1) == "-" then prefer_drop((rest:sub(2):gsub("^%s+", "")))
       else prefer_add(rest) end
+    elseif verb == "spawn" then
+      if rest == "" then
+        local sp = SP.here()
+        note(sp and ("tried once a room is cleared in " .. S.lock .. ": " .. table.concat(sp, ", "))
+          or "no spawns set here - 'farmk spawn <name>' tries 'kill <name>' once a room is cleared, before walking on")
+      elseif rest:sub(1, 1) == "-" then SP.drop((rest:sub(2):gsub("^%s+", "")))
+      else SP.add(rest) end
     elseif verb == "always" then
       if rest == "" then
         note(#AL > 0 and ("attacked even with a stranger in the room: " .. table.concat(AL, ", ")) or "always-list empty - 'farmk always <name>' adds a mob")
@@ -2474,6 +2571,7 @@ farm_cmd = function(args)
       note("farmk after <cmd>              sent after each kill's delay, e.g. get all from corpse ('-' clears)")
       note("farmk rooms      this area's rooms: reachable, visited this run, or cut off")
       note("farmk prefer <name> | -<name>   fought first in this area (in the order added)")
+      note("farmk spawn <name> | -<name>   a mob a kill can bring out in this area: tried once the room is clear, before walking on")
       note("farmk always <name> | -<name>   attacked even with a stranger in the room")
       note("farmk rota add|del <area> | here | on|off | idle <s> | kills <n>   patrol areas in turn: on to the next once one is farmed out, or after <n> kills in it ('here' adds the area you stand in; kills 0 = off)")
       note("farmk log [all|<place>]   the kill log, all time; 'farmk log session [all|<place>]' this session only")
@@ -2634,7 +2732,7 @@ local function corpse_handoff(fn)
   poll()
 end
 
-local function own_kill(e, victim)
+local function own_kill(e, victim, name)
   if e then
     local secs = math.max(0, now - (B.hunt_at or now))
     for _, x in ipairs({ e, e.sess }) do
@@ -2643,10 +2741,13 @@ local function own_kill(e, victim)
     end
     KLGEN = KLGEN + 1
   end
+  B.hunt_at = now              -- another mob still in this fight is timed from here
   B.kills = B.kills + 1
+  if B.target then B.target.try = nil end
+  B.tries = { table.unpack(SP.here() or {}) }
   last_kill_at = now
   draw()
-  local victim_name = (B.target and B.target.name) or tostring(victim or "")
+  local victim_name = name or tostring(victim or "")
   local function after_corpse()
     breathe(function()
       -- your own looting triggers went first, during the breath; the commands you asked
@@ -2703,15 +2804,16 @@ scrye.addTrigger{ pattern = [[^(\S+) dealt the killing blow to (.+)\.]], regex =
         TALLY.by.you = (TALLY.by.you or 0) + 1
       end
     end
-    if ours and not m.ours then own_kill(m.e, victim) else draw() end
+    if ours and not m.ours then own_kill(m.e, victim, B.killed(victim)) else draw() end
     return
   end
   local killer = mine and "you" or who
-  local kl = (ours and B.target and B.target.name) or mob_label(victim)
+  local name = ours and B.killed(victim) or nil
+  local kl = name or mob_label(victim)
   local e = tally(killer, kl)
   roster_drop_dead(victim)
   RECENT[#RECENT + 1] = { src = "text", key = key, at = now, killer = killer, e = e, ours = ours, you = you }
-  if ours then own_kill(e, victim) else draw() end
+  if ours then own_kill(e, victim, name) else draw() end
 end }
 
 scrye.onGmcp("Room.Death", function(json)
@@ -2731,11 +2833,12 @@ scrye.onGmcp("Room.Death", function(json)
   local mine = is_mine(raw)
   local ours = mine and S.on and B.hunting
   local killer = mine and "you" or (raw ~= "" and raw or "someone")
-  local kl = (ours and B.target and B.target.name) or mob_label(d.name)
+  local name = ours and B.killed(d.name) or nil
+  local kl = name or mob_label(d.name)
   local e = tally(killer, kl)
   roster_drop_dead(d.name)
   RECENT[#RECENT + 1] = { src = "gmcp", key = key, at = now, killer = killer, raw = raw, e = e, ours = ours }
-  if ours then own_kill(e, d.name) else draw() end
+  if ours then own_kill(e, d.name, name) else draw() end
 end)
 
 scrye.addTrigger{ pattern = [[^There is no (.+) here\.\s*$]], regex = true, run = function(what)
@@ -2938,7 +3041,8 @@ end
 
 -- The panel's MOOD: one word naming the state the widgets should be coloured for. The
 -- widget set is fixed once a panel is built, so a colour change means rebuilding the panel
--- - done only when this word changes, never per tick (build_panel below).
+-- - done only when this word changes, never per tick (build_panel below), and on a host that
+-- draws (RICH) not even then: there the mood is a badge.
 local function mood()
   if T.going then return "travel" end
   if not S.on then return "off" end
@@ -2948,7 +3052,7 @@ local function mood()
 end
 local MOOD_COLOR = { travel = "accent", off = "dim", fight = "error", hold = "warning", patrol = "success" }
 local build_panel      -- forward: defined with the panel below
-local panel_mood = nil
+local panel_look = nil
 
 -- The roster as the panel shows it: every monster Room.Contents listed, how many, and what
 -- the farmer makes of it - the same verdict next_target() would reach, spelled out, so a
@@ -3039,7 +3143,7 @@ local function rich_list(key)
   scrye.setState(P .. "r." .. key, table.concat(rows, "\n"))
   scrye.setState(P .. "r." .. key .. "_hint", "")
 end
-local RICH_LISTS = { "neverlist", "partylist", "exlist", "preferlist", "alwayslist", "afterlist", "nolootlist", "rotalist", "rules" }
+local RICH_LISTS = { "neverlist", "partylist", "exlist", "preferlist", "spawnlist", "alwayslist", "afterlist", "nolootlist", "rotalist", "rules" }
 
 local function rich_draw()
   -- what the patrol is doing: a heading, what goes with it under it, the mood as a badge
@@ -3048,8 +3152,10 @@ local function rich_draw()
     title = "Travelling to " .. tostring(T.going)
   elseif S.on then
     title = (S.seek and ("Seeking " .. tostring(S.seek) .. " in ") or "Patrolling ") .. tostring(S.lock)
+    -- Always a line, and never one that comes and goes with a fight (the badge says that):
+    -- everything under the heading would move at every mob (Joakim, 29 Dec 2026: "jerky").
+    sub[#sub + 1] = here and G[here] and tostring(G[here].name) or "unknown room"
     if S.paused then sub[#sub + 1] = "paused" end
-    if S.fighting then sub[#sub + 1] = "combat" end
     if B.resting then sub[#sub + 1] = "resting" end
   elseif here and G[here] then
     title = tostring(G[here].name)
@@ -3059,7 +3165,8 @@ local function rich_draw()
   end
   local m = mood()
   rset("r.status", rtx(title) .. "\t" .. rtx(table.concat(sub, " \u{00B7} ")) .. "\t" .. (MOOD_WORD[m] or m) .. "\t" .. (MOOD_COLOR[m] or "dim"))
-  rset("r.target", (B.hunting and B.target) and (rtx(B.target.name) .. "\t\tfighting\terror\terror") or "")
+  rset("r.target", (B.hunting and B.target) and (rtx(B.target.name) .. "\t\tfighting\terror\terror")
+    or S.on and "no target\t\t\t\tdim" or "")          -- on patrol the card keeps its place
 
   -- the roster: one row a line of the plain one, so index -> roster_names[index] still holds
   local src = rget("roster")
@@ -3071,18 +3178,25 @@ local function rich_draw()
       local n = tonumber(f[2]) or 1
       rows[#rows + 1] = rtx(f[1]) .. "\t" .. (n > 1 and ("x " .. n) or "") .. "\t" .. rtx(f[3]) .. "\t" .. (VERDICT_COLOR[f[3] or ""] or "")
     end
-    scrye.setState(P .. "r.roster", table.concat(rows, "\n"))
+    rich_last.roster_rows = table.concat(rows, "\n")
   end
+  -- an empty room keeps one line on patrol; no name goes with it, so a click on it does nothing
+  local mobs = rich_last.roster_rows or ""
+  rset("r.roster", mobs == "" and S.on and "nobody here\t\t\t\tdim" or mobs)
 
   -- the counters: the four that are a number as tiles, the rest as a list; one that has
-  -- nothing to say ("-") is left out
+  -- nothing to say ("-") is left out - but on patrol the two that change from room to room
+  -- keep their lines, or the list would grow and shrink with every fight
   src = rget("counters")
-  if rich_last["src.counters"] ~= src then
-    rich_last["src.counters"] = src
+  local on = S.on and true or false
+  if rich_last["src.counters"] ~= src or rich_last.counters_on ~= on then
+    rich_last["src.counters"], rich_last.counters_on = src, on
     local tiles, facts = {}, {}
     for i, l in ipairs(rlines(src)) do
       local f = rfields(l)
       if i <= 4 then tiles[#tiles + 1] = rtx(f[1]) .. "\t" .. rtx(f[2])
+      elseif f[2] == "-" and on and (f[1] == "Next room" or f[1] == "Waiting") then
+        facts[#facts + 1] = f[1] .. "\t@{dim}-@{}"
       elseif f[2] ~= "-" and f[2] ~= "" then facts[#facts + 1] = rtx(f[1]) .. "\t" .. rtx(f[2]) end
     end
     scrye.setState(P .. "r.tiles", table.concat(tiles, "\n"))
@@ -3121,6 +3235,14 @@ end
 -- which is why this works on the spec rather than being a second panel to keep in step.
 local function rich_dress(spec)
   spec.width = 380
+  -- Session goes over what changes with every mob, so a longer or shorter roster moves only
+  -- what is under it
+  local patrol = spec.tabs[1].widgets
+  local at_target, at_counters
+  for i, w in ipairs(patrol) do
+    if w.bind == P .. "target" then at_target = i elseif w.bind == P .. "counters" then at_counters = i end
+  end
+  table.insert(patrol, at_target, table.remove(patrol, at_counters))
   for _, tab in ipairs(spec.tabs) do
     local out = {}
     local function add(w) out[#out + 1] = w end
@@ -3255,6 +3377,9 @@ draw = function()
     local nl = noloot_here()
     scrye.setState(P .. "nolootlist", nl and table.concat(nl, "\n")
       or (S.lock and "(every kill in " .. S.lock .. " gets them)" or "(per area - stand in a named area)"))
+    local sp = SP.here()
+    scrye.setState(P .. "spawnlist", sp and table.concat(sp, "\n")
+      or (S.lock and "(none in " .. S.lock .. " - a mob that can appear after a kill)" or "(per area - stand in a named area)"))
     local pf = prefer_here()
     local prows = {}
     for i, frag in ipairs(pf or {}) do prows[#prows + 1] = i .. ". " .. frag end
@@ -3336,8 +3461,11 @@ draw = function()
   for _, num in ipairs(rule_rows) do pub[#pub + 1] = num .. ":" .. RR[num] end
   scrye.setState(P .. "roomrules", table.concat(pub, ","))
   if RICH then rich_draw() end
+  -- The drawn panel shows the mood on its badge: only the Pause button's word needs a rebuild,
+  -- which lays the whole panel out again and must not happen at every mob.
   local m = mood()
-  if m ~= panel_mood and build_panel then panel_mood = m ; build_panel(m) end
+  local look = RICH and (S.paused and "paused" or "running") or m .. (S.paused and " paused" or "")
+  if look ~= panel_look and build_panel then panel_look = look ; build_panel(m) end
 end
 
 -- The panel. Widget vocabulary per PanelSpec: `widgets` + `type` (the first version of
@@ -3494,6 +3622,17 @@ build_panel = function(m)
           text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
           if text ~= "" then scrye.setState(P .. "preferbox", "") ; prefer_add(text) end
         end },
+      -- what a kill can bring out here, tried before the patrol walks on
+      { type = "table", bind = P .. "spawnlist", columns = { "Tried after a kill in this area, before moving on (click to drop)" },
+        onRowClick = function(_, index)
+          local name = (SP.here() or {})[index]
+          if name then SP.drop(name) end
+        end },
+      { type = "input", text = "spawn <name> (e.g. valkyrie)", bind = P .. "spawnbox",
+        onSubmit = function(text)
+          text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+          if text ~= "" then scrye.setState(P .. "spawnbox", "") ; SP.add(text) end
+        end },
       { type = "table", bind = P .. "alwayslist", columns = { "Attacked even with a stranger here (click to drop)" },
         onRowClick = function(_, index)
           local name = AL[index]
@@ -3575,7 +3714,7 @@ build_panel = function(m)
   }
   scrye.addPanel(RICH and rich_dress(spec) or spec)
 end
-build_panel("off") ; panel_mood = "off"
+build_panel("off") ; panel_look = RICH and "running" or "off"
 
 
 -- ---------- the mapper's memory (map.area.rooms) ----------
