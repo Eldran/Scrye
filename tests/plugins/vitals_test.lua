@@ -539,5 +539,99 @@ do
   check(gauge("HP") ~= nil and gauge("NP") == nil and mode():find("Generic", 1, true) ~= nil, "necromancer: pinned on MIP falls back to the generic set")
 end
 
+-- =====================================================================
+-- 2.7.0: gradient bars where the host has `meters` (API 1.26). Everything above ran without
+-- scrye.api, as an old host: there the gauges stay.
+do
+  local watches
+  local function new_client(api)
+    fresh_client()
+    watches = {}
+    scrye.api = api
+    scrye.watch = function(path, fn) watches[#watches + 1] = { path, fn } end
+    dofile(PLUGIN)
+  end
+  local function feed(path, v)
+    state[path] = v
+    for _, w in ipairs(watches) do if w[1] == path then w[2](v, path) end end
+  end
+  local function rows(key)
+    local out = {}
+    for line in tostring(state["plugin.3s-vitals." .. key] or ""):gmatch("[^\n]+") do
+      local f = {}
+      for x in (line .. "\t"):gmatch("(.-)\t") do f[#f + 1] = x end
+      out[#out + 1] = f
+      out[f[1]] = f
+    end
+    return out
+  end
+
+  new_client("1.29")
+  feed("char.vitals.hp", 6323) feed("char.vitals.maxhp", 6333)
+  feed("guild.state.guild", "viking")
+  feed("guild.state.points.vitka", 5852) feed("guild.state.points.mvitka", 7152)
+  prompt()
+  check(#gauges() == 0 and panel.tabs[1].widgets[1].type == "meters" and panel.tabs[1].widgets[3].type == "meters", "meters: bars, then the enemy's")
+  check(enemy_value().bind == "char.combat.attacker", "meters: the enemy's name between them")
+  check(panel.width == 300, "meters: room for the numbers")
+  local b = rows("bars")
+  check(#b == 5 and b[1][1] == "HP" and b[2][1] == "Seid" and b[5][1] == "Coffin", "meters: the viking set, in order")
+  check(table.concat(b.HP, "|") == "HP|6323|6333|6,323 / 6,333|#1F5A32|#8FE0A0", "meters: HP in green: " .. table.concat(b.HP, "|"))
+  check(b.Seid[4] == "5,852 / 7,152", "meters: seid's numbers")
+  check(b.Vig[2] == "0" and b.Vig[4] == "", "meters: nothing known yet is an empty bar")
+  local seen, clash = {}, false
+  for _, r in ipairs(b) do if seen[r[6]] then clash = true end seen[r[6]] = true end
+  check(not clash and not seen["#FF9A8A"], "meters: no two alike, and none in the enemy's red")
+
+  -- live: a value moves without a prompt and without a rebuild
+  local builds, n = panel_builds, #watches
+  feed("char.vitals.hp", 1500)
+  check(rows("bars").HP[2] == "1500" and panel_builds == builds, "meters: the bar follows the value")
+  feed("char.combat.attacker_hp", 85)
+  check(table.concat(rows("enemy")[1], "|") == "Enemy|85|100|85%|#6E1616|#FF9A8A", "meters: the enemy in red, in percent")
+
+  -- another guild: SP is blue, and the paths already watched are not watched twice
+  feed("char.vitals.sp", 1314) feed("char.vitals.maxsp", 882)
+  feed("guild.state.guild", "bladesinger")
+  feed("guild.state.nekra", 4444) feed("guild.state.nekra_max", 5100)
+  prompt()
+  b = rows("bars")
+  check(b.SP[5] == "#1B3F8F" and b.SP[4] == "1,314 / 882", "meters: SP in blue, over its max as sent")
+  check(b.Nekra[5] ~= b.Sokra[5] and b.Seid == nil, "meters: the pools apart, the viking's gone")
+  feed("guild.state.guild", "viking") prompt()
+  feed("guild.state.guild", "bladesinger") prompt()
+  local count = {}
+  for _, w in ipairs(watches) do count[w[1]] = (count[w[1]] or 0) + 1 end
+  local twice = false
+  for _, c in pairs(count) do if c > 1 then twice = true end end
+  check(not twice and #watches > n, "meters: each path is watched once")
+
+  -- heat: a percent, in its own orange
+  feed("guild.state.guild", "juggernaut") feed("guild.state.heat_pct", 44) feed("guild.state.stim_pct", 56)
+  prompt()
+  b = rows("bars")
+  check(b.Heat[3] == "100" and b.Heat[4] == "44%" and b.Heat[5] == "#7A3410" and b.Stim[4] == "56%", "meters: heat and stims in percent")
+
+  -- a pool the server names: tabs and markup in the name cannot break the row
+  feed("guild.state.guild", "bard") feed("guild.info.gp1_name", "Ma\tn@") feed("guild.state.bars.gp1", 7)
+  prompt()
+  b = rows("bars")
+  check(b[3][1] == "Ma n@@" and b[3][2] == "0" and b[3][4] == "7", "meters: a pool without a max shows its number: " .. table.concat(b[3], "|"))
+
+  -- MIP
+  new_client("1.26")
+  feed("enemy.health", 40)
+  feed("character.health.current", 90) feed("character.health.max", 100)
+  check(rows("bars").HP[4] == "90 / 100" and rows("enemy")[1][2] == "40" and enemy_value().bind == "enemy.name", "meters: the MIP paths")
+  -- hosts without the widget
+  for _, api in ipairs({ "1.25", "1.9", "" }) do
+    new_client(api)
+    check(#gauges() > 0 and #watches == 0 and panel.width == 240, "API '" .. api .. "' keeps the gauges")
+  end
+  new_client("2.0")
+  check(#gauges() == 0, "API 2.0 has them")
+  scrye.api, scrye.watch = nil, nil
+end
+
 print(string.format("vitals_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

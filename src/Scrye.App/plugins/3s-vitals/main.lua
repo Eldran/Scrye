@@ -232,16 +232,95 @@ end
 local pref = scrye.store.get("guild") or "auto"   -- auto | viking | generic
 local set_pref   -- forward decl (the Settings buttons call it; apply is below)
 
+-- ------------------------------------------------------------------- bars
+-- 2.7.0: on a Scrye with the `meters` widget (API 1.26) the bars are drawn like the guild
+-- panels': the number beside the bar, and a gradient from dark to light along the whole
+-- track, cut off where the fill ends - light at the tip when full, darker the lower it gets.
+-- HP is green, SP blue and the enemy red for every guild; the guild's own pools take the
+-- other colours in the order they are listed. An older Scrye keeps the gauges.
+local METERS = (function()
+  local major, minor = tostring(scrye.api or ""):match("^(%d+)%.(%d+)")
+  major, minor = tonumber(major), tonumber(minor)
+  return major ~= nil and (major > 1 or major == 1 and minor >= 26)
+end)()
+local GRADIENT = {                               -- the guild panels' hues
+  HP     = { "#1F5A32", "#8FE0A0" },   -- green
+  SP     = { "#1B3F8F", "#8FC2FF" },   -- blue
+  Enemy  = { "#6E1616", "#FF9A8A" },   -- red
+  Coffin = { "#6B5E48", "#F2E8D0" },   -- bone
+  Heat   = { "#7A3410", "#FFB070" },   -- orange
+}
+local POOLS = {
+  { "#4A1F7A", "#D9B8FF" },   -- violet
+  { "#6B4A16", "#F2C56B" },   -- brass
+  { "#0F5A5E", "#8CEBEA" },   -- teal
+}
+
+local ENEMY = { "Enemy", "char.combat.attacker_hp", 100 }
+local ENEMY_MIP = { "Enemy", "enemy.health", 100 }
+local drawn, drawn_enemy = {}, nil               -- the bars on the panel now
+local watched = {}
+
+local function num(path)
+  if type(path) == "number" then return path end
+  return tonumber(scrye.getState(path) or "")
+end
+local function comma(n)
+  local s, k = string.format("%.0f", n), nil
+  repeat s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2") until k == 0
+  return s
+end
+local function meter(g, colours)
+  local cur, max = num(g[2]), num(g[3])
+  local caption = ""
+  if cur and type(g[3]) == "number" then caption = comma(cur) .. "%"
+  elseif cur then caption = comma(cur) .. (max and max > 0 and " / " .. comma(max) or "") end
+  local label = tostring(g[1]):gsub("[%c]", " "):gsub("@", "@@")
+  -- without a maximum there is nothing to measure against: an empty bar, and the number
+  local has_max = max and max > 0
+  return table.concat({ label, has_max and (cur or 0) or 0, has_max and max or 100, caption, colours[1], colours[2] }, "\t")
+end
+local function draw_bars()
+  local rows, pool = {}, 0
+  for _, g in ipairs(drawn) do
+    local colours = GRADIENT[g[1]]
+    if not colours then pool = pool + 1 ; colours = POOLS[(pool - 1) % #POOLS + 1] end
+    rows[#rows + 1] = meter(g, colours)
+  end
+  scrye.setState(P .. "bars", table.concat(rows, "\n"))
+end
+local function draw_enemy()
+  if drawn_enemy then scrye.setState(P .. "enemy", meter(drawn_enemy, GRADIENT.Enemy)) end
+end
+-- A path is watched once, however often the set changes; a path no longer drawn costs a redraw
+-- of the same text, which the state store drops.
+local function follow(path, draw)
+  if type(path) ~= "string" or watched[path] then return end
+  watched[path] = true
+  scrye.watch(path, draw)
+end
+
 -- ------------------------------------------------------------------ build
 local built_sig = nil
 
 local function build(set, gmcp, why)
   local w = {}
-  for _, g in ipairs(set) do
-    -- dim = true: the bar darkens as the value drops (green base for stats)
-    w[#w + 1] = { type = "gauge", text = g[1], value = g[2], max = g[3], dim = true }
+  if METERS then
+    drawn, drawn_enemy = set, gmcp and ENEMY or ENEMY_MIP
+    for _, g in ipairs(set) do follow(g[2], draw_bars) ; follow(g[3], draw_bars) end
+    follow(drawn_enemy[2], draw_enemy)
+    draw_bars() ; draw_enemy()
+    w[1] = { type = "meters", bind = P .. "bars" }
+    w[2] = { type = "value", text = "Enemy: ", bind = gmcp and "char.combat.attacker" or "enemy.name", color = "error" }
+    w[3] = { type = "meters", bind = P .. "enemy" }
+  else
+    for _, g in ipairs(set) do
+      -- dim = true: the bar darkens as the value drops (green base for stats)
+      w[#w + 1] = { type = "gauge", text = g[1], value = g[2], max = g[3], dim = true }
+    end
   end
-  if gmcp then
+  if METERS then                               -- drawn above
+  elseif gmcp then
     -- Char.Combat: attacker = the enemy's name, attacker_hp = its health percent
     w[#w + 1] = { type = "value", text = "Enemy: ", bind = "char.combat.attacker", color = "error" }
     w[#w + 1] = { type = "gauge", text = "Enemy", value = "char.combat.attacker_hp", max = 100,
@@ -255,7 +334,7 @@ local function build(set, gmcp, why)
   -- than adding a second one, keeping position and the companion's panel id.
   scrye.addPanel{
     title = "Vitals",
-    width = 240,
+    width = METERS and 300 or 240,         -- the numbers stand beside the bars
     accent = "#D855B8",          -- signature: vitals rose (validated accent set)
     tabs = {
       { title = "Bars", widgets = w },
