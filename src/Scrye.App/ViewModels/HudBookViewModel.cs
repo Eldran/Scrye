@@ -125,7 +125,7 @@ public sealed class HudBookViewModel : ViewModelBase
         foreach (HudPanelViewModel p in _loaded) p.IsShown = ReferenceEquals(p, shown);
         Tabs.Clear();
         foreach (HudPanelViewModel p in _loaded)
-            Tabs.Add(new HudBookTabViewModel(p.Title, ReferenceEquals(p, shown), () => Flip(p)));
+            Tabs.Add(new HudBookTabViewModel(p, ReferenceEquals(p, shown), () => Flip(p)));
         foreach (HudPanelViewModel p in _loaded) p.RaiseBookChanged();
         if (!ReferenceEquals(shown, _shown))
         {
@@ -138,16 +138,18 @@ public sealed class HudBookViewModel : ViewModelBase
 /// <summary>One tab of a book: a page's title; clicking it brings that page to the front.</summary>
 public sealed class HudBookTabViewModel
 {
-    public string Title { get; }
+    /// <summary>The panel behind the tab: whether it is lit is the panel's to say.</summary>
+    public HudPanelViewModel Page { get; }
+    public string Title => Page.Title;
     public bool IsFront { get; }
     public string Tip { get; }
     public RelayCommand FlipCommand { get; }
 
-    public HudBookTabViewModel(string title, bool isFront, Action flip)
+    public HudBookTabViewModel(HudPanelViewModel page, bool isFront, Action flip)
     {
-        Title = title;
+        Page = page;
         IsFront = isFront;
-        Tip = isFront ? title + " (showing)" : "Show " + title;
+        Tip = isFront ? Title + " (showing)" : "Show " + Title;
         FlipCommand = new RelayCommand(flip);
     }
 }

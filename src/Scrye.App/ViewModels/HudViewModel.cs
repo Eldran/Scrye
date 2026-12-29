@@ -197,6 +197,15 @@ public sealed class HudViewModel : IDisposable
         {
             foreach (WidgetSpec w in spec.Widgets) widgets.Add(BuildWidget(pluginId, w, subs, panelFg, spec.Accent));
         }
+        if (!string.IsNullOrWhiteSpace(spec.Attention))
+        {
+            string? last = null;                       // the value found now is old news
+            BindText(spec.Attention, s =>
+            {
+                if (last is not null && s != last) panel.SetAttention(!string.IsNullOrWhiteSpace(s));
+                last = s;
+            }, subs);
+        }
         if (subs.Count > 0) _panelSubs[key] = subs;
 
         _panelsByKey[key] = panel;
@@ -864,6 +873,8 @@ public sealed class HudPanelViewModel : ViewModelBase
             OnPropertyChanged(nameof(ShowTabs));
             OnPropertyChanged(nameof(EffectiveHeight));
             OnPropertyChanged(nameof(ShowBookStrip));
+            SeenIfVisible();
+            RaiseAttentionChanged();
             Moved?.Invoke(this);          // the layout changed: persist it
         }
     }
@@ -993,6 +1004,7 @@ public sealed class HudPanelViewModel : ViewModelBase
         OnPropertyChanged(nameof(InBook));
         OnPropertyChanged(nameof(BookTabs));
         OnPropertyChanged(nameof(ShowBookStrip));
+        RaiseAttentionChanged();
     }
 
     private bool _shown = true;
@@ -1001,8 +1013,32 @@ public sealed class HudPanelViewModel : ViewModelBase
     public bool IsShown
     {
         get => _shown;
-        internal set => SetField(ref _shown, value);
+        internal set { if (SetField(ref _shown, value)) SeenIfVisible(); }
     }
+
+    // ---- attention (something happened in a panel that cannot be seen; API 1.30) --------
+
+    private bool _attention;
+    /// <summary>The plugin has news here and the panel has not been open since: its tab in the
+    /// book is lit.</summary>
+    public bool Attention => _attention;
+
+    /// <summary>Rolled up there are no tabs to light, so the title says it, for any page.</summary>
+    public bool TitleAttention => _collapsed && (_attention || (_book?.Loaded.Any(p => p._attention) ?? false));
+
+    internal void SetAttention(bool on)
+    {
+        if (on && _shown && !_collapsed) return;       // it is in view already
+        if (_attention == on) return;
+        _attention = on;
+        OnPropertyChanged(nameof(Attention));
+        RaiseAttentionChanged();
+        if (_book is { } book)
+            foreach (HudPanelViewModel p in book.Loaded) p.RaiseAttentionChanged();
+    }
+
+    private void SeenIfVisible() { if (_shown && !_collapsed) SetAttention(false); }
+    private void RaiseAttentionChanged() => OnPropertyChanged(nameof(TitleAttention));
 
     /// <summary>The plugin asked for this panel never to go into a book (<c>solo = true</c>,
     /// API 1.22): a chat window that must stay in view.</summary>

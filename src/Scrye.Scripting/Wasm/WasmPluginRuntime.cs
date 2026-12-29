@@ -701,6 +701,7 @@ public sealed class WasmPluginRuntime : IPluginRuntime
             Foreground = Str(e, "color"),
             Solo = e.TryGetProperty("solo", out JsonElement so) && so.ValueKind == JsonValueKind.True,
             Pane = Str(e, "pane"),
+            Attention = Str(e, "attention"),
         };
     }
 

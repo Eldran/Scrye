@@ -592,6 +592,23 @@
                                                         <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
                                                         <Setter Property="FontWeight" Value="SemiBold" />
                                                     </Style>
+                                                    <!-- something happened on that page: pulse, then stay lit until it is opened -->
+                                                    <Style Selector="Button.booktab.attention">
+                                                        <Setter Property="Foreground" Value="White" />
+                                                        <Setter Property="Background" Value="{DynamicResource ScryeBadgeBg}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource ScryeAccent}" />
+                                                        <Setter Property="CornerRadius" Value="4" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </Style>
+                                                    <Style Selector=":is(Control).attention">
+                                                        <Style.Animations>
+                                                            <Animation Duration="0:0:0.7" IterationCount="16" PlaybackDirection="Alternate"
+                                                                       Easing="SineEaseInOut">
+                                                                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+                                                                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.45" /></KeyFrame>
+                                                            </Animation>
+                                                        </Style.Animations>
+                                                    </Style>
                                                     <Style Selector="Ellipse.hasac">
                                                         <Setter Property="Fill" Value="{Binding AccentBrush}" />
                                                     </Style>
@@ -619,6 +636,13 @@
                                                                 Background="Transparent" BorderThickness="0"
                                                                 Padding="4,0" FontSize="10" VerticalAlignment="Center"
                                                                 Foreground="{DynamicResource ScryeTextDim}" />
+                                                        <!-- rolled up, with news in this panel or on another page of its book -->
+                                                        <Border DockPanel.Dock="Right" IsVisible="{Binding TitleAttention}"
+                                                                Classes.attention="{Binding TitleAttention}"
+                                                                Background="{DynamicResource ScryeBadgeBg}" CornerRadius="8" Padding="6,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="new" FontSize="10" Foreground="White" />
+                                                        </Border>
                                                         <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Margin="0,0,6,0"
                                                                  VerticalAlignment="Center" Fill="{DynamicResource ScryeAccent}"
                                                                  Classes.hasac="{Binding HasAccent}" />
@@ -638,6 +662,7 @@
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate x:DataType="vm:HudBookTabViewModel">
                                                                 <Button Classes="booktab" Classes.front="{Binding IsFront}"
+                                                                        Classes.attention="{Binding Page.Attention}"
                                                                         Content="{Binding Title}" Command="{Binding FlipCommand}"
                                                                         ToolTip.Tip="{Binding Tip}" />
                                                             </DataTemplate>

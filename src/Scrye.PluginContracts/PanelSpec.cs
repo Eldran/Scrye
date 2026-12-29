@@ -338,4 +338,11 @@ public sealed record PanelSpec
     /// the pane shows. Null = a HUD panel. A host that predates it ignores the field and floats
     /// the panel; while no pane of that name is open the panel is not drawn.</summary>
     public string? Pane { get; init; }
+
+    /// <summary>State path that says something happened here (API 1.30). When its value changes to
+    /// a new non-empty one while the panel cannot be seen - a page of a book that is not on show, or
+    /// a panel rolled up - its tab (or title) pulses and stays lit until the panel is opened. Setting
+    /// it to "" puts the light out. The value itself is never shown, and the one found when the
+    /// panel is built is not news. Null = never. An older host ignores the field.</summary>
+    public string? Attention { get; init; }
 }

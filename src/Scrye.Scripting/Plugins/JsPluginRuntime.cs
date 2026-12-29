@@ -597,6 +597,7 @@ public sealed class JsPluginRuntime : IPluginRuntime
             Foreground = Str(tbl, "color"),
             Solo = Bool(tbl, "solo", false),
             Pane = Str(tbl, "pane"),
+            Attention = Str(tbl, "attention"),
         };
     }
 

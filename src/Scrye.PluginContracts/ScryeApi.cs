@@ -279,7 +279,11 @@ public static class ScryeApi
     //      Scrye.Core.Mip.MipRoomFrames. And `feeds` in the manifest: what the plugin reads,
     //      for the plugins list to fold by. Additive: an older host never fires the packages
     //      and ignores the field.
-    public static readonly Version Current = new(1, 29);
+    // 1.30 `attention = "<state path>"` on scrye.addPanel: a new non-empty value there lights the
+    //      panel's tab while it is behind another page of a book (or its title while it is rolled
+    //      up), until it is opened. A world event was announced in a panel nobody could see.
+    //      Additive: an older host ignores the field.
+    public static readonly Version Current = new(1, 30);
 
     /// <summary>The API version as it appears in manifests and diagnostics ("1.5").</summary>
     public static string CurrentText => $"{Current.Major}.{Current.Minor}";
