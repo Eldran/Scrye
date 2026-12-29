@@ -19,11 +19,13 @@ local function note(s) scrye.print("[vitalsk] " .. s) end
 local function esc(s) return (tostring(s or ""):gsub("@", "@@")) end
 
 -- ---------------------------------------------------------------- the bars
+-- A gradient from dark to light along the whole track, cut off where the fill ends: light at the
+-- tip when full, darker the lower it gets. 3S Vitals' colours.
 local BARS = {
-  { id = "hp",  name = "HP",  value = "character.health.current", max = "character.health.max" },
-  { id = "sp",  name = "SP",  value = "character.spell.current",  max = "character.spell.max"  },
-  { id = "gp1", name = "GP1", value = "character.gold.a",         max = "character.gold.amax", tag = "mip.bba" },
-  { id = "gp2", name = "GP2", value = "character.gold.b",         max = "character.gold.bmax", tag = "mip.bbb" },
+  { id = "hp",  name = "HP",  value = "character.health.current", max = "character.health.max", from = "#1F5A32", to = "#8FE0A0" },   -- green
+  { id = "sp",  name = "SP",  value = "character.spell.current",  max = "character.spell.max",  from = "#1B3F8F", to = "#8FC2FF" },   -- blue
+  { id = "gp1", name = "GP1", value = "character.gold.a",         max = "character.gold.amax", tag = "mip.bba", from = "#4A1F7A", to = "#D9B8FF" },   -- violet
+  { id = "gp2", name = "GP2", value = "character.gold.b",         max = "character.gold.bmax", tag = "mip.bbb", from = "#6B4A16", to = "#F2C56B" },   -- brass
 }
 -- the parts that can be switched off, in the order of their buttons
 local PARTS = { { "sp", "SP" }, { "gp1", "GP1" }, { "gp2", "GP2" }, { "guild", "Guild" }, { "xp", "Level" } }
@@ -45,6 +47,23 @@ local function bar_name(b)
 end
 -- a guild with one pool, or none, has no maximum for the other: no bar for it
 local function has(b) return b.id == "hp" or (tonumber(get(b.max)) or 0) > 0 end
+
+local function comma(n)
+  local s, k = string.format("%.0f", n), nil
+  repeat s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2") until k == 0
+  return s
+end
+local function draw_bars()
+  local rows = {}
+  for _, b in ipairs(BARS) do
+    if shown(b.id) and has(b) then
+      local cur, max = tonumber(get(b.value)), tonumber(get(b.max)) or 0
+      rows[#rows + 1] = table.concat({ esc(bar_name(b):gsub("%c", " ")), max > 0 and cur or 0, max > 0 and max or 100,
+        cur and comma(cur) .. (max > 0 and " / " .. comma(max) or "") or "", b.from, b.to }, "\t")
+    end
+  end
+  scrye.setState(P .. "bars", table.concat(rows, "\n"))
+end
 
 -- ---------------------------------------------------------------- the lines
 -- The guild's colours: a letter after '<' sets it and is not shown; outside is white.
@@ -99,15 +118,18 @@ local function draw_guild()
   scrye.setState(P .. "guild", table.concat(out, "\n"))
 end
 local function draw_xp() scrye.setState(P .. "xp", xp_line()) end
+local function enemy_bar(pct)                    -- nil: nobody there
+  scrye.setState(P .. "enemybar", table.concat({ "Enemy", pct or 0, 100, pct and comma(pct) .. "%" or "", "#6E1616", "#FF9A8A" }, "\t"))
+end
 local function draw_enemy()
   local name = get("enemy.name")
   if name == "" then
-    scrye.setState(P .. "enemy", "@{dim}no enemy@{}") ; scrye.setState(P .. "enemyhp", "0") return
+    scrye.setState(P .. "enemy", "@{dim}no enemy@{}") ; enemy_bar(nil) return
   end
   local round = tonumber(get("combat.round")) or 0
   scrye.setState(P .. "enemy", "@{error}" .. esc(name) .. "@{}"
     .. (round > 0 and string.format("%s@{dim}round %d@{}", #name + 12 > WIDTH and "\n" or " @{dim}·@{} ", round) or ""))
-  scrye.setState(P .. "enemyhp", tostring(tonumber(get("enemy.health")) or 0))
+  enemy_bar(tonumber(get("enemy.health")) or 0)
 end
 
 -- ---------------------------------------------------------------- the panel
@@ -121,26 +143,19 @@ local function labels()
   for _, id in ipairs({ "gp1", "gp2" }) do scrye.setState(P .. id .. "name", scrye.store.get("name." .. id) or "") end
 end
 
--- Rebuilt only when it would look different: a bar appears, goes, or is called something else.
+-- Rebuilt only when a line appears or goes; the bars are rows of one widget and are just drawn again.
 local function build()
-  local w, sig = {}, {}
-  for _, b in ipairs(BARS) do
-    if shown(b.id) and has(b) then
-      local name = bar_name(b)
-      w[#w + 1] = { type = "gauge", text = name, value = b.value, max = b.max, dim = true }
-      sig[#sig + 1] = b.id .. "=" .. name
-    end
-  end
+  local w, sig = { { type = "meters", bind = P .. "bars" } }, {}
   for _, id in ipairs({ "guild", "xp" }) do sig[#sig + 1] = id .. tostring(shown(id)) end
   sig = table.concat(sig, "|")
   if sig == built then return end
   built = sig
   if shown("guild") then w[#w + 1] = { type = "text", bind = P .. "guild" } end
   w[#w + 1] = { type = "text", bind = P .. "enemy" }
-  w[#w + 1] = { type = "gauge", text = "Enemy", value = P .. "enemyhp", max = 100, dim = true, color = "error" }
+  w[#w + 1] = { type = "meters", bind = P .. "enemybar" }
   if shown("xp") then w[#w + 1] = { type = "text", bind = P .. "xp" } end
   scrye.addPanel{
-    title = "Vitals 3K", width = 280, accent = "#D855B8",
+    title = "Vitals 3K", width = 300, accent = "#D855B8",
     tabs = {
       { title = "Bars", widgets = w },
       { title = "Settings", widgets = {
@@ -159,11 +174,11 @@ set_name = function(id, name)
   name = tostring(name or ""):gsub("[%c]", " "):gsub("^%s+", ""):gsub("%s+$", "")
   if name == "-" then name = "" end
   scrye.store.set("name." .. id, name:sub(1, 16))
-  labels() ; build()
+  labels() ; draw_bars()
 end
 toggle = function(id)
   scrye.store.set("hide." .. id, shown(id) and "1" or "0")
-  labels() ; build()
+  labels() ; draw_bars() ; build()
 end
 
 local function help()
@@ -186,11 +201,11 @@ end }
 
 -- ---------------------------------------------------------------- live
 for _, b in ipairs(BARS) do
-  if b.id ~= "hp" then scrye.watch(b.max, build) end
-  if b.tag then scrye.watch(b.tag, build) end
+  scrye.watch(b.value, draw_bars) ; scrye.watch(b.max, draw_bars)
+  if b.tag then scrye.watch(b.tag, draw_bars) end
 end
 for _, path in ipairs({ "character.gline1", "character.gline2" }) do scrye.watch(path, draw_guild) end
 for _, path in ipairs({ "enemy.name", "enemy.health", "combat.round" }) do scrye.watch(path, draw_enemy) end
 scrye.watch("mip.xp", draw_xp)
 
-labels() ; draw_guild() ; draw_enemy() ; draw_xp() ; build()
+labels() ; draw_bars() ; draw_guild() ; draw_enemy() ; draw_xp() ; build()

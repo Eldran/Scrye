@@ -29,7 +29,22 @@ local function login()
   set("character.gline1.raw", " <y[N]> [Chaos Flux: 0/82%]  <y[FF(9): 64.11%]>  [Slime] ")
   set("mip.xp.xp", "482615152") ; set("mip.xp.start", "47000") ; set("mip.xp.next", "67000") ; set("mip.xp.level", "17")
 end
-local function bars() local t = {} for _, w in ipairs(panel.tabs[1].widgets) do if w.type == "gauge" then t[#t + 1] = w.text end end return table.concat(t, ",") end
+local function rows(k)
+  local out = {}
+  for line in tostring(state["plugin.3k-vitals." .. k] or ""):gmatch("[^\n]+") do
+    local f = {}
+    for x in (line .. "\t"):gmatch("(.-)\t") do f[#f + 1] = x end
+    out[#out + 1] = f ; out[f[1]] = f
+  end
+  return out
+end
+local function bars()                            -- the names of the bars the panel draws, top to bottom
+  local t = {}
+  for _, w in ipairs(panel.tabs[1].widgets) do
+    if w.type == "meters" then for _, r in ipairs(rows(w.bind:match("[^.]+$"))) do t[#t + 1] = r[1] end end
+  end
+  return table.concat(t, ",")
+end
 local function S(k) return state["plugin.3k-vitals." .. k] end
 local function cmd(a) aliases[1].run(a) end
 local function has_bind(k) for _, w in ipairs(panel.tabs[1].widgets) do if w.bind == "plugin.3k-vitals." .. k then return true end end return false end
@@ -43,16 +58,19 @@ check(S("xp"):find("17", 1, true) and S("xp"):find("482.6M", 1, true) and S("xp"
 local n = builds
 set("character.health.current", "500") ; set("character.gold.a", "100")
 check(builds == n, "a changed value does not rebuild the panel")
+check(table.concat(rows("bars").HP, "|") == "HP|500|846|500 / 846|#1F5A32|#8FE0A0", "HP follows, in green: " .. table.concat(rows("bars").HP, "|"))
+check(rows("bars").SP[5] == "#1B3F8F" and rows("bars").GP1[4] == "100 / 240" and rows("bars").GP1[5] ~= rows("bars").GP2[5], "SP in blue, the pools apart")
 
 set("enemy.name", "Johney the little boy") ; set("enemy.health", "64") ; set("combat.round", "3")
-check(S("enemy"):find("Johney", 1, true) and S("enemy"):find("round 3", 1, true) and S("enemyhp") == "64", "the enemy, its condition and the round")
+check(S("enemy"):find("Johney", 1, true) and S("enemy"):find("round 3", 1, true) and table.concat(rows("enemybar")[1], "|") == "Enemy|64|100|64%|#6E1616|#FF9A8A", "the enemy, its condition and the round")
 set("enemy.name", "")
-check(S("enemy"):find("no enemy", 1, true) and S("enemyhp") == "0", "the percent MIP leaves behind is not an enemy")
+check(S("enemy"):find("no enemy", 1, true) and rows("enemybar")[1][2] == "0" and rows("enemybar")[1][4] == "", "the percent MIP leaves behind is not an enemy")
 set("enemy.name", "a@{error}b") ; check(S("enemy"):find("a@@{error}b", 1, true), "a name cannot carry markup") ; set("enemy.name", "")
 
 cmd("gp1 Rage") ; check(bars() == "HP,SP,Rage,GP2,Enemy", "a pool named by you: " .. bars())
 set("mip.bba", "Blood") ; set("mip.bbb", "Focus")
 check(bars() == "HP,SP,Rage,Focus,Enemy", "the MUD's name where you gave none: " .. bars())
+cmd("gp1 a@b\tc") ; check(rows("bars")[3][1] == "a@@b c", "a name cannot carry markup or break the row: " .. bars())
 cmd("gp1 -") ; check(bars() == "HP,SP,Blood,Focus,Enemy", "'-' goes back to the MUD's: " .. bars())
 client(true) ; dofile(PLUGIN) ; login() ; check(bars() == "HP,SP,Blood,Focus,Enemy", "and it is kept for the logins it does not come at: " .. bars())
 panel.tabs[2].widgets[2].onSubmit("Pow") ; check(bars():find("Pow", 1, true) and S("gp1name") == "Pow", "named from the panel")
