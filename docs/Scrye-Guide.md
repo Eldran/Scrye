@@ -548,6 +548,9 @@ the Viking panels in one book, the Farmer, Map and Vitals in another, say.
 - **The pages keep running.** A page that isn't on show is only not drawn — the plugin, its
   values and its timers carry on, so it's up to date the moment you flip to it. A page whose
   plugin you turn off leaves the tabs and comes back into its book when you turn it on again.
+- **A tab lights up** *(1.24)* when something happened on a page you can't see, if its plugin says
+  so - 3S World Events does for a new event. It pulses for some ten seconds and stays lit until
+  you flip to it. A rolled-up panel or book shows **new** on its title instead.
 - A panel that has tabs of its own (Viking Status, the Farmer) keeps them inside its page.
 - A plugin can keep its panel out of books with `solo = true`, for one that should always be in view.
 
@@ -1708,6 +1711,10 @@ pools, labelled with the server's own names for them — so any guild's bars com
 the plugin having to know that guild exists. On GMCP the Viking and generic sets carry a fifth
 gauge, **Coffin**; the Cyborg set carries it as its fourth.
 
+The bars run from dark to light (2.7.0): light at the tip when full, darker the lower they get, with
+the numbers beside them. **HP is green, SP blue and the enemy red** for every guild. The guild's own
+pools are violet, brass and teal in the order they are listed, heat is orange and the coffin bone.
+
 | Command | What it does |
 |---|---|
 | `vitals guild auto` | Detect the bar set from the feed. **The default.** |
@@ -1730,7 +1737,8 @@ reading, and whether that was detected or pinned.
 The same glance for 3Kingdoms, from MIP: HP, SP and your guild's two pools as bars, the guild's own
 status lines in the guild's colours, the enemy with its condition and the combat round, and your level
 with how far you are towards the next (from the MUD's rounded XP). A pool your guild does not have gets
-no bar.
+no bar. The bars are light when full and darker the lower they get (0.2.0), in 3S Vitals' colours: HP
+green, SP blue, the enemy red, and the two pools violet and brass.
 
 The MUD sends the pools' names only as you log in, usually before the client is listening. When they do
 come they are kept; otherwise name the pools yourself.
@@ -2144,12 +2152,13 @@ same content as text, where a block that is empty says so instead of being left 
 
 3Scapes announces a world event to everyone at once, in the middle of whatever is scrolling by.
 This plugin catches the announcement from GMCP (`WorldEvent.Announce`), so it is not lost in a
-fight. The **Events** tab shows the latest event: its theme, realm, difficulty, the text, and how long ago
-it was announced. Events before it are listed under **Earlier**; click one to read its text.
+fight. The **Events** tab shows the latest event: its theme, realm, region, difficulty, the text, and how
+long ago it was announced. Events before it are listed under **Earlier**; click one to read its text.
 
 A new event gives a notification (on a paired phone too) and a beep. The list keeps the last 50
 events between sessions and is shared by all your characters on the MUD. An event several of them
-hear at once is listed and notified once.
+hear at once is listed and notified once. If the panel is behind another page of a
+[book](#books--several-panels-in-one-place), its tab lights up until you open it (0.2.1, Scrye 1.24).
 
 **The Map tab** draws an event's dungeon as you walk it (0.2.0). It only listens: nothing is sent
 to the game, and nothing walks for you. Every room you have been in is drawn, with the ways between
@@ -3377,6 +3386,9 @@ level, and there the widget also takes `labels` and `icons`, drawn on the slabs.
 | `Mip.Thing` | HAA | `{ "type": "monster", "key": "Knight", "name": "An Honorable Knight" }`, one per thing (`monster`, `player`, `item`); only after `3klient HAA on` |
 | `Mip.XP` | BCA | `{ "xp": 1500000, "start": 1000000, "next": 2000000, "level": 23 }` - rounded by the MUD |
 
+**1.30 adds `attention` on `scrye.addPanel`**, a state path that lights the panel's tab in a book
+(see [HUD panels](#hud-panels-1)).
+
 ## Permissions
 
 ```json
@@ -3670,6 +3682,12 @@ nothing to drag or roll up, and a `row` whose widgets do not fit puts them under
 pane of that name is open the panel is not drawn, so declare the pane in your manifest's
 [`panes`](#declaring-capture-panes--panes-api-111). An older Scrye ignores the field and floats the
 panel, and the companion always lists it among the panels.
+
+`attention = "plugin.my-plugin.news"` *(1.30)* names a state path that says **something happened
+here**. When a new value is set there while the panel can't be seen - behind another page of a book,
+or rolled up - its tab or title lights up until the user opens it. The value is never shown, so
+anything that differs each time will do (a time, a counter); setting `""` puts the light out. Keep it
+for things worth looking at now: a tab that is always lit says nothing. An older Scrye ignores the field.
 
 ## HUD widget reference
 
