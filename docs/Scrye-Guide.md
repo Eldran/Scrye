@@ -1305,6 +1305,11 @@ words of its name from the end (`Small cur` → `cur`), rotated on "There is no 
 the room means hands off everything. After a killing blow it breathes for a moment so your own
 looting triggers go first, then reads the refreshed roster.
 
+The game lists a room only as you walk in, so a mob that wanders in later is not on the roster. If
+it attacks you between fights the Farmer takes that fight on (1.20.0): the kill is looted and
+counted like any other. If it joins a fight already going, each kill is logged under its own name.
+One that leaves you alone goes unnoticed until the next round, and an excluded one is only waited out.
+
 **Excludes and the party, from the panel.** Click a mob's row in the roster to exclude it in this
 area (click again to allow it); right‑click for the never‑list — mobs never attacked anywhere, which
 is where guild followers go. Players in the room are on the roster too, by name, as *party* or
@@ -1319,14 +1324,15 @@ boxes, room rules). A patrol that stands still says why: the panel's **Waiting**
 the output. The **Next room** row names the room the patrol is heading for and why (mobs in sight,
 the stalest, or the rest room), and the map lights the leg it is walking there.
 
-On a Scrye with plugin API 1.26 (1.19.0) the panel is drawn rather than written. The status is a heading — *Patrolling Smurf Village*, with *combat*, *paused* or *resting*
-under it — and the mood is a badge beside it in the mood's colour: green patrolling, red fighting,
-amber holding, blue travelling, grey off. While something is being hunted it has a red **Target**
-card. **In the room** is a striped list: the mob, `x 3` when there are several, and the verdict as
+On a Scrye with plugin API 1.26 (1.19.0) the panel is drawn rather than written. The status is a heading — *Patrolling Smurf Village*, with the
+room you are in, and *paused* or *resting*, under it — and the mood is a badge beside it in the mood's colour: green patrolling, red fighting,
+amber holding, blue travelling, grey off. On patrol the **Target** card
+names the mob being fought, in red. **In the room** is a striped list: the mob, `x 3` when there are several, and the verdict as
 a coloured dot and word (*next*, *fighting*, *excluded*, *party*, *avoid tag*, *gave up*). A click
 and a right‑click on a row do what they did on the table. Session, Rooms, Kills and Kills/h are
 four tiles; the counters that have something to say (XP, Tally, Waiting, Next room…) follow as a
-list, and one that would only read `-` is left out. The **Kill log** heading says *this session* or
+list, and one that would only read `-` is left out. They stand over the target and the room (1.20.1), and on
+patrol Waiting and Next room keep their lines, so the panel holds still from mob to mob. The **Kill log** heading says *this session* or
 *all time*, and each row is the mob, its average fight and what the last one paid, with the kills as
 the figure at the right. On **Mobs** and **Settings** every list sits under a heading with its tip
 at the right (*click to allow*, *click to drop*); an empty list shows one dim line saying how to
@@ -1343,6 +1349,7 @@ fill it, rather than a row that looks like an entry. The buttons and boxes are w
 | `farm room <n> avoid` / `farm room <n> pass` / `farm room <n> rest` / `farm room <n> -` | Room rules: **avoid** — the patrol never enters that room (routes go round it); **pass** — it may walk through but never fights there and never heads there on purpose; **rest** — a pass room that is also where the patrol goes to rest (below); `-` clears. Easiest from the map: right‑click a room and the menu offers *Farmer: pass through only* / *never enter* / *rest here* / *clear rule* whenever the farmer is loaded. `farm room` lists them; they're also a table on the panel, where a click clears one, and the map draws them in their own colours — `A` for a room never entered, `P` for pass‑through, `R` for the rest room (see the map's legend). |
 | `farm never [<name>\|-<name>]` | Mobs never attacked anywhere. |
 | `farm prefer <name>` / `farm prefer -<name>` | The fight order for this area: when several mobs stand together, the first fragment in the list that matches anything present is fought first, then the next, then the roster's own order. On the panel with a box to add and a click to drop. |
+| `farm spawn <name>` / `farm spawn -<name>` | A mob that a kill can bring out in this area — in Idavallen a dead Einherjer may be followed by a Valkyrie, so `farm spawn valkyrie` there. Once a room the patrol killed something in is clear and looted, it sends `kill <name>` before walking on; "There is no X here" and it goes. Every kill asks again, so a second one is caught too. If the mob takes a moment to appear, give it one with `farm delay`. Excluded and never‑listed names are not tried. On the Mobs tab with a box to add and a click to drop. |
 | `farm always <name>` / `farm always -<name>` | A mob fought even with a stranger in the room — the aggro ones that will not let you walk on anyway. Everything else still waits for the stranger to leave, and the **Waiting** row names what is being held back. |
 | `farm rota add <area>` / `farm rota here` / `farm rota del <area>` / `farm rota on\|off` / `farm rota idle <s>` / `farm rota kills <n>` | Areas farmed in turn. `farm rota here` (the **Add this area** button on the Settings tab) adds the area you stand in, under the exact name the patrol locks to. Once the circuit of the current area is done and nothing has been killed for the idle time (300 s by default), the mapper is asked for a walk to the next area in the list — wrapping round — and the patrol starts there on arrival. Never mid‑fight, resting, parking or paused; a kill resets the clock. A one‑room or dead‑end fence counts as a finished circuit. `farm rota kills <n>` (a box on the Settings tab) adds a kill quota: after that many kills by the patrol in an area it moves on between fights — once the room it is fighting in is finished and looted — whether or not the area is farmed out; whichever rule is met first applies, and `0` (the default) turns the quota off. |
 | `farm party [<name>\|-<name>]` | Real player party members, whose presence is not a stranger's. |
