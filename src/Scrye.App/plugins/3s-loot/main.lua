@@ -37,6 +37,16 @@
 -- know, and again when what it knows is old; one you type yourself is read too. What the '*'
 -- marks is not known, so it names you only when you are the whole party.
 --
+-- THE COFFIN (0.2.0, Joakim, 30 Dec 2026: every guild has one). With the setting on, the corpse
+-- is wrapped after the guild power, and its things then lie on the ground:
+--   "You pick up The sliced up, freshly slain corpse of Hirdmadr and wrap it" / "up into the
+--        coffin's protective hold!"          wrapped
+--   "There are no corpses here to wrap!"     the power has taken it
+-- Anything else, or a full coffin (Char.Vitals coffin / coffin_max), and the corpse is still
+-- there to be looted. A corpse 3S Corpses has dealt with (`corpse.done`, did = anything but
+-- "skip") is not touched at all: what it held is on the ground, and 'look at corpse' could find
+-- one that is being carried.
+--
 -- COINS IN A PARTY go by `divvy`, which shares them out (Joakim, 30 Dec 2026). In Goran's log of
 -- 27 Dec it takes them off the ground, after his rite has buried the corpse:
 --   [PARTY] Divvy of 1244 coins called by Goran.
@@ -56,6 +66,7 @@ local BOOK = scrye.shared                 -- per MUD: every character's rules, f
 
 local START_DELAY = 0.5       -- after a kill by hand: several may fall at once, and guild powers of your own go
 local ANSWER = 3              -- seconds the game is given to answer a command
+local WRAP = "wrap ground keep"      -- from the ground only, nothing unwrapped to make room (as 3S Corpses)
 local QUIET = 0.75            -- this long without a line ends an answer that has no clear end
 local FALL_WAIT = 1.5         -- after the guild power, before the first look at the ground
 local JOB_MAX = 14            -- the whole of one corpse; the bots give up at 15
@@ -120,7 +131,7 @@ local function flag(k, default)
   return v ~= "0"
 end
 local SET = {
-  on = flag("on", true), divvy = flag("divvy", true), party = flag("party", false), hide = flag("hide", true),
+  on = flag("on", true), divvy = flag("divvy", true), coffin = flag("coffin", false), party = flag("party", false), hide = flag("hide", true),
   from = MINE.get("from") or "auto",       -- auto | corpse | ground
   power = MINE.get("power") or "",         -- the guild power, "" for none
   me = MINE.get("me") or "",
@@ -226,19 +237,59 @@ end
 -- send a command and hand every line that follows to `on_line`, which returns true for a line
 -- that is part of the answer and may be hidden; `on_quiet` runs when no line has come for
 -- ANSWER seconds
+-- the last things sent and what came back, for 'loot trace'
+local TRACE = {}
+local function trace(s)
+  TRACE[#TRACE + 1] = os.date("%H:%M:%S") .. "  " .. S(s)
+  if #TRACE > 160 then table.remove(TRACE, 1) end
+end
 local function ask(cmd, on_line, on_quiet)
   job.ask = { line = on_line, quiet = on_quiet }
+  trace("> " .. cmd)
   scrye.send(cmd)
-  wait(ANSWER, function() job.ask = nil ; on_quiet() end)
+  wait(ANSWER, function() job.ask = nil ; trace("  (no answer)") ; on_quiet() end)
 end
 local function answered(fn) job.ask = nil ; stop_timer() ; return fn() end
 local NOT_HERE = "^That is not here or it is uninteresting"
 local FULL = "^You cannot carry that much"
+-- "There is no amulet here." (Goran's log, 27 Dec) and the refusals of a thing that stays put
+local function refused(line)
+  return line:find(NOT_HERE) or line:find("^There is no .+ here") or line:find("^You cannot ") or line:find("^You can't ") or line:find("^You can not ")
+end
 
 local function power(next_step)
-  if SET.power == "" then return next_step() end
+  if SET.power == "" or job.powered then return next_step() end
+  job.powered = true
+  trace("> " .. SET.power)
   scrye.send(SET.power)
   return next_step()
+end
+
+local COFFIN = { n = nil, max = nil, told = false }
+local function coffin_full() return COFFIN.n ~= nil and (COFFIN.max or 0) > 0 and COFFIN.n >= COFFIN.max end
+local function coffin_on() return SET.coffin and not coffin_full() end
+-- the guild power, then the coffin: next_step(gone), gone = nothing is left to loot from
+local function put_away(next_step)
+  return power(function()
+    if not SET.coffin then return next_step(false) end
+    if coffin_full() then
+      if not COFFIN.told then COFFIN.told = true ; note("the coffin is full - corpses are left where they lie") end
+      return next_step(false)
+    end
+    local function wrap()
+      ask(WRAP, function(line)
+        if line:find("^There are no corpses here to wrap") then answered(function() return next_step(true) end)
+        elseif line:find("^You pick up .*corpse") or line:find("coffin's protective hold", 1, true) then
+          -- a preserved one that lay here from before: the kill's own is still there
+          local other = line:find("a preserved,", 1, true) ~= nil
+          answered(function() return next_step(not other) end)
+        end
+        return false
+      end, function() return next_step(false) end)
+    end
+    if SET.power ~= "" then return wait(0.5, wrap) end
+    return wrap()
+  end)
 end
 
 -- for the log, short: "Coins", "scrappy looking pistol", two of a kind as "2 x"
@@ -256,7 +307,11 @@ local function pick_up(list, tail, done)
   local function failed()
     local it = list[i]
     if word < #it.words then word = word + 1 ; return step() end
-    if tail == "" and not is_coins(it.name) then STUCK[key_of(it.name)] = true end
+    -- not a thing, or one that stays put: left alone after the second kill it was tried at
+    if tail == "" and not is_coins(it.name) then
+      local k = key_of(it.name)
+      STUCK[k] = (STUCK[k] or 0) + 1
+    end
     job.missed = (job.missed or 0) + 1
     return next_item()
   end
@@ -277,11 +332,10 @@ local function pick_up(list, tail, done)
         end
         left = left - 1
         answered(function() if left > 0 then return step() end return next_item() end)
-      elseif line:find(NOT_HERE) then answered(failed)
       elseif line:find(FULL) then
         job.full = true
         answered(done)
-      end
+      elseif refused(line) then answered(failed) end
       return false
     end, failed)
   end
@@ -351,6 +405,8 @@ local function look_in(found, absent)
   local body, inside, things, part = false, false, {}, ""
   local function over() return found(things) end
   ask("look at corpse", function(line, raw)
+    -- the prompt, with the next text run into it: "> You hit Einherjer 1 time ..."
+    if body and raw:find("^>%s*%S") then answered(over) ; return false end
     if not body and line:find(NOT_HERE) then answered(absent) ; return true end
     if not body then
       if not (line:find("^This is the dead body of") or line:find("^It contains:")) then return false end
@@ -388,6 +444,7 @@ local function look_round(found)
       on = true
     end
     if inside and line == "" then answered(over) ; return raw ~= ">" end
+    if inside and raw:find("^>%s*%S") then answered(over) ; return false end      -- the prompt, run into
     wait(QUIET, function() job.ask = nil ; if inside then over() else found(nil) end end)
     if line:find("obvious exit") then inside = true ; exits_go_on = line:find(",$") ~= nil
     elseif exits_go_on then exits_go_on = line:find(",$") ~= nil      -- a long list of exits wraps
@@ -407,6 +464,7 @@ end
 -- not a thing, as far as can be told: listed as a creature, tagged like one ("{Offensive}"),
 -- somebody's guard, your mercenary, or seen to walk in
 local function creature(k)
+  if k:find("^you ") or k:find("^your ") or k:find(" arrives?[,. ]") or k:find(" arrives?$") then return true end
   if CREATURE[k] or k:find("{%a") or k:find(" in service to ", 1, true) or k:find("under the control of ", 1, true)
      or (merc ~= "" and k:sub(1, #merc) == merc) then return true end
   for who in pairs(ARRIVED) do if k:sub(1, #who) == who then return true end end
@@ -417,12 +475,18 @@ end
 local function from_ground(done)
   local function try(again)
     look_round(function(there)
-      if not there then job.why = "the look at the room was not answered" ; return done() end
+      if not there then
+        if again then return wait(1, function() try(false) end) end
+        job.why = "the look at the room was not answered"
+        return done()
+      end
       local fell, corpse = {}, false
       for k, it in pairs(there) do
         local more = it.n - (BEFORE[k] or 0)
         if is_corpse(it.name) then corpse = corpse or more > 0
-        elseif more > 0 and not STUCK[k] and not creature(k) then
+        -- a pile of coins on a pile of coins has the same name: coins are there or they are not
+        elseif is_coins(it.name) then fell[#fell + 1] = { name = it.name, n = 1, k = k }
+        elseif more > 0 and (STUCK[k] or 0) < 2 and not creature(k) then
           fell[#fell + 1] = { name = it.name, n = more, k = k }
         end
       end
@@ -431,7 +495,11 @@ local function from_ground(done)
       -- what is there now is known from here on, so the next kill is not charged with it
       BEFORE = {}
       for k, it in pairs(there) do BEFORE[k] = it.n end
-      table.sort(fell, function(a, b) return a.k < b.k end)
+      table.sort(fell, function(a, b)
+        local p, q = is_coins(a.name), is_coins(b.name)
+        if p ~= q then return p end                          -- the coins first
+        return a.k < b.k
+      end)
       local list = {}
       for _, it in ipairs(fell) do
         saw(it.name, it.n, 0)
@@ -448,20 +516,34 @@ local function from_ground(done)
       if not coins then return pick_up(list, "", over) end
       return party_now(function(party)
         if not party then return pick_up(list, "", over) end
-        return pick_up(rest, "", function() if job.full then return over() end return share(coins, { "" }, over) end)
+        -- the coins first: nothing else may use up the time, and somebody else may be quicker
+        return share(coins, { "" }, function() return pick_up(rest, "", over) end)
       end)
     end)
   end
   return try(true)
 end
 
-local function run()
+local run
+run = function()
   local mode = job.mode
-  if mode == "none" and not job.manual then return power(finish) end
+  if job.handled then                       -- 3S Corpses had it: only the ground is left
+    if mode == "none" then return finish() end
+    return from_ground(finish)
+  end
+  if mode == "none" and not job.manual then return put_away(function() return finish() end) end
   if job.from == "ground" then
-    return power(function()
-      if SET.power ~= "" then return wait(FALL_WAIT, function() from_ground(finish) end) end
+    return put_away(function()
+      if SET.power ~= "" and not SET.coffin then return wait(FALL_WAIT, function() from_ground(finish) end) end
       return from_ground(finish)
+    end)
+  end
+  -- the coffin goes before the looting: what it takes leaves its things on the ground
+  if job.from == "auto" and coffin_on() and not job.put_away then
+    job.put_away = true
+    return put_away(function(gone)
+      if gone then return from_ground(finish) end
+      return run()
     end)
   end
   local function no_corpse()
@@ -469,7 +551,10 @@ local function run()
     job.why = "no corpse here"
     return finish()
   end
-  local function then_power() return power(finish) end
+  local function then_power()
+    if job.put_away then return finish() end
+    return put_away(function() return finish() end)
+  end
   -- straight to it when everything goes and the corpse is where you said it is
   if job.from == "corpse" and mode == "all" and not SET.divvy then return get_all(then_power, no_corpse) end
   return look_in(function(things)
@@ -486,13 +571,14 @@ local function run()
       return pick_up(list, " from corpse", then_power)
     end
     local rest, coins = split(list)
-    if not coins or (SET.power == "" and DIVVY.corpse == false) then return plain() end
+    local removes = not job.put_away and (SET.power ~= "" or coffin_on())     -- the corpse will go
+    if not coins or (not removes and DIVVY.corpse == false) then return plain() end
     return party_now(function(party)
       if not party then return plain() end
       return pick_up(rest, " from corpse", function()
         if job.full then return then_power() end
-        if SET.power ~= "" then
-          return power(function() return wait(FALL_WAIT, function() share(coins, { "", " from corpse" }, finish) end) end)
+        if removes then
+          return put_away(function() return wait(FALL_WAIT, function() share(coins, { "", " from corpse" }, finish) end) end)
         end
         return share(coins, { " from corpse" }, function()
           if DIVVY.corpse == nil and not job.shared and coins.took then
@@ -509,9 +595,10 @@ end
 local function start(k)
   local mode = rule_here()
   if k.manual and mode == "none" then mode = "all" end      -- 'loot now' was asked for in so many words
-  job = { mob = k.mob, bot = k.bot, manual = k.manual, mode = mode, from = SET.from, t0 = now(), got = {} }
+  job = { mob = k.mob, bot = k.bot, manual = k.manual, mode = mode, from = SET.from, handled = k.handled, t0 = now(), got = {} }
   if k.no_corpse and job.from ~= "ground" then job.from = "ground" end
   if job.bot then scrye.emit("loot.busy", "{}") end
+  trace("# " .. (k.mob ~= "" and k.mob or "corpse") .. " - " .. (HERE.area or "no area") .. ", " .. mode .. ", " .. job.from .. (job.handled and ", 3S Corpses: " .. job.handled or "") .. (SET.coffin and ", coffin " .. S(COFFIN.n) .. "/" .. S(COFFIN.max) or ""))
   local mine = job
   scrye.after(JOB_MAX, function() if job == mine then job.why = "took too long" ; finish() end end)
   run()
@@ -521,6 +608,7 @@ end
 finish = function()
   local j = job
   if not j then return end
+  trace("= " .. (#j.got > 0 and "took " .. #j.got .. " kind(s)" or "nothing taken") .. (j.left and j.left > 0 and ", left " .. j.left or "") .. (j.why and ", " .. j.why or ""))
   stop_timer()
   job = nil
   local who = j.mob ~= "" and j.mob or "the corpse"
@@ -554,7 +642,7 @@ local function moved()
   local waits = job and job.bot
   for _, k in ipairs(queue) do waits = waits or k.bot end
   queue = {}
-  if job then stop_timer() ; job = nil end
+  if job then trace("= left the room") ; stop_timer() ; job = nil end
   if waits then scrye.emit("loot.done", "{}") end
 end
 
@@ -586,6 +674,15 @@ local function counts(killer)
   return #OTHERS == 0 and now() - fight_at <= 10
 end
 
+local MERC_SAID = nil         -- what 3S Mercenary answered, asked by us or by a bot
+scrye.on("merc.buried", function(data)
+  local d = decode(data)
+  local why = d and S(d.why) or ""
+  MERC_SAID = why == "" and "sent" or why
+  trace("merc bury: " .. MERC_SAID)
+end)
+local HANDLED = nil           -- what 3S Corpses did with the bot's latest kill, nil when nothing
+local function nothing_to_do() return rule_here() == "none" and SET.power == "" and not SET.coffin end
 local blow = nil              -- "You dealt the killing blow to X." { mob, at }: the Room.Death with it names you
 local function set_me(name, how)
   name = trim(name)
@@ -650,12 +747,18 @@ scrye.onGmcp("Room.Death", function(json)
   if blow and now() - blow.at <= 2 and key_of(blow.mob) == key_of(mob) then set_me(d.killer, "learned from a kill") end
   blow = nil
   if bot_at > 0 and now() - bot_at <= 2 then bot_at = 0 ; return end   -- the bot asks when it is time
-  if not SET.on or (rule_here() == "none" and SET.power == "") then return end
+  if not SET.on or (nothing_to_do() and merc == "") then return end
   local function go()
     local p = { mob = mob, no_corpse = d.corpse == 0 or d.corpse == false }
     p.timer = scrye.after(START_DELAY, function()
       for i, q in ipairs(pending) do if q == p then table.remove(pending, i) break end end
-      take_up(p)
+      -- the mercenary first, also where nothing is picked up; 3S Mercenary knows whether to
+      if not p.no_corpse then
+        MERC_SAID = nil
+        scrye.emit("merc.bury", "{}")
+        if merc ~= "" and not MERC_SAID then trace("merc bury: no answer - is 3S Mercenary 1.3.0 or later on?") end
+      end
+      if not nothing_to_do() then take_up(p) end
     end)
     pending[#pending + 1] = p
   end
@@ -673,6 +776,7 @@ end }
 
 -- a bot's killing blow: that kill is the bot's to hand over
 scrye.on("corpse.kill", function(data)
+  HANDLED = nil
   local d = decode(data)
   if not d or tonumber(d.loot) ~= 1 then return end          -- an older bot never asks for looting
   local p = table.remove(pending)
@@ -681,13 +785,20 @@ end)
 scrye.on("loot.kill", function(data)
   if not SET.on then return end                              -- no loot.busy: the bot does not wait
   local d = decode(data) or {}
-  if rule_here() == "none" and SET.power == "" then return end
-  take_up{ mob = trim(S(d.mob):gsub("%b{}", ""):gsub("%b[]", "")), bot = true }
+  local handled = HANDLED
+  HANDLED = nil
+  if handled and rule_here() == "none" or nothing_to_do() then return end
+  take_up{ mob = trim(S(d.mob):gsub("%b{}", ""):gsub("%b[]", "")), bot = true, handled = handled }
+end)
+scrye.on("corpse.done", function(data)
+  local d = decode(data)
+  local did = d and S(d.did) or ""
+  HANDLED = did ~= "" and did ~= "skip" and did or nil
 end)
 
 -- --------------------------------------------------------------- the feeds
 scrye.onLine(function(line)
-  local came = S(line):match("^[>%s]*(%u.-) arrives[,. ]")
+  local came = S(line):match("^[>%s]*(%u.-) arrives?[,. ]")
   if came and #came <= 60 then ARRIVED[key_of(came)] = true end
   local raw = S(line):gsub("%s+$", "")
   local ours = MEM.read and not MEM.read.typed
@@ -697,6 +808,7 @@ scrye.onLine(function(line)
   local a = job and job.ask
   if not a then return end
   local text = trim(raw:gsub("^%s*>%s?", ""))
+  trace("  " .. raw)
   if a.line(text, raw) and SET.hide then return false end
 end)
 
@@ -739,6 +851,15 @@ scrye.onGmcp("Char.Combat", function(json)
   local d = decode(json)
   if d and S(d.attacker) ~= "" then fight_at = now() end
 end)
+scrye.onGmcp("Char.Vitals", function(json)
+  local d = decode(json)
+  if not d or d.coffin == nil then return end
+  local n, max = tonumber(d.coffin), tonumber(d.coffin_max) or COFFIN.max
+  if n == COFFIN.n and max == COFFIN.max then return end
+  COFFIN.n, COFFIN.max = n, max
+  if not coffin_full() then COFFIN.told = false end
+  draw()
+end)
 scrye.onGmcp("Merc.Info", function(json)
   local d = decode(json)
   if d and S(d.merc) ~= "" then merc = S(d.merc):lower() end
@@ -760,6 +881,7 @@ local SWITCHES = {
   { "on", "Looting", "off: sends nothing" },
   { "coins", "Coins with my list", "Everything always does" },
   { "party", "The party's kills", "off: your own" },
+  { "coffin", "Wrap into the coffin", "after the power" },
   { "divvy", "Share coins in a party", "divvy" },
   { "hide", "Hide its looking", "look at corpse and look" },
 }
@@ -805,7 +927,9 @@ draw = function()
   local sw = {}
   for _, s in ipairs(SWITCHES) do
     local v = switch_on(s[1])
-    sw[#sw + 1] = s[2] .. "\t" .. s[3] .. "\t" .. (v and "on" or "off") .. "\t" .. (v and "success" or "dim")
+    local about = s[3]
+    if s[1] == "coffin" and COFFIN.n and COFFIN.max then about = COFFIN.n .. "/" .. COFFIN.max end
+    sw[#sw + 1] = s[2] .. "\t" .. about .. "\t" .. (v and "on" or "off") .. "\t" .. (v and "success" or "dim")
   end
   scrye.setState(P .. "switches", table.concat(sw, "\n"))
   scrye.setState(P .. "defrow", "Areas without a rule\t\t" .. MODES[RULES.mode] .. "\t" .. MODE_COLOUR[RULES.mode])
@@ -945,6 +1069,7 @@ local function help()
     "loot everywhere <word> | -<word>   the list that counts in every area",
     "loot default all|list|none areas without a rule of their own",
     "loot coins on|off          coins with 'only my list'",
+    "loot coffin on|off         wrap the corpse, after the guild power",
     "loot divvy on|off          in a party, share coins with 'divvy'",
     "loot from auto|corpse|ground",
     "loot power <command> | -   a guild power for each corpse",
@@ -954,6 +1079,7 @@ local function help()
     "loot now                   the corpse at your feet",
     "loot log [clear]           what was taken; loot forget <name>   off Seen here",
     "loot copy <character>, loot undo",
+    "loot trace                 what was sent for the last kills, and the answers",
     "loot on | off, loot hide on|off, loot me <name>" }) do note(l) end
 end
 
@@ -976,7 +1102,7 @@ local function command(typed)
   elseif cmd == "everywhere" and arg ~= "" then edit_every(arg)
   elseif cmd == "default" and MODES[low] then set_default(low)
   elseif (cmd == "on" or cmd == "off") and arg == "" then set_switch("on", cmd == "on")
-  elseif (cmd == "coins" or cmd == "hide" or cmd == "party" or cmd == "divvy") and onoff then set_switch(cmd, low == "on")
+  elseif (cmd == "coins" or cmd == "hide" or cmd == "party" or cmd == "divvy" or cmd == "coffin") and onoff then set_switch(cmd, low == "on")
   elseif cmd == "party" and low == "read" then
     read_members(function()
       note(#MEM.list > 0 and "the party: " .. esc(table.concat(MEM.list, ", ")) or "'members' named nobody - are you in a party?")
@@ -992,6 +1118,10 @@ local function command(typed)
       local e = LOG[i]
       note("@{dim}" .. e.at .. "@{}  " .. esc(e.who) .. (e.area ~= "" and "@{dim}, " .. esc(e.area) .. "@{}" or "") .. ": " .. esc(e.what))
     end
+  elseif cmd == "trace" then
+    if #TRACE == 0 then return note("nothing sent yet") end
+    note("the last kills, what was sent (>) and what came back:")
+    for _, l in ipairs(TRACE) do scrye.print("@{dim}" .. esc(l) .. "@{}") end
   elseif cmd == "forget" and arg ~= "" then forget(key_of(arg))
   elseif cmd == "now" then loot_now()
   elseif cmd == "me" and arg ~= "" then set_me(arg)

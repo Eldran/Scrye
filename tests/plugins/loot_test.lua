@@ -123,7 +123,13 @@ local function client(opt)
     end end
   end
   function c.game(x)
-    if x == "divvy" then
+    if x == "wrap ground keep" then
+      if not c.corpse then return c.lines{ "There are no corpses here to wrap!", ">" } end
+      if c.no_wrap then return c.lines{ "The coffin does not want it.", ">" } end
+      for _, n in ipairs(c.corpse) do c.ground[#c.ground + 1] = n end
+      c.corpse = nil
+      return c.lines{ "You pick up The sliced up, freshly slain corpse of Wiremouth and wrap it", "up into the coffin's protective hold!", ">" }
+    elseif x == "divvy" then
       if c.party and (take(c.ground, "coins") or (c.reaches and c.corpse and take(c.corpse, "coins"))) then
         c.lines{ "[PARTY] Divvy of 1244 coins called by Goran.", "Your share is 622 coins." }
       end
@@ -217,7 +223,8 @@ check(shown:find("coins (1275): Taken.", 1, true) ~= nil, "what it took is not")
 a.type("loot list") ; a.type("loot take pistol") ; a.type("loot coins off")
 a.enter("Megacity", MOB) ; a.emitted = {} ; a.kill{ COINS, PISTOL, BAG } ; a.pass(5)
 check(a.sent() == "look at corpse|get pistol from corpse", "only what is on the list")
-check(a.emitted[1] and a.emitted[1][1] == "loot.took" and decode(a.emitted[1][2]).name == PISTOL, "the compendium is told what a bare Ok. was")
+local told ; for _, e in ipairs(a.emitted) do if e[1] == "loot.took" then told = e end end
+check(told and decode(told[2]).name == PISTOL, "the compendium is told what a bare Ok. was")
 a.type("loot coins on") ; a.enter("Megacity", MOB) ; a.kill{ COINS, BAG } ; a.pass(5)
 check(a.sent() == "look at corpse|get coins from corpse", "coins have their own switch")
 a.enter("Megacity", MOB) ; a.kill{ PISTOL .. " {2}", BAG } ; a.pass(5)
@@ -269,7 +276,7 @@ check(b.sent() == "get all from corpse|bury corpse", "corpse: no need to look wh
 b.type("loot from ground") ; b.ground = { "A wooden sign" }
 b.enter("Megacity", MOB .. ', { "type": "item", "count": 1, "name": "A wooden sign" }')
 b.shown = {} ; b.kill{ COINS, PISTOL .. " {2}", BAG } ; b.pass(8)
-local got = b.sent() ; check(got == "bury corpse|look|get bag|get coins|get pistol|get pistol", "ground: the power, a look, and only what fell: " .. got)
+local got = b.sent() ; check(got == "bury corpse|look|get coins|get bag|get pistol|get pistol", "ground: the power, a look, and only what fell: " .. got)
 check(#b.ground == 1, "the sign stays")
 check(b.st("log"):find("2 x scrappy looking pistol", 1, true) ~= nil, "two of a kind in the log: " .. b.st("log"))
 shown = table.concat(b.shown, "\n")
@@ -283,7 +290,7 @@ check(b.sent() == "bury corpse", "nothing: the power still goes")
 local d = client()
 d.enter("Megacity", MOB) ; d.type("loot all")
 d.ground = { COINS, BAG } ; d.fight() ; d.death() ; d.pass(6)
-local got = d.sent() ; check(got == "look at corpse|look|get bag|get coins", "auto falls back to the ground: " .. got)
+local got = d.sent() ; check(got == "look at corpse|look|get coins|get bag", "auto falls back to the ground: " .. got)
 d.type("loot list") ; d.ground = { PISTOL, BAG } ; d.fight() ; d.death() ; d.pass(6)
 check(d.sent() == "look at corpse|look", "with an empty list the ground is looked at and left")
 d.type("loot take pistol") ; d.fight() ; d.death() ; d.pass(6)
@@ -299,7 +306,9 @@ d.game = function(x) if x == "look" then d.lines{ "    There are two obvious exi
 d.fight() ; d.death() ; d.pass(14)
 check(d.sent() == "look at corpse|look|get portal|get green", "tried by its last word and its first")
 d.enter("Megacity") ; d.fight() ; d.death() ; d.pass(14)
-check(d.sent() == "look at corpse|look", "and not again")
+check(d.sent() == "look at corpse|look|get portal|get green", "once more at the next kill, should the first have been bad luck")
+d.enter("Megacity") ; d.fight() ; d.death() ; d.pass(14)
+check(d.sent() == "look at corpse|look", "and then not again")
 
 -- 7. whose kill
 local e = client()
@@ -350,7 +359,7 @@ do
   local told = v.emitted[#v.emitted] ; check(told[1] == "loot.took" and decode(told[2]).name == "coins (1244)", "divvy: the compendium is told the pile")
   v.kill{ COINS } ; v.pass(9) ; check(v.sent() == "look at corpse|bury corpse|divvy", "divvy: only coins, and the members not read again")
   v.type("loot from ground") ; v.enter("Megacity", MOB) ; v.kill{ COINS, PISTOL } ; v.pass(9)
-  check(v.sent() == "bury corpse|look|get pistol|divvy", "divvy: from the ground")
+  check(v.sent() == "bury corpse|look|divvy|get pistol", "divvy: from the ground, the coins first")
   v.kill{ COINS } ; v.pass(9) ; check(v.sent() == "bury corpse|look|divvy", "divvy: and the next pile there")
   v.type("loot from auto") ; v.type("loot list") ; v.type("loot coins off") ; v.kill{ COINS } ; v.pass(9)
   check(v.sent() == "look at corpse|bury corpse", "divvy: coins off the list are left")
@@ -367,6 +376,93 @@ do
   -- not in a party: asked once in five minutes, and picked up
   local n = client{ divvy = true } ; n.enter("Megacity", MOB) ; n.type("loot all") ; n.kill() ; n.pass(12)
   check(n.sent() == "look at corpse|members|get all from corpse", "divvy: no party, as before")
+end
+
+-- 7c. the coffin (0.2.0)
+do
+  local v = client() ; v.enter("Megacity", MOB) ; v.type("loot all") ; v.type("loot coffin on")
+  v.kill() ; v.pass(9) ; local got = v.sent()
+  check(got == "wrap ground keep|look|get coins|get pistol", "coffin: wrapped, then off the ground: " .. got)
+  v.on_power = "bury corpse" ; v.type("loot power bury corpse") ; v.enter("Megacity", MOB) ; v.kill() ; v.pass(9) ; got = v.sent()
+  check(got == "bury corpse|wrap ground keep|look|get coins|get pistol", "coffin: the power took the corpse, off the ground all the same: " .. got)
+  v.on_power = nil ; v.type("loot power gut corpse") ; v.enter("Megacity", MOB) ; v.kill() ; v.pass(9) ; got = v.sent()
+  check(got == "gut corpse|wrap ground keep|look|get coins|get pistol", "coffin: a power that leaves the corpse: " .. got)
+  v.type("loot from corpse") ; v.enter("Megacity", MOB) ; v.kill() ; v.pass(9) ; got = v.sent()
+  check(got == "get all from corpse|gut corpse|wrap ground keep", "coffin: 'corpse' loots first: " .. got)
+  v.type("loot from ground") ; v.enter("Megacity", MOB) ; v.kill() ; v.pass(9) ; got = v.sent()
+  check(got == "gut corpse|wrap ground keep|look|get coins|get pistol", "coffin: 'ground': " .. got)
+  v.type("loot from auto") ; v.type("loot none") ; v.kill() ; v.pass(9)
+  check(v.sent() == "gut corpse|wrap ground keep", "coffin: an area on Nothing: wrapped, not looted")
+  v.type("loot power -") ; v.kill() ; v.pass(9) ; check(v.sent() == "wrap ground keep", "coffin: without a power too")
+  -- it does not take it, or it is full: looted as usual, the power once
+  v.type("loot all") ; v.type("loot power gut corpse") ; v.no_wrap = true ; v.enter("Megacity", MOB) ; v.kill() ; v.pass(12) ; got = v.sent()
+  check(got == "gut corpse|wrap ground keep|look at corpse|get all from corpse", "coffin: not taken - out of the corpse, the power not sent again: " .. got)
+  v.gmcp("Char.Vitals", '{ "coffin": 25, "coffin_max": 25 }') ; v.said() ; v.enter("Megacity", MOB) ; v.kill() ; v.pass(9) ; got = v.sent()
+  check(got == "look at corpse|get all from corpse|gut corpse" and v.said():find("coffin is full", 1, true) ~= nil, "coffin: full - not tried, and said: " .. got)
+  check(v.st("switches"):find("Wrap into the coffin\t25/25\ton", 1, true) ~= nil, "coffin: the switch shows how full")
+  v.kill() ; v.pass(9) ; check(v.said() == "" and v.sent() ~= "", "coffin: said once")
+  -- coins in a party
+  local w = client{ divvy = true } ; w.party = { "Goran", "Keyser" } ; w.enter("Megacity", MOB) ; w.type("loot all") ; w.type("loot coffin on")
+  w.kill() ; w.pass(12) ; got = w.sent()
+  check(got == "wrap ground keep|look|members|divvy|get pistol", "coffin: and the coins are shared: " .. got)
+  w.type("loot from corpse") ; w.enter("Megacity", MOB) ; w.kill() ; w.pass(12) ; got = w.sent()
+  check(got == "look at corpse|get pistol from corpse|wrap ground keep|divvy", "coffin: looted first, the coins shared once it is wrapped: " .. got)
+  -- 3S Corpses has dealt with it: only the ground, whatever a look at a corpse would find
+  local k = client() ; k.enter("Megacity", MOB) ; k.type("loot all") ; k.type("loot coffin on") ; k.type("loot power absorb")
+  local function bots_kill(did)
+    k.on["corpse.kill"]('{ "bot": "3s-farmer", "loot": 1 }') ; k.kill{} ; k.ground = { COINS }
+    k.on["corpse.done"]('{ "did": "' .. did .. '" }') ; k.on["loot.kill"]('{ "mob": "Wiremouth" }') ; k.pass(9)
+    return k.sent()
+  end
+  got = bots_kill("keep") ; check(got == "look|get coins", "3S Corpses preserved it: no power, no wrap, no look at a corpse: " .. got)
+  got = bots_kill("skip") ; check(got:find("^absorb|wrap ground keep") ~= nil, "3S Corpses left it: as without it: " .. got)
+  k.type("loot none") ; got = bots_kill("wrap") ; check(got == "", "3S Corpses wrapped it, and nothing to pick up")
+end
+
+-- 7e. coins skipped now and then (Joakim, 30 Dec 2026, coffin on, in a party)
+do
+  local v = client{ divvy = true } ; v.party = { "Goran", "Keyser" } ; v.enter("Megacity", MOB) ; v.type("loot all") ; v.type("loot coffin on")
+  v.kill{ COINS } ; v.pass(12) ; v.sent()
+  local game, late = v.game, nil
+  -- the fight goes on: the prompt after the list has the next text run into it, a new mob stands there
+  v.game = function(x)
+    if x == "look" then
+      v.lines{ "    There are two obvious exits: west, east" }
+      for _, n in ipairs(v.ground) do v.line(n .. ".") end
+      v.lines{ "A blood-covered einherjer.", "> You hit Einherjer 1 time for 1686 damage.", "Goran's hirdmadrs arrive, forming up to guard." }
+    elseif x:find("^get ") and not x:find("coins") and not x:find("pistol") then v.lines{ "There is no " .. x:match("^get (%S+)") .. " here.", ">" }
+    else game(x) end
+  end
+  v.kill() ; v.pass(12) ; local got = v.sent()
+  check(got == "wrap ground keep|look|divvy|get einherjer|get blood-covered|get pistol", "fighting on: coins first, no combat line taken for a thing, a refusal costs no time: " .. got)
+  -- coins left behind under the same name do not hide the new ones
+  v.game = game ; v.ground = { COINS } ; v.enter("Megacity", MOB .. ', { "type": "item", "count": 1, "name": "' .. COINS .. '" }')
+  v.kill{} ; v.pass(12) ; got = v.sent() ; check(got == "wrap ground keep|look|divvy", "a pile on a pile of the same name: " .. got)
+  -- a look that is not answered is tried once more
+  local looks = 0
+  v.game = function(x) if x == "look" then looks = looks + 1 ; if looks == 1 then return end end game(x) end
+  v.enter("Megacity", MOB) ; v.kill{ COINS } ; v.pass(14) ; got = v.sent()
+  check(got == "wrap ground keep|look|look|divvy", "a look without an answer: once more: " .. got)
+  -- the wrap's line may break before the corpse's name
+  v.game = function(x) if x == "wrap ground keep" then v.corpse = nil ; v.ground = { COINS } ; v.lines{ "You pick up The sliced up, freshly slain corpse", "of Battle-hardened Einherjer and wrap it up into the coffin's protective hold!", ">" } else game(x) end end
+  v.enter("Megacity", MOB) ; v.kill{ COINS } ; v.pass(14) ; got = v.sent()
+  check(got == "wrap ground keep|look|divvy", "the wrap's line breaks anywhere: " .. got)
+  got = v.type("loot trace") ; check(got:find("> divvy", 1, true) ~= nil and got:find("Your share is", 1, true) ~= nil and got:find("# Wiremouth", 1, true) ~= nil, "'loot trace' has it all")
+end
+
+-- 7d. the mercenary first (3S Mercenary sends it; this plugin asks)
+do
+  local v = client() ; v.gmcp("Merc.Info", '{ "merc": "Stabby" }')
+  local first ; v.heard = function(n) if n == "merc.bury" then first = #v.sends end end
+  v.enter("Megacity", MOB) ; v.type("loot all") ; v.type("loot power bury corpse") ; v.type("loot coffin on") ; v.sends = {} ; v.kill() ; v.pass(9)
+  check(first == 0 and #v.sends > 1, "merc: asked before anything is sent about the corpse")
+  first = nil ; v.type("loot none") ; v.type("loot power -") ; v.type("loot coffin off") ; v.sends = {} ; v.kill() ; v.pass(5)
+  check(first == 0 and #v.sends == 0, "merc: asked where nothing is picked up too")
+  first = nil ; v.kill() ; v.on["corpse.kill"]('{ "loot": 1 }') ; v.pass(5) ; check(first == nil, "merc: a bot's kill is the bot's to ask for")
+  check(v.type("loot trace"):find("merc bury: no answer", 1, true) ~= nil, "merc: the trace says when nobody answered")
+  v.heard = function(n) if n == "merc.bury" then v.on["merc.buried"]('{ "why": "switched off" }') end end ; v.kill() ; v.pass(5)
+  check(v.type("loot trace"):find("merc bury: switched off", 1, true) ~= nil, "merc: and what was answered") ; v.heard = nil
+  v.type("loot off") ; v.kill() ; v.pass(5) ; check(first == nil, "merc: not with looting off")
 end
 
 -- 8. a bot's kills are the bot's to hand over
