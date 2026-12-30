@@ -140,7 +140,10 @@ local function fresh_client(keep_store)
     end,
     json  = { decode = decode, encode = encode },
     store = {
-      get = function(k) return store[k] end,
+      get = function(k)
+        if k == "members" and store[k] == nil then return MEMBERS or "0" end   -- asking for the party: off but where it is tested
+        return store[k]
+      end,
       set = function(k, v) store[k] = v end,
       delete = function(k) store[k] = nil end,
       setMany = function(t) for k, v in pairs(t) do store[k] = v end end,
@@ -160,6 +163,7 @@ local function fresh_client(keep_store)
     onCommand = function(fn) command_hooks[#command_hooks + 1] = fn end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
     addTrigger = function(t) triggers[#triggers + 1] = t end,
+    onLine = function(fn) LINE = fn end,
     onPrompt = function(fn) prompt_hooks[#prompt_hooks + 1] = fn end,
     getVariable = function() return nil end,
     addPanel = function(pn) panel = pn end,
@@ -4158,6 +4162,20 @@ do
   check(sent[1] == "get all from corpse", "corpse: then the after-kill command, for the loot left on the ground")
   fire_timers()
   check(moved() and asked() == 1, "corpse: then the hunt goes on, asked once for the one kill (" .. table.concat(sent, "|") .. ")")
+  -- 3S Loot (1.21.0): asked once the corpse is done with, and waited for the same way
+  local order = {}
+  a_kill(true)
+  local answer = scrye.emit
+  scrye.emit = function(ev, data)
+    answer(ev, data) ; order[#order + 1] = ev
+    if ev == "loot.kill" then emit("loot.busy", "{}", "3s-loot") end
+  end
+  emit("corpse.done", "{}", "3s-corpses")
+  fire_timers() ; fire_timers()
+  check(order[1] == "loot.kill" and not looted() and #sent == 0, "loot: asked after the corpse, and waited for (" .. table.concat(order, "|") .. ")")
+  emit("loot.done", "{}", "3s-loot")
+  fire_timers() ; fire_timers()
+  check(looted(), "loot: then the breath and the after-kill commands")
   -- a plugin that never says done cannot stop the run
   a_kill(true)
   for _ = 1, 5 do tick() ; fire_timers() end
@@ -4517,6 +4535,47 @@ do
   farm("stop")
   check(state[R .. "target"] == "" and state[R .. "status"]:find("\toff\tdim$") ~= nil, "steady: off patrol the target card goes")
   HOST_API = nil
+end
+
+-- THE PARTY from the game's 'members' (1.21.0): a player nobody knows, with something here to
+-- fight, is asked about once; the patrol waits for the answer.
+do
+  MEMBERS = "1"
+  local function answer(...)
+    local hid = LINE("> Name        Guild       [  HP/ MAX] [  SP/ MAX] GLV LVL +XP% Role I") == false
+    for i, n in ipairs({ ... }) do
+      LINE((i == 1 and "*" or " ") .. string.format("%-12s", n) .. "Viking      [8832/9310] [4885/  84] 321 150   0% Norm  ")
+      LINE("                   Seid: [14777/14815] Vig: [13582/13585]")
+    end
+    LINE(">")
+    return hid
+  end
+  local ROOM = '{ "entry": 1, "full": 1, "items": [ { "type": "player", "count": 1, "name": "Jarl of Ein, Walker hinn Hersir af Sigurdsson" }, { "type": "monster", "count": 1, "name": "Small cur" } ] }'
+  local function fresh() fresh_client() ; load_plugin() ; explore() end
+  local function go(json) room(json) ; farm("start") ; sent = {} end
+  fresh()
+  go(F2) ; contents(ROOM) ; prompt()
+  check(#sent == 1 and sent[1] == "members", "members: an unknown player and a mob: who is in the party? (" .. table.concat(sent, "|") .. ")")
+  prompt() ; check(#sent == 1, "members: nothing moves until the answer is in")
+  check(answer("Goran", "Walker") == true, "members: our asking is hidden")
+  check(sent[2] == "kill cur", "members: he is party - the mob is fought (" .. table.concat(sent, "|") .. ")")
+  check((state["plugin.3s-farmer.membersline"] or ""):find("Goran, Walker", 1, true) ~= nil, "members: the Mobs tab lists them")
+  fresh()
+  go(F2) ; contents(ROOM) ; prompt() ; answer("Goran", "Walkerson") ; fire_timers()
+  check(no_kill() and sent[1] == "members" and #sent > 1, "members: not in it - hands off, and on (" .. table.concat(sent, "|") .. ")")
+  farm("stop") ; room(F3) ; go(F2) ; contents(ROOM) ; prompt() ; check(sent[1] ~= "members" and no_kill(), "members: not asked again right away")
+  -- your own name is on the list; a mob that carries it is still a mob, your guard is not
+  fresh()
+  answer("Goran")
+  go(F2) ; contents('{ "entry": 1, "full": 1, "items": [ { "type": "monster", "count": 1, "name": "A full hird in service to Goran [Grey-bearded] [10]" }, { "type": "monster", "count": 1, "name": "A nightmare of Goran" } ] }') ; prompt()
+  check(sent[1] == "kill nightmare" or sent[1] == "kill goran", "members: 'A nightmare of Goran' is fought, his hird is not (" .. table.concat(sent, "|") .. ")")
+  -- no answer: hands off, as without it
+  fresh()
+  go(F2) ; contents(ROOM) ; prompt() ; fire_timers() ; fire_timers()
+  check(no_kill() and #sent > 1, "members: no answer - hands off and on (" .. table.concat(sent, "|") .. ")")
+  farm("members off") ; check(store.members == "0", "members: can be switched off")
+  farm("stop")
+  MEMBERS = nil
 end
 
 print(string.format("%d passed, %d failed", pass, fail))

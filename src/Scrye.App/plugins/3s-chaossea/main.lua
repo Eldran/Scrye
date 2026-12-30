@@ -118,6 +118,72 @@ local goal_found = false
 local room_goal_idx = nil      -- index in `goals` of the best match seen this room
 local room_goal_word = nil     -- the matched word, acted on at the prompt
 local excluded = {}            -- mob long names never to attack
+-- THE PARTY, from the game's own `members` (Joakim, 30 Dec 2026):
+--    Name        Guild       [  HP/ MAX] [  SP/ MAX] GLV LVL +XP% Role I
+--   *Goran       Viking      [8832/9310] [4885/  84] 321 150   0% Norm
+--                      Seid: [14777/14815] Vig: [13582/13585]
+-- Sent only when it matters - a player who is not known stands between us and a fight - and at
+-- most once a minute (five when the last answer named nobody). Every plugin sees every line,
+-- also one another plugin hides, so a list one of them asked for, or you typed, serves all.
+-- The names are on top of the ones put in by hand and are not kept over a login. A player is
+-- matched by whole words ("Jarl of Ein, Walker hinn Hersir"), a creature only by its master:
+-- "A nightmare of Goran" is a mob like any other.
+local MEM = { cmd = "members", on = true, list = {}, at = nil, read = nil, changed = function() end }
+do
+  local function finish()
+    local r = MEM.read
+    if not r then return end
+    if r.timer then scrye.cancel(r.timer) end
+    MEM.read, MEM.at, MEM.list = nil, os.time(), r.got
+    MEM.changed()
+    if r.after then r.after() end
+  end
+  local function wait(secs)
+    local r = MEM.read
+    if r.timer then scrye.cancel(r.timer) end
+    r.timer = scrye.after(secs, function() if MEM.read == r then r.timer = nil ; finish() end end)
+  end
+  function MEM.ask(after)
+    if MEM.read then return end
+    MEM.read = { got = {}, ours = true, after = after }
+    wait(3)
+    scrye.send(MEM.cmd)
+  end
+  function MEM.due()
+    return MEM.on and MEM.cmd ~= "" and not MEM.read
+       and (not MEM.at or os.time() - MEM.at >= (#MEM.list > 0 and 60 or 300))
+  end
+  function MEM.has(name, creature)
+    local words = " " .. tostring(name or ""):lower():gsub("[^%w'%-]+", " ") .. " "
+    for _, m in ipairs(MEM.list) do
+      local w = " " .. m:lower() .. " "
+      if creature then
+        if words:find(" in service to" .. w, 1, true) or words:find(" under the control of" .. w, 1, true) then return true end
+      elseif words:find(w, 1, true) then return true end
+    end
+    return false
+  end
+  -- false hides the line: ours to ask for, nobody's to read
+  function MEM.line(line)
+    local r = MEM.read
+    line = tostring(line or "")
+    if line:find("^[>%s]*Name%s+Guild%s+%[") then
+      if not r then r = { got = {} } ; MEM.read = r end
+      r.on = true
+      wait(0.75)
+    elseif not (r and r.on) then return
+    elseif line:find("^%s*>?%s*$") then return finish()
+    else
+      local name = line:match("^[* ](%a[%w'%-]*)%s+.-%[%s*%-?%d+/")
+      if name then r.got[#r.got + 1] = name end
+      wait(0.75)
+    end
+    if r.ours then return false end
+  end
+  scrye.onLine(MEM.line)
+  scrye.onConnect(function() MEM.list, MEM.at, MEM.read = {}, nil, nil end)
+end
+
 local party = {}               -- lowercased group member names: seeing one is NOT "a player is here"
 local steps_done = 0
 local kills = 0                -- mobs killed since the map was last reset (a new sea zeroes
@@ -454,6 +520,7 @@ local function load_state()
   if exl then for n in exl:gmatch("[^\n]+") do excluded[n] = true end end
   local pty = scrye.store.get("party")
   if pty then for n in pty:gmatch("[^\n]+") do party[n] = true end end
+  MEM.on = scrye.store.get("members") ~= "0"
   killname = scrye.store.get("killname") or "mutant"
   goal = scrye.store.get("goal") or "cask portal"
   parse_goals()
@@ -484,6 +551,7 @@ local function save_party()
 end
 
 local function in_party(name)
+  if MEM.has(name) then return true end
   local low = (name or ""):lower()
   for member in pairs(party) do
     if low:find(member, 1, true) then return true end
@@ -1178,6 +1246,8 @@ end
 local function cs_on_player(name)
   if not enabled then return end
   if in_party(name) then return end
+  if not cs_flags.player then MEM.here = {} end      -- who is in the way, to ask about again
+  MEM.here[#MEM.here + 1] = name
   cs_flags.player = true
 end
 
@@ -1213,21 +1283,31 @@ end
 -- `corpse.busy` on the spot when it takes the corpse and `corpse.done` when it has
 -- finished, a few seconds at most. No answer (the plugin is not there, or is off) is no
 -- wait at all.
-local CORPSE = { busy = false }
-local CORPSE_WAIT = 12          -- seconds, then on regardless
+local CORPSE = { busy = false, wait = 12 }   -- seconds, then on regardless
 scrye.on("corpse.busy", function() CORPSE.busy = true end)
 scrye.on("corpse.done", function() CORPSE.busy = false end)
-local function corpse_handoff(fn)
-  CORPSE.busy = false
-  scrye.emit("corpse.kill", '{ "bot": "3s-chaossea" }')
-  if not CORPSE.busy then return fn() end
+-- 3S Loot, when it is loaded and on, picks things up by the area's rules (2.11.0). It is asked
+-- the same way once the corpse is dealt with: `loot.kill`, `loot.busy`, `loot.done`. The "loot"
+-- in corpse.kill tells it this kill is ours to hand over, not one to take up itself.
+local LOOT = { busy = false, wait = 15 }
+scrye.on("loot.busy", function() LOOT.busy = true end)
+scrye.on("loot.done", function() LOOT.busy = false end)
+local function hand_over(who, event, data, fn)
+  who.busy = false
+  scrye.emit(event, data)
+  if not who.busy then return fn() end
   local tries = 0
   local function poll()
     tries = tries + 1
-    if not CORPSE.busy or tries > CORPSE_WAIT * 2 then CORPSE.busy = false ; return fn() end
+    if not who.busy or tries > who.wait * 2 then who.busy = false ; return fn() end
     scrye.after(0.5, poll)
   end
   poll()
+end
+local function corpse_handoff(fn)
+  hand_over(CORPSE, "corpse.kill", '{ "bot": "3s-chaossea", "loot": 1 }', function()
+    hand_over(LOOT, "loot.kill", '{ "bot": "3s-chaossea" }', fn)
+  end)
 end
 
 local function cs_after_kill()
@@ -1246,7 +1326,7 @@ local function cs_killblow()
   MOBS.fought = true
   kills = kills + 1
   cs_draw()          -- the count is on the panel; show it now, not at the next redraw
-  -- the corpse first (3S Corpses, if it is there), then kill_delay so your own
+  -- the corpse first (3S Corpses, if it is there), then 3S Loot, then kill_delay so your own
   -- killing-blow triggers and looting act before the next swing
   corpse_handoff(function() scrye.after(math.max(1, kill_delay), cs_after_kill) end)
 end
@@ -2384,7 +2464,9 @@ local function cs_on_prompt()
     cs_reach_goal(room_goal_word)
     return
   end
+  if MEM.read then return end    -- who that player is, is on its way
   if pending_mob and not fighting and not in_combat() then
+    if cs_flags.player and MEM.due() then return MEM.ask(function() MEM.on_prompt() end) end
     local mob = pending_mob
     pending_mob = nil
     if cs_flags.player then
@@ -3470,6 +3552,7 @@ function cs_interface(args)
     note("  cs loop on|off        at the cask: clear the room, New Sea, explore again (now: "
       .. (loop and "on" or "off") .. ")")
     note("  cs party <names>      group members to ignore (comma separated; 'clear' to reset)")
+    note("  cs members [on|off]   the party from the game's 'members', read now or by itself")
     note("  cs pause              hold everything / continue (also the Pause button)")
     note("  cs view 2d|3d         the map one layer at a time, or every layer at once in 3D (now: "
       .. (V3.on and "3D" or "2D") .. ")")
@@ -3610,12 +3693,25 @@ function cs_interface(args)
     elseif parts[1] == "exclude" then
       local name = args:gsub("^exclude%s+", "")
       excluded[name] = true; note("excluded: " .. name)
+    elseif parts[1] == "members" then
+      if parts[2] == "on" or parts[2] == "off" then
+        MEM.on = parts[2] == "on"
+        scrye.store.set("members", MEM.on and "1" or "0")
+        if not MEM.on then MEM.list, MEM.at = {}, nil ; MEM.changed() end
+        note(MEM.on and "the party is read from 'members' when an unknown player is in the way"
+                    or "'members' is not sent - only 'cs party' names count")
+      else
+        MEM.ask(function()
+          note(#MEM.list > 0 and "in the party: " .. table.concat(MEM.list, ", ") or "'members' named nobody - are you in a party?")
+        end)
+      end
     elseif parts[1] == "party" then
       local rest = args:gsub("^party%s*", "")
       if rest == "" then
         local l = party_list()
         note("party (mobs are still fought when these are in the room): "
           .. (#l > 0 and table.concat(l, ", ") or "(nobody)"))
+        if #MEM.list > 0 then note("  and from 'members': " .. table.concat(MEM.list, ", ")) end
       elseif rest:lower() == "clear" then
         party = {}; save_party(); note("party list cleared")
       else
@@ -3721,6 +3817,13 @@ scrye.addTrigger{ pattern = [[dealt the killing blow to (.+)\.]], regex = true,
 
 -- the original's "^>\s*$" prompt trigger
 scrye.onPrompt(cs_on_prompt)
+MEM.on_prompt = cs_on_prompt
+MEM.changed = function()
+  if not cs_flags.player then return end
+  local strange = false
+  for _, name in ipairs(MEM.here or {}) do strange = strange or not in_party(name) end
+  cs_flags.player = strange
+end
 
 -- A PROMPT THE NEXT LINE RAN INTO (2.6.1). 3Scapes sends its prompt as "> " with no newline
 -- and no GA, so the client can only call it a prompt once the line ends or the server has
@@ -3755,7 +3858,9 @@ scrye.onCommand(function(text)
   if not first then return end
   first = first:lower()
   -- Following: a header you asked for yourself is the same room shown again, not an arrival.
-  if F.on and (first == "l" or first == "look" or first == "glance" or first == "gl") then F.looked = now end
+  -- (Of the room, that is: 'look at corpse', which 3S Loot sends after every kill, shows no header.)
+  if F.on and (first == "l" or first == "look" or first == "glance" or first == "gl")
+     and not tostring(text):find("^%s*%S+%s+%S") then F.looked = now end
   if DELTA[first] and not (plan and plan.awaiting) then
     -- The search walk's own step, seen coming back through here: already accounted for.
     if lost and lost.echo == SHORT_DIR[first] then lost.echo = nil ; return end

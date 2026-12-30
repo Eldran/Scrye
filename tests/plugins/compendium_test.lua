@@ -1837,5 +1837,19 @@ do
   check(st("h.room") == "Lab@@7\tArena", "drawn: ...and in a room's name, so it is never read as markup")
 end
 
+-- 3S Loot says what a bare "Ok." and a party's divvy were (0.12.0)
+do
+  megacity() ; typed("mdb me Keyser")
+  floor({ { "Wiremouth", 1 }, { "Wiremouth guard", 1 } }, {})
+  vitals(6197, 6197) ; xp(1000) ; wiremouth_dies(1600)
+  for _, h in ipairs(event_hooks) do if h.name == "loot.took" then
+    h.fn('{ "name": "coins (1244)", "mob": "Wiremouth" }') ; h.fn('{ "name": "A scrappy looking pistol", "mob": "Wiremouth" }') ; h.fn("nonsense")
+  end end
+  tick()
+  local w = book("Megacity").wiremouth
+  check(w.coins == 2844 and w.coinn == 2, "loot.took: a shared pile is booked whole")
+  check(w.take["scrappy looking pistol"] ~= nil, "loot.took: and a thing by its name")
+end
+
 print(pass .. " passed, " .. fail .. " failed")
 os.exit(fail == 0 and 0 or 1)

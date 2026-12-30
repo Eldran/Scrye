@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS = ROOT / "src/Scrye.App/plugins"
 TOOLS = ROOT / "tools"
-MAP_VERSION, FARMER_VERSION = "0.1.1", "0.2.1"
+MAP_VERSION, FARMER_VERSION = "0.1.1", "0.2.2"
 
 
 def read(p): return p.read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -524,6 +524,8 @@ local function row_go''')
 
 def make_farmer():
     f = Source(PLUGINS / "3s-farmer/main.lua")
+    # 3Kingdoms' party list has not been seen: nothing is sent for it
+    f.rep('local MEM = { cmd = "members",', 'local MEM = { cmd = "",')
     # the word the MUD knows a mob by goes first
     f.rep('  if head then take(head); take(tail) else take(n) end\n',
           '  if scrye.k3.key[name] then take(scrye.k3.key[name]:lower()) end\n'

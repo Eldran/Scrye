@@ -257,6 +257,72 @@ local C = {               -- knobs (persisted)
   limit_kills = 0,        -- ...or after this many kills (0 = none) - session only
   seek_burst = 3,         -- steps a search sends at once (1.9.0); 1 = one at a time
 }
+-- THE PARTY, from the game's own `members` (Joakim, 30 Dec 2026):
+--    Name        Guild       [  HP/ MAX] [  SP/ MAX] GLV LVL +XP% Role I
+--   *Goran       Viking      [8832/9310] [4885/  84] 321 150   0% Norm
+--                      Seid: [14777/14815] Vig: [13582/13585]
+-- Sent only when it matters - a player who is not known stands between us and a fight - and at
+-- most once a minute (five when the last answer named nobody). Every plugin sees every line,
+-- also one another plugin hides, so a list one of them asked for, or you typed, serves all.
+-- The names are on top of the ones put in by hand and are not kept over a login. A player is
+-- matched by whole words ("Jarl of Ein, Walker hinn Hersir"), a creature only by its master:
+-- "A nightmare of Goran" is a mob like any other.
+local MEM = { cmd = "", on = true, list = {}, at = nil, read = nil, changed = function() end }
+do
+  local function finish()
+    local r = MEM.read
+    if not r then return end
+    if r.timer then scrye.cancel(r.timer) end
+    MEM.read, MEM.at, MEM.list = nil, os.time(), r.got
+    MEM.changed()
+    if r.after then r.after() end
+  end
+  local function wait(secs)
+    local r = MEM.read
+    if r.timer then scrye.cancel(r.timer) end
+    r.timer = scrye.after(secs, function() if MEM.read == r then r.timer = nil ; finish() end end)
+  end
+  function MEM.ask(after)
+    if MEM.read then return end
+    MEM.read = { got = {}, ours = true, after = after }
+    wait(3)
+    scrye.send(MEM.cmd)
+  end
+  function MEM.due()
+    return MEM.on and MEM.cmd ~= "" and not MEM.read
+       and (not MEM.at or os.time() - MEM.at >= (#MEM.list > 0 and 60 or 300))
+  end
+  function MEM.has(name, creature)
+    local words = " " .. tostring(name or ""):lower():gsub("[^%w'%-]+", " ") .. " "
+    for _, m in ipairs(MEM.list) do
+      local w = " " .. m:lower() .. " "
+      if creature then
+        if words:find(" in service to" .. w, 1, true) or words:find(" under the control of" .. w, 1, true) then return true end
+      elseif words:find(w, 1, true) then return true end
+    end
+    return false
+  end
+  -- false hides the line: ours to ask for, nobody's to read
+  function MEM.line(line)
+    local r = MEM.read
+    line = tostring(line or "")
+    if line:find("^[>%s]*Name%s+Guild%s+%[") then
+      if not r then r = { got = {} } ; MEM.read = r end
+      r.on = true
+      wait(0.75)
+    elseif not (r and r.on) then return
+    elseif line:find("^%s*>?%s*$") then return finish()
+    else
+      local name = line:match("^[* ](%a[%w'%-]*)%s+.-%[%s*%-?%d+/")
+      if name then r.got[#r.got + 1] = name end
+      wait(0.75)
+    end
+    if r.ours then return false end
+  end
+  scrye.onLine(MEM.line)
+  scrye.onConnect(function() MEM.list, MEM.at, MEM.read = {}, nil, nil end)
+end
+
 local X = {}              -- excludes: area -> { "name fragment", ... } (persisted)
 local AV = {}             -- avoid (1.14.0): area -> { [monster key] = true }, the monsters
                           -- tagged 'avoid' in the 3S Compendium ('mdb tag <name> = avoid').
@@ -516,6 +582,7 @@ local function load()
   end
   KLGEN = KLGEN + 1
   ME = tostring(scrye.store.get("me") or "")
+  MEM.on = scrye.store.get("members") ~= "0"
   do
     local raw = scrye.store.get("mine")
     MINE = {}
@@ -639,12 +706,12 @@ local function unfit(resuming)
   return nil
 end
 
-local function in_party(name)
+local function in_party(name, creature)
   local low = tostring(name or ""):lower()
   for _, member in ipairs(PT) do
     if low:find(member, 1, true) then return true end
   end
-  return false
+  return MEM.has(name, creature)
 end
 
 local function no_loot(name)
@@ -770,7 +837,7 @@ local function stranger()
   return true, "the map showed a player here that the room does not list"
 end
 local function fightable(name, despite_stranger)
-  return not is_excluded(name) and not in_party(name) and not B.skip[name]
+  return not is_excluded(name) and not in_party(name, true) and not B.skip[name]
      and (despite_stranger or not stranger() or is_always(name))
 end
 local function pick_from_roster(despite_stranger)
@@ -1187,6 +1254,7 @@ end
 step_out = function()
   S.timer = nil ; S.due = false
   if not S.on or S.paused or S.step or S.adrift > 0 then return end
+  if MEM.read and not S.seek then S.timer = scrye.after(1, step_out) return end
   -- A search does not stand and fight (Joakim, 20 Oct 2026: "if I get attacked I want it
   -- to keep going"): whatever is hitting us, the next step goes out.
   if not S.seek and (S.fighting or B.hunting or in_combat()) then hold(blocker()) return end
@@ -1561,10 +1629,15 @@ end
 
 consider = function()
   if not S.on or S.paused or B.resting then return end
+  if MEM.read and not S.seek then return end          -- who that is, is on its way
   if B.hunting or in_combat() then return end
   if not next_target() then
     -- a stranger holding the fists off something we would otherwise fight: say so once
     local strange, why_strange = stranger()
+    if strange and (B.player or B.owner) and pick_from_roster(true) and MEM.due() then
+      -- somebody not known, and something we would fight: is it the party?
+      return MEM.ask(function() if S.on then consider() end end)
+    end
     if strange and pick_from_roster(true) and not B.parked then
       B.parked = true
       note(why_strange .. " - leaving the room's mobs alone, walking on")
@@ -1873,7 +1946,9 @@ end
 local function party_recount()
   B.player = false
   for _, name in ipairs(B.players or {}) do if not in_party(name) then B.player = true end end
+  if B.owner and in_party(B.owner) then B.owner = nil end
 end
+MEM.changed = function() party_recount() ; draw() end
 
 local function party_add(who)
   for _, m in ipairs(PT) do if m == who then note("'" .. who .. "' is already in the party list") return end end
@@ -2245,10 +2320,25 @@ farm_cmd = function(args)
       end
       note((#MINE > 0 and ("kills counted as yours: " .. table.concat(MINE, ", ")) or "only your own blows count as yours")
         .. (ME ~= "" and (" (and " .. ME .. ", you)") or "") .. " - 'farmk mine <name>' adds, '-<name>' drops")
+    elseif verb == "members" then
+      if MEM.cmd == "" then note("this MUD's party list is not read - 'farmk party <name>' adds a member")
+      elseif rest == "on" or rest == "off" then
+        MEM.on = rest == "on"
+        scrye.store.set("members", MEM.on and "1" or "0")
+        if not MEM.on then MEM.list, MEM.at = {}, nil ; MEM.changed() end
+        note(MEM.on and "the party is read from 'members' when an unknown player is in the way"
+                    or "'members' is not sent - only 'farmk party' names count")
+        draw()
+      else
+        MEM.ask(function()
+          note(#MEM.list > 0 and "in the party: " .. table.concat(MEM.list, ", ") or "'members' named nobody - are you in a party?")
+        end)
+      end
     elseif verb == "party" then
       if rest == "" then
         note(#PT > 0 and ("party (players who are not strangers): " .. table.concat(PT, ", "))
                       or "party list empty - 'farmk party <name>' adds real player party members")
+        if #MEM.list > 0 then note("  and from 'members': " .. table.concat(MEM.list, ", ")) end
       elseif rest:sub(1, 1) == "-" then
         party_drop((rest:sub(2):lower():gsub("^%s+", "")))
       else
@@ -2563,6 +2653,7 @@ farm_cmd = function(args)
       note("farmk include <name>   un-exclude")
       note("farmk excludes   list this area's excludes (and the compendium's 'avoid' tags here)")
       note("farmk party [<name>|-<name>]   real players whose presence is not a stranger's")
+      note("farmk members [on|off]         the party from the game's 'members', read now or by itself")
       note("farmk mine [<name>|-<name>]    killers whose kills count as yours (default: hirdmadr, your hird)")
       note("farmk never [<name>|-<name>]   mobs never attacked anywhere - guild followers go here")
       note("farmk rest <seid> <secs>       sit out low Seid between fights")
@@ -2719,17 +2810,30 @@ local CORPSE = { busy = false }
 local CORPSE_WAIT = 12          -- seconds, then on regardless: a plugin that never answers must not stop the run
 scrye.on("corpse.busy", function() CORPSE.busy = true end)
 scrye.on("corpse.done", function() CORPSE.busy = false end)
-local function corpse_handoff(fn)
-  CORPSE.busy = false
-  scrye.emit("corpse.kill", '{ "bot": "3k-farmer" }')
-  if not CORPSE.busy then return fn() end
-  local give_up = now + CORPSE_WAIT
+-- 3S Loot, when it is loaded and on, picks things up by the area's rules (1.21.0). It is asked
+-- the same way, after the corpse is dealt with - `loot.kill`, `loot.busy`, `loot.done` - and
+-- the "loot" in corpse.kill tells it this kill is ours to hand over, not one to take up itself.
+local LOOT = { busy = false }
+local LOOT_WAIT = 15
+scrye.on("loot.busy", function() LOOT.busy = true end)
+scrye.on("loot.done", function() LOOT.busy = false end)
+local function hand_over(who, event, data, secs, fn)
+  who.busy = false
+  scrye.emit(event, scrye.json.encode(data))
+  if not who.busy then return fn() end
+  local give_up = now + secs
   local function poll()
-    if not CORPSE.busy or now >= give_up then CORPSE.busy = false ; return fn() end
+    if not who.busy or now >= give_up then who.busy = false ; return fn() end
     B.breath_until = math.max(B.breath_until, now + 1)     -- waiting on purpose, as in the breath
     scrye.after(0.5, poll)
   end
   poll()
+end
+local function corpse_handoff(mob, fn)
+  hand_over(CORPSE, "corpse.kill", { bot = "3k-farmer", loot = 1 }, CORPSE_WAIT, function()
+    if not S.on or no_loot(mob) then return fn() end
+    hand_over(LOOT, "loot.kill", { bot = "3k-farmer", mob = mob }, LOOT_WAIT, fn)
+  end)
 end
 
 local function own_kill(e, victim, name)
@@ -2759,8 +2863,8 @@ local function own_kill(e, victim, name)
       resume_hunt()
     end)
   end
-  -- the corpse first (3S Corpses, if it is there), then the breath and the looting
-  if S.on then corpse_handoff(after_corpse) else after_corpse() end
+  -- the corpse first (3S Corpses, if it is there), then 3S Loot, then the breath and the looting
+  if S.on then corpse_handoff(victim_name, after_corpse) else after_corpse() end
 end
 
 -- A kill seen here takes that mob off the roster at once (Joakim, 6 Oct 2026: after a kill
@@ -3067,7 +3171,7 @@ local function roster_rows()
     local verdict
     if B.hunting and B.target and B.target.name == name then verdict = "fighting"
     elseif here and RR[here] == "pass" then verdict = "pass room"
-    elseif in_party(name) then verdict = "party"
+    elseif in_party(name, true) then verdict = "party"
     elseif is_avoided(name) then verdict = "avoid tag"
     elseif is_excluded(name) then verdict = "excluded"
     elseif B.skip[name] then verdict = "gave up"
@@ -3445,6 +3549,8 @@ draw = function()
   scrye.setState(P .. "partylist", #PT > 0 and table.concat(PT, "\n") or "(nobody - any player in a room parks the fists; click a player's row to add them)")
   scrye.setState(P .. "exlist", ex and table.concat(ex, "\n")
                  or (S.lock and "(nothing excluded in " .. S.lock .. ")" or "(per area - stand in a named area)"))
+  scrye.setState(P .. "membersline", MEM.cmd == "" and "" or not MEM.on and "the game's 'members' is not read (farmk members on)"
+    or #MEM.list > 0 and "in the party by 'members': " .. table.concat(MEM.list, ", ") or "party members are read from 'members' when needed")
   scrye.setState(P .. "exhint", S.lock and ("only in " .. S.lock .. ":") or "per area - stand in one first")
   -- room rules, sorted by number: row index -> rule_rows[index] for the click
   rule_rows = {}
@@ -3584,6 +3690,7 @@ build_panel = function(m)
           text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
           if text ~= "" then never_add(text) ; scrye.setState(P .. "neverbox", "") end
         end },
+      { type = "label", bind = P .. "membersline", color = "dim" },
       { type = "table", bind = P .. "partylist", columns = { "Party - players who are not strangers (click to drop)" },
         onRowClick = function(_, index)
           local name = PT[index]

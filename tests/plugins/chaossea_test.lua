@@ -135,13 +135,17 @@ local function fresh_client()
     notify = function() end,
     json = { decode = decode, encode = encode },
     store = {
-      get = function(k) return store[k] end,
+      get = function(k)
+        if k == "members" and store[k] == nil then return MEMBERS or "0" end   -- asking for the party: off but where it is tested
+        return store[k]
+      end,
       set = function(k, v) store[k] = v end,
       delete = function(k) store[k] = nil end,
       setMany = function(t) for k, v in pairs(t) do store[k] = v end end,
     },
     onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
     onCommand = function(fn) command_hooks[#command_hooks + 1] = fn end,
+    onLine = function(fn) LINE = fn end, onConnect = function(fn) CONNECT = fn end,
     onPrompt = function(fn) prompt_hooks[#prompt_hooks + 1] = fn end,
     onIdle = function(fn) idle_hooks[#idle_hooks + 1] = fn end,
     onDisconnect = function(fn) disconnect_hooks[#disconnect_hooks + 1] = fn end,
@@ -498,6 +502,30 @@ room(L3_NS); contents(PLAYER)
 sent = {}
 prompt()
 check(sent_has("kill mutant"), "a party member in the room does not stop the attack")
+
+-- 19b. ...and with 'members' (2.11.0) the bot finds out by itself
+do
+  MEMBERS = "1"
+  local function answer(...)
+    local hid = LINE("> Name        Guild       [  HP/ MAX] [  SP/ MAX] GLV LVL +XP% Role I") == false
+    for i, n in ipairs({ ... }) do
+      LINE((i == 1 and "*" or " ") .. string.format("%-12s", n) .. "Viking      [8832/9310] [4885/  84] 321 150   0% Norm  ")
+      LINE("                   Seid: [14777/14815] Vig: [13582/13585]")
+    end
+    LINE(">")
+    return hid
+  end
+  local function meet() fresh_client() ; dofile(PLUGIN) ; csg("enable") ; room(L3_NS) ; contents(PLAYER) ; sent = {} ; prompt() end
+  meet()
+  check(#sent == 1 and sent[1] == "members", "members: an unknown player is asked about (" .. table.concat(sent, "|") .. ")")
+  prompt() ; check(#sent == 1, "members: and waited for")
+  check(answer("Goran", "Walker") == true and sent_has("kill mutant"), "members: he is party - the mob is fought")
+  meet() ; answer("Goran", "Keyser") ; prompt()
+  check(not sent_has("kill mutant") and said("player in the room"), "members: he is not - left alone")
+  meet() ; fire_timers()
+  check(not sent_has("kill mutant"), "members: no answer - left alone")
+  MEMBERS = nil
+end
 
 -- 20. The sea moves you without being asked. The Room.Info that follows is NOT the step we
 --     sent, and confirming it as one would advance pos by a direction never travelled.
@@ -3511,6 +3539,16 @@ end
   roommap(themap('"        O O O    ", "            |    ", "    O-O-@-O-O    "')); header("e,w"); prompt()
   check(at(1, 0), "a header with a new picture is an arrival even right after a 'look'")
 
+  -- 3S Loot's 'look at corpse' shows no header: the next one is the room you are led into
+  local function led_after(looks)
+    fresh_client(); dofile(PLUGIN)
+    csg("enable"); csg("follow on")
+    room(layer3(EW)); roommap(themap('"          O O O  ", "              |  ", "      O-@-O-O-O  "')); header("e,w"); prompt()
+    clear() ; cmd(looks) ; header("e,w"); prompt()
+    return trail_has("the last 2 events")          -- the room we began in, and this one
+  end
+  check(led_after("look at corpse") and not led_after("look"), "'look at corpse' does not explain a header, 'look' does")
+
   -- a 'look' explains the header that answers it, not one six seconds later
   fresh_client(); dofile(PLUGIN)
   csg("enable"); csg("follow on")
@@ -3684,6 +3722,19 @@ do
   check(kills() == 0, "corpse: done - the post-kill delay comes first")
   fire_timers()
   check(kills() == 1 and asked() == 1, "corpse: then the room is checked for another")
+  -- 3S Loot (2.11.0): asked once the corpse is done with, and waited for the same way
+  a_kill(true)
+  local answer, asked_loot = scrye.emit, 0
+  scrye.emit = function(k, v)
+    answer(k, v)
+    if k == "loot.kill" then asked_loot = asked_loot + 1 ; event("loot.busy", "{}") end
+  end
+  event("corpse.done", "{}")
+  fire_timers() ; fire_timers() ; fire_timers()
+  check(asked_loot == 1 and kills() == 0, "loot: asked after the corpse, and waited for")
+  event("loot.done", "{}")
+  fire_timers() ; fire_timers()
+  check(kills() == 1, "loot: then the walk goes on")
   scrye.emit = plain
 end
 

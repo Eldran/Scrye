@@ -612,6 +612,13 @@ local function on_taken(what)
   if what ~= "" and #what <= 80 then took_item(what, 1) end
 end
 
+-- 3S Loot took one thing by name out of a corpse: the game answers that with a bare "Ok.", so
+-- the plugin says what it was - and a pile of coins the party shared with 'divvy', whole (0.12.0)
+scrye.on("loot.took", function(data)
+  local ok, d = pcall(scrye.json.decode, data or "")
+  if ok and type(d) == "table" and type(d.name) == "string" and trim(d.name) ~= "" then on_taken(d.name) end
+end)
+
 -- "You bind 1 Faint soul from the remains." / "You salvage 2 ... from the remains."
 local function on_remains(qty, what) took_item(what, qty) end
 
