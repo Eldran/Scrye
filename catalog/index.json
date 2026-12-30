@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "83d990cc9abe12cf321705889a4cdfe64581ba88",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/83d990cc9abe12cf321705889a4cdfe64581ba88/src/Scrye.App/plugins/",
-  "generated": "2026-12-30T15:45:16Z",
+  "ref": "027e38cfd99508ff1655d1f67e018e56de3dc0d7",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/027e38cfd99508ff1655d1f67e018e56de3dc0d7/src/Scrye.App/plugins/",
+  "generated": "2026-12-30T16:13:09Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -361,9 +361,9 @@
     {
       "id": "3s-compendium",
       "name": "3S Compendium",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "author": "Joakim",
-      "description": "A personal hunting log that fills itself in. It listens to Room.Info, Room.Contents, Room.Death, Char.Combat, Char.Vitals and Char.XP and keeps one entry per monster per area: how often you met it, the largest group, the rooms it was in, how many times it died in front of you and how many of those kills were yours - and, for the ones you fought, how long a fight takes (seconds and rounds), what a kill pays in XP, how many hit points it costs when it fights you alone, the lowest it has taken you, and how many fights ended with it still standing. Here: the monsters in the room, each with what the book knows (click a name on any tab and its whole entry opens under it, in the panel; click again to close). Area: every monster recorded in the area you stand in. Best: the areas where you have a measured kill, each with its best monster; click an area's name to open it into its monsters (XP a kill, time, XP per minute of fighting), click again to close it. 'mdb' lists the areas, 'mdb <name>' prints a monster, 'mdb area [name]' an area, 'mdb best [area]' what pays, 'mdb ignore <name>' keeps your own followers out, 'mdb forget <name>' deletes an entry, 'mdb me <name>' says which killer is you (otherwise learned from the first chat line you send, or from a kill). The book is kept per MUD, so every character adds to the same monsters - but the fight numbers (time, XP, hit points, your kills) are kept per character, and you see the ones of the character you are playing, with your others listed beneath in 'mdb <name>'. Levels: an area that is several hunting grounds is kept as one section per level - a room named '... floor <n>' is booked under 'Area [floor n]' (the Megacity), the Sea of Chaos under the number of the last 'setsea <n>' ('sea 62'), and 'mdb level <text>' sets a level by hand anywhere else. Items: a tab with everything monsters have given, by area - coins, what was taken after a kill and what was left on the floor, each with how often and from whom; its search box (or 'mdb items <word>') shows only the items with that word in their name, under every area that has one. Your own part: 'mdb note <name> = <text>' and 'mdb tag <name> = <words>' put a note and tags on a monster (the feed never touches them; 'avoid' and 'danger' show red), the Notes tab and 'mdb tagged [tag]' list them. 'mdb export' writes the whole book to a file in the exports folder and 'mdb import <file>' merges one in, keeping the larger of every count so the same file twice changes nothing. Taken: the lines 'coins (1600): Taken.', '<item>: Taken.', '<item>: Ok.' and 'You bind/salvage <n> <thing> from the remains.' are booked to the monster that died last in the room (within 20 seconds), so an entry shows what a pickup of its coins is worth and what has been taken after killing it; the Best tab has a Coins column. On the floor: loot is in the corpse, where no feed shows it, but when a corpse is destroyed its things land on the floor - and those are recorded against the monster ('mdb drops <item>' says who left what). It is what has been seen, not a drop rate. A room in an entry is a link into the mapper: click for the route, right-click to walk there. Other plugins can ask which monsters carry a tag (event mdb.query.tagged, answered with mdb.tagged): 3S Farmer 1.14.0 leaves the ones tagged 'avoid' alone. Reads the feed only: it never sends a command. 0.11.0: on a Scrye with plugin API 1.26 the five tabs are drawn as striped lists - a monster a row with its kills at the right, the Best and Items tabs grouped under area headings that open on a click - and a clicked monster's entry still opens under its own row, every link in it as before; an older Scrye keeps the text panel. 0.12.0: what 3S Loot takes out of a corpse one by one is booked too (the game answers that with a bare 'Ok.').",
+      "description": "A personal hunting log that fills itself in. It listens to Room.Info, Room.Contents, Room.Death, Char.Combat, Char.Vitals and Char.XP and keeps one entry per monster per area: how often you met it, the largest group, the rooms it was in, how many times it died in front of you and how many of those kills were yours - and, for the ones you fought, how long a fight takes (seconds and rounds), what a kill pays in XP, how many hit points it costs when it fights you alone, the lowest it has taken you, and how many fights ended with it still standing. Here: the monsters in the room, each with what the book knows (click a name on any tab and its whole entry opens under it, in the panel; click again to close). Area: every monster recorded in the area you stand in. Best: the areas where you have a measured kill, each with its best monster; click an area's name to open it into its monsters (XP a kill, time, XP per minute of fighting), click again to close it. 'mdb' lists the areas, 'mdb <name>' prints a monster, 'mdb area [name]' an area, 'mdb best [area]' what pays, 'mdb ignore <name>' keeps your own followers out, 'mdb forget <name>' deletes an entry, 'mdb me <name>' says which killer is you (otherwise learned from the first chat line you send, or from a kill). The book is kept per MUD, so every character adds to the same monsters - but the fight numbers (time, XP, hit points, your kills) are kept per character, and you see the ones of the character you are playing, with your others listed beneath in 'mdb <name>'. Levels: an area that is several hunting grounds is kept as one section per level - a room named '... floor <n>' is booked under 'Area [floor n]' (the Megacity), the Sea of Chaos under the number of the last 'setsea <n>' ('sea 62'), and 'mdb level <text>' sets a level by hand anywhere else. Items: a tab with everything monsters have given, by area - coins, what was taken after a kill and what was left on the floor, each with how often and from whom; its search box (or 'mdb items <word>') shows only the items with that word in their name, under every area that has one. Your own part: 'mdb note <name> = <text>' and 'mdb tag <name> = <words>' put a note and tags on a monster (the feed never touches them; 'avoid' and 'danger' show red), the Notes tab and 'mdb tagged [tag]' list them. 'mdb export' writes the whole book to a file in the exports folder and 'mdb import <file>' merges one in, keeping the larger of every count so the same file twice changes nothing. Taken: the lines 'coins (1600): Taken.', '<item>: Taken.', '<item>: Ok.' and 'You bind/salvage <n> <thing> from the remains.' are booked to the monster that died last in the room (within 20 seconds), so an entry shows what a pickup of its coins is worth and what has been taken after killing it; the Best tab has a Coins column. On the floor: loot is in the corpse, where no feed shows it, but when a corpse is destroyed its things land on the floor - and those are recorded against the monster ('mdb drops <item>' says who left what). It is what has been seen, not a drop rate. A room in an entry is a link into the mapper: click for the route, right-click to walk there. Other plugins can ask which monsters carry a tag (event mdb.query.tagged, answered with mdb.tagged): 3S Farmer 1.14.0 leaves the ones tagged 'avoid' alone. Reads the feed only: it never sends a command. 0.11.0: on a Scrye with plugin API 1.26 the five tabs are drawn as striped lists - a monster a row with its kills at the right, the Best and Items tabs grouped under area headings that open on a click - and a clicked monster's entry still opens under its own row, every link in it as before; an older Scrye keeps the text panel. 0.12.0: what 3S Loot takes out of a corpse one by one is booked too (the game answers that with a bare 'Ok.'). 0.13.0: 3S Loot also says what it found and did not take, so an entry lists what a monster drops and how often ('3 of 12').",
       "mudIds": [
         "*"
       ],
@@ -387,16 +387,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "030fc5032f0e6c1c01898c55dfe383eff470e809c0157c0b385c073863c8bdb3",
-          "size": 99992
+          "sha256": "effb48a2ac4147f013f50c6bd888f18e00a8ab408e481eea720ee9a488d79e34",
+          "size": 104234
         },
         {
           "path": "plugin.json",
-          "sha256": "d19f751c400d90fa82ff5c2f6cd1ee78360a55d5c1fe5de129f9b736a4fba918",
-          "size": 4303
+          "sha256": "d87f8623d829fe178681aa52aa13b85783c6e080d75562886b0cd3f9d7aaefde",
+          "size": 4427
         }
       ],
-      "totalSize": 104295
+      "totalSize": 108661
     },
     {
       "id": "3s-corpses",
@@ -663,9 +663,9 @@
     {
       "id": "3s-loot",
       "name": "3S Loot",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "author": "Joakim",
-      "description": "Picks up what a kill leaves, by rules you set for each area and each character (3Scapes). An area takes everything, only what is on your list, or nothing; an area without a rule uses the default, which is nothing until you change it. The list is parts of names ('pistol' takes 'A scrappy looking pistol'), one for the area and one for everywhere, and coins have a switch of their own. It takes from the corpse, from the ground, or finds out by itself: 'look at corpse' says whether the corpse is still there, and when a guild power has removed it a 'look' shows what fell, compared with what lay there when you walked in. A guild power of your choice can be sent for each corpse, after the looting (or before it, when you loot from the ground). With the coffin setting on the corpse is wrapped after that power, and its things are taken off the ground; a corpse 3S Corpses has dealt with is left to it. In a party coins are shared with 'divvy'. It works by hand and with 3S Farmer 1.21.0 and 3S Chaos Sea 2.11.0, which wait for it; 3S Corpses goes first. Your own kills only, or with the party setting on, the kills of everyone the game's 'members' lists. Alias 'loot'. It only picks up: nothing is sold, donated or dropped.",
+      "description": "Picks up what a kill leaves, by rules you set for each area and each character (3Scapes). An area takes everything, only what is on your list, or nothing; an area without a rule uses the default, which is nothing until you change it. The list is parts of names ('pistol' takes 'A scrappy looking pistol'), one for the area and one for everywhere, and coins have a switch of their own. It takes from the corpse, from the ground, or finds out by itself: 'look at corpse' says whether the corpse is still there, and when a guild power has removed it a 'look' shows what fell, compared with what lay there when you walked in. A guild power of your choice can be sent for each corpse, after the looting (or before it, when you loot from the ground). With the coffin setting on the corpse is wrapped after that power, and its things are taken off the ground; a corpse 3S Corpses has dealt with is left to it. In a party coins are shared with 'divvy'. It works by hand and with 3S Farmer 1.21.0 and 3S Chaos Sea 2.11.0, which wait for it; 3S Corpses goes first. Your own kills only, or with the party setting on, the kills of everyone the game's 'members' lists. What it finds after a kill, taken or not, is told to 3S Compendium. Alias 'loot'. It only picks up: nothing is sold, donated or dropped.",
       "mudIds": [
         "*"
       ],
@@ -688,16 +688,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "4aead5cbe0f13ad06cf6c50a665d8604c72cf437b6d02aacb7240b55949ae550",
-          "size": 57397
+          "sha256": "cc288fd2b7e380e1aca48edae1ea9f30ef936e260e23af20bfc2061ff7f63b5d",
+          "size": 58456
         },
         {
           "path": "plugin.json",
-          "sha256": "9187830de8860635272d7d7916e6d336ecfd8a6ba0ac6aa5084c84e23c3ae8ce",
-          "size": 1681
+          "sha256": "cf0cf85def40e3d6256fa7e7b7e734ae682f87f4d296c3b9668dc5393fef25b1",
+          "size": 1749
         }
       ],
-      "totalSize": 59078
+      "totalSize": 60205
     },
     {
       "id": "3s-mage",
