@@ -2160,14 +2160,25 @@ same content as text, where a block that is empty says so instead of being left 
 3Scapes announces a world event to everyone at once, in the middle of whatever is scrolling by.
 This plugin catches the announcement from GMCP (`WorldEvent.Announce`), so it is not lost in a
 fight. The **Events** tab shows the latest event: its theme, realm, region, difficulty, the text, and how
-long ago it was announced. Events before it are listed under **Earlier**; click one to read its text.
+long ago it was announced. It goes when the event has closed; `wev history` prints the ones before it.
+
+**Open now**, at the top, lists every way in that is open (0.3.0): the portals, and the
+*primordials* by name, each with its region, realm, difficulty and the time until it closes. The
+colour of the name is the realm's. The game sends the list when you log in and again when something
+opens or closes; the time counts down in between. The latest event says
+**Closes in** too. Under the list is how long it is *at most* until the next portal and
+the next primordial: the game only says "under 2 hours", so it is counted down from there, and so
+the plugin sends the game's own `worldevent` once after every login or relogin, which is more exact
+(`wev login off` stops that; typing it yourself works too). **Tokens** shows the portal and boss tokens you have
+earned and how many can still be earned per difficulty.
 
 A new event gives a notification (on a paired phone too) and a beep. The list keeps the last 50
 events between sessions and is shared by all your characters on the MUD. An event several of them
-hear at once is listed and notified once. If the panel is behind another page of a
+hear at once is listed and notified once. Something that opens without being announced is told from
+the list instead. If the panel is behind another page of a
 [book](#books--several-panels-in-one-place), its tab lights up until you open it (0.2.1, Scrye 1.24).
 
-**The Map tab** draws an event's dungeon as you walk it (0.2.0). It only listens: nothing is sent
+**The Map tab** draws an event's dungeon as you walk it (0.2.0). It only listens: no step is sent
 to the game, and nothing walks for you. Every room you have been in is drawn, with the ways between
 them and a dashed square for each exit you have not taken; `E` is the entrance, `v` and `^` stairs,
 `T` a treasure room, and the ringed one is you. Point at a room for its name and exits. Each floor
@@ -2188,15 +2199,16 @@ the next dungeon. 3S Map is put on hold while you are inside.
 
 | Command | What it does |
 |---|---|
-| `wev` | Print the latest event. |
+| `wev` | Print what is open and the latest event. |
+| `wev open` | Print what is open, with the time until it closes. |
 | `wev history` | Print the list, newest last. |
 | `wev notify on\|off` | The notification. Default **on**, per character. |
 | `wev sound on\|off` | The beep. Default **on**, per character. |
+| `wev login on\|off` | Send `worldevent` once after a login. Default **on**, per character. |
 | `wev map new` | Start the dungeon map over from where you stand. |
 | `wev raw` | The WorldEvent messages as the server sent them, for working out what they mean. |
 
-How long an event stays open is only told to those inside it, so the Events tab gives an event's age
-and never claims it is still on. An event that came before the plugin was
+An event that came before the plugin was
 switched on is listed as *before* that time. Needs Scrye 1.23.1.
 
 ---
