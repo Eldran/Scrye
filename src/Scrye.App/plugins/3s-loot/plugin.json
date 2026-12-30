@@ -1,0 +1,27 @@
+{
+  "id": "3s-loot",
+  "name": "3S Loot",
+  "version": "0.1.0",
+  "author": "Joakim",
+  "description": "Picks up what a kill leaves, by rules you set for each area and each character (3Scapes). An area takes everything, only what is on your list, or nothing; an area without a rule uses the default, which is nothing until you change it. The list is parts of names ('pistol' takes 'A scrappy looking pistol'), one for the area and one for everywhere, and coins have a switch of their own. It takes from the corpse, from the ground, or finds out by itself: 'look at corpse' says whether the corpse is still there, and when a guild power has removed it a 'look' shows what fell, compared with what lay there when you walked in. A guild power of your choice can be sent for each corpse, after the looting (or before it, when you loot from the ground). It works by hand and with 3S Farmer 1.21.0 and 3S Chaos Sea 2.11.0, which wait for it; 3S Corpses goes first. Your own kills only, or with the party setting on, the kills of everyone the game's 'members' lists. Alias 'loot'. It only picks up: nothing is sold, donated or dropped.",
+  "mudIds": [
+    "*"
+  ],
+  "feeds": ["gmcp"],
+  "entry": "main.lua",
+  "lang": "lua",
+  "requires": {
+    "scryeApi": ">=1.26 <2.0"
+  },
+  "permissions": [
+    "commands.send",
+    "state.write",
+    "timers.manage",
+    "aliases.manage",
+    "triggers.manage",
+    "ui.panels",
+    "storage.private",
+    "storage.shared"
+  ],
+  "enabled": true
+}
