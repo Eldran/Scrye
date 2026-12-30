@@ -2319,11 +2319,18 @@ differ. An older Scrye keeps the gauges, the text and the tables.
 
 | Command | What it does |
 |---|---|
+| `mhud bury on\|off` | *(1.3.0)* `merc bury` after each of your kills. Default **off**, per character. `mhud bury` says whether it is sent, and if not, why. |
 | `mhud` | Print the Status page into the output window. (`merc` is the game's own command for your mercenary, so the plugin stays off it.) |
 
 The packages arrive as one snapshot and then deltas — a round sends only `stam` and
 `target_hp` — and the plugin merges them itself, so it shows the same bars on a client that
-predates the state tree's own snapshot/delta rule (below). Nothing here sends a command.
+predates the state tree's own snapshot/delta rule (below).
+
+**Bury after a kill** *(1.3.0)*: the row under the bars, or `mhud bury on`. Your mercenary gets
+something out of the corpse and leaves it as it was, so `merc bury` goes out before 3S Corpses, the
+guild power, the coffin and the looting. 3S Farmer and 3S Chaos Sea ask for it at the killing blow;
+for kills by hand 3S Loot does, so that plugin has to be on - in areas set to *Nothing* too. It is
+sent only while you have a mercenary who is not dormant, and is the only command this plugin sends.
 
 ---
 
@@ -2613,6 +2620,13 @@ out.
 looting, or before it with `ground`. It goes out in areas set to *Nothing* too. Leave it empty if a
 trigger of yours sends the power already.
 
+**The coffin.** With **Wrap into the coffin** on (it is off to begin with), the corpse is wrapped after
+the guild power, and what it held is taken off the ground. With `corpse` it is looted first and wrapped
+after. It happens in areas set to *Nothing* too. When the coffin is full, or does not take the corpse,
+the corpse is looted as usual. The switch shows how full the coffin is. You do not need this with 3S
+Corpses, which wraps by itself for the bots: a corpse it has dealt with gets no guild power and no
+wrapping from 3S Loot, only a look at the ground.
+
 **Whose kills.** Your own: by your name, your hird's or your mercenary's, or any kill in your own
 fight while no other player was in the room when you came in. With another player there it has to
 know your name; it learns it from a line you send on a channel, from `members` when you are alone in
@@ -2647,6 +2661,7 @@ the kills, the other can be left unlooted.
 | `loot everywhere <word>` · `loot everywhere -<word>` | The list that counts in every area. |
 | `loot default all\|list\|none` | Areas without a rule. |
 | `loot coins on\|off` | Coins with *Only my list*. Default **on**. |
+| `loot coffin on\|off` | Wrap the corpse, after the guild power. Default **off**. |
 | `loot divvy on\|off` | In a party, share coins with `divvy`. Default **on**. |
 | `loot from auto\|corpse\|ground` | Where to take from. Default **auto**. |
 | `loot power <command>` · `loot power -` | The guild power. |
@@ -2655,6 +2670,7 @@ the kills, the other can be left unlooted.
 | `loot helper <name>` · `loot helper -<name>` | A killer that counts as you (`hirdmadr` does). |
 | `loot now` | Loot the corpse at your feet. |
 | `loot log` · `loot log clear` | What was taken. |
+| `loot trace` | What was sent for the last kills and what the game answered — for when something was not picked up. |
 | `loot forget <name>` | Remove a thing from *Seen here* until it is seen again. |
 | `loot copy <character>` · `loot undo` | Take over another character's rules, and take that back. |
 | `loot on` · `loot off` · `loot hide on\|off` · `loot me <name>` | |
