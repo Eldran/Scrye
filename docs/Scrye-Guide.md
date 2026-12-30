@@ -1059,6 +1059,7 @@ character.
 | `bshud` | 3S Bladesinger |
 | `nchud` | 3S Necromancer |
 | `corpses` | 3S Corpses |
+| `loot` | 3S Loot |
 | `shhud` · `shaman skill` | 3S Shaman |
 | `balhud` | 3S Balatro |
 | `wf` | 3S Warfields |
@@ -1353,6 +1354,7 @@ fill it, rather than a row that looks like an entry. The buttons and boxes are w
 | `farm always <name>` / `farm always -<name>` | A mob fought even with a stranger in the room — the aggro ones that will not let you walk on anyway. Everything else still waits for the stranger to leave, and the **Waiting** row names what is being held back. |
 | `farm rota add <area>` / `farm rota here` / `farm rota del <area>` / `farm rota on\|off` / `farm rota idle <s>` / `farm rota kills <n>` | Areas farmed in turn. `farm rota here` (the **Add this area** button on the Settings tab) adds the area you stand in, under the exact name the patrol locks to. Once the circuit of the current area is done and nothing has been killed for the idle time (300 s by default), the mapper is asked for a walk to the next area in the list — wrapping round — and the patrol starts there on arrival. Never mid‑fight, resting, parking or paused; a kill resets the clock. A one‑room or dead‑end fence counts as a finished circuit. `farm rota kills <n>` (a box on the Settings tab) adds a kill quota: after that many kills by the patrol in an area it moves on between fights — once the room it is fighting in is finished and looted — whether or not the area is farmed out; whichever rule is met first applies, and `0` (the default) turns the quota off. |
 | `farm party [<name>\|-<name>]` | Real player party members, whose presence is not a stranger's. |
+| `farm members` / `farm members on\|off` | *(1.21.0)* The party from the game's own `members`. The patrol sends it by itself when a player it does not know stands beside something it would fight, waits for the answer, and fights on if they are in the party; at most once a minute, or every five when nobody was named. The answer is hidden. Default **on**; `farm members` reads it now. Names from `farm party` count as well. |
 | `farm hp <start%> [<panic%>] [<resume%>]` | No new fight or step under start% (it rests — at the rest room if this area has one: it walks there first, fighting nothing on the way); under panic% the fight is abandoned, `farm panic <cmd>` sent once, and the patrol retreats to the rest room, or stops if there is none. A rest ends at resume% (default: start%), so it does not fight one round and rest again. Refuses to start with a floor set and no HP feed.  **On by default at 50%** — `farm hp 0` switches it off. |
 | `farm sp <floor%> [<resume%>]` | The same floor for SP, off `char.vitals.sp/maxsp`. A feed whose max is under its current is no percent, and such a floor stays quiet (`farm sp` says so). |
 | `farm rest <seid> <secs>` | Sit out low Seid between fights; the seconds are also how often any rest re‑checks its floor. |
@@ -1542,6 +1544,7 @@ works under either alias.**
 | `cs rest <seid> [secs]` | Rest when Seid drops below `<seid>`, for `secs` at a time. Default **off**, 60 s. |
 | `cs seanum <n>` | The sea number New Sea will use (1–120). Default **1**. |
 | `cs party` / `cs party <names>` / `cs party clear` | The whitelist of names that don't count as "a player is here". Comma‑separated. |
+| `cs members` / `cs members on\|off` | *(2.11.0)* The party from the game's own `members`, sent when a player it does not know is in the room with something to fight, before moving on. Default **on**; `cs members` reads it now. |
 | `cs notify on` / `cs notify off` | Phone notifications. Default **on**. |
 | `cs view 2d` / `cs view 3d` | The sea map one layer at a time, or every layer at once in 3D: rooms, links, a way down as a vertical line, the frontier targets, the start and you. Drag to turn, Shift+drag to pan, scroll to zoom; **Reset view** on the panel puts the camera back. Needs Scrye with plugin API 1.24 (the panel's **3D** button too); the phone always shows 2D. |
 | `cs trail` | The last 80 moves and what answered each: the step sent, what confirmed it and where that put the bot, refusals, waits. Paste it if the bot got lost (2.6.0). |
@@ -2573,6 +2576,88 @@ The **Settings** tab has the same as buttons: answering the bots, the minimum, a
 ---
 
 On a Scrye with plugin API 1.26 (0.6.0) the Status tab is drawn: the coffin is a bar (amber when full), and what you and the follower carry, your load and the next corpse are a striped list, with what was done under **Done**. The buttons and the Settings tab are as they were. On an older Scrye the text page stays, and the alias prints the same text either way.
+
+### 3S Loot — `loot`
+
+Picks up what a kill leaves, by rules you set for each **area** and each **character**. Nothing is
+picked up until you have set one: the default for areas without a rule is *Nothing*.
+
+On the **Here** tab, three buttons set the rule for the area you stand in:
+
+- **Everything** — all of it.
+- **Only my list** — things whose name holds a word on your list: `pistol` takes "A scrappy looking
+  pistol". There is a list for the area and one for everywhere, and coins have a switch of their own.
+- **Nothing** — the lists are kept, so you can switch back and forth.
+
+**Seen here** lists what kills in the area have left and how often. **Click a row** to put the thing on
+the area's list (*+ add*) or take it off (*on my list*); right-click it to take it everywhere instead,
+or to remove the row until the thing is seen again.
+
+The **Log** tab lists what was taken from each corpse, newest first: the last hundred of this session.
+
+**From the corpse or the ground.** Many guilds have a power that removes the corpse, and its things
+then lie on the ground. *Take from* says where to look, per character:
+
+| Take from | What it does |
+|---|---|
+| `auto` | `look at corpse` first: loots the corpse if it is there, otherwise the ground. |
+| `corpse` | The corpse only. |
+| `ground` | The guild power first, then the ground. |
+
+For the ground it sends `look` and takes only what was not there before, so signs and other people's
+gear stay. The answers to `look at corpse`, `look` and `members` are hidden (`loot hide off` shows them). A thing
+that cannot be picked up is tried by two or three words of its name, then left alone until you log
+out.
+
+**Guild power.** Write the command under *Guild power* and it is sent once for each corpse: after the
+looting, or before it with `ground`. It goes out in areas set to *Nothing* too. Leave it empty if a
+trigger of yours sends the power already.
+
+**Whose kills.** Your own: by your name, your hird's or your mercenary's, or any kill in your own
+fight while no other player was in the room when you came in. With another player there it has to
+know your name; it learns it from a line you send on a channel, from `members` when you are alone in
+the party, or from `loot me <name>`.
+
+Turn on **The party's kills** for the party's too. The plugin reads who is in it from the game's
+`members`: when you turn the setting on, when somebody it does not know makes a kill in your room, and
+again when the list is more than five minutes old. A `members` you type yourself is read as well.
+A pet's kill counts when everyone else in the room is a member. `loot party <name>` adds
+somebody the list does not have.
+
+**Coins in a party.** With **Share coins in a party** on (the default), coins are shared with the
+game's `divvy` instead of being picked up when `members` lists a party. This works on its own; *The
+party's kills* does not have to be on. When a guild power is set, `divvy` is sent after it, once the
+coins lie on the ground. If `divvy` is not answered, `get coins` picks them up. Coins still follow
+*Coins with my list* and the area's rule.
+
+**With a bot.** 3S Farmer (1.21.0) and 3S Chaos Sea (2.11.0) hand over their own kills, after 3S
+Corpses and before their own after-kill commands, and wait up to fifteen seconds. A mob on the
+Farmer's no-loot list is not handed over. The Farmer does not wait for a kill a party member made.
+Take `get all from corpse` out of your triggers and the Farmer's after-kill commands, or things are
+looted twice.
+
+With several corpses in the room at once, `look at corpse` shows one of them; if none is removed between
+the kills, the other can be left unlooted.
+
+| Command | What it does |
+|---|---|
+| `loot` | The rule here, the lists and the settings. |
+| `loot all` · `loot list` · `loot none` | The rule for this area. `loot area default` drops it. |
+| `loot take <word>` · `loot take -<word>` | This area's list. |
+| `loot everywhere <word>` · `loot everywhere -<word>` | The list that counts in every area. |
+| `loot default all\|list\|none` | Areas without a rule. |
+| `loot coins on\|off` | Coins with *Only my list*. Default **on**. |
+| `loot divvy on\|off` | In a party, share coins with `divvy`. Default **on**. |
+| `loot from auto\|corpse\|ground` | Where to take from. Default **auto**. |
+| `loot power <command>` · `loot power -` | The guild power. |
+| `loot party on\|off` · `loot party read` | The party's kills; read `members` now. |
+| `loot party <name>` · `loot party -<name>` | Somebody `members` does not list. |
+| `loot helper <name>` · `loot helper -<name>` | A killer that counts as you (`hirdmadr` does). |
+| `loot now` | Loot the corpse at your feet. |
+| `loot log` · `loot log clear` | What was taken. |
+| `loot forget <name>` | Remove a thing from *Seen here* until it is seen again. |
+| `loot copy <character>` · `loot undo` | Take over another character's rules, and take that back. |
+| `loot on` · `loot off` · `loot hide on\|off` · `loot me <name>` | |
 
 ### 3S Shaman — `shhud`
 
