@@ -16,8 +16,18 @@
 --                         `remaining` is seconds; an opened chest added an hour. `depth` is the
 --                         number of floors. After the boss: { "remaining": -1 }, and once you are
 --                         put out of it { "full": 1, "inside": 0 }.
--- An event nobody has stepped into says nothing about when it ends, so the list gives an
--- event's age and never claims it is still on.
+--                         Since 30 Dec 2026 it is sent to everyone at login, in pages, and again
+--                         when something opens or closes - what is OPEN now:
+--                           "portals": [ { "theme": "mirror_dimension", "region": "Eastern Chaos",
+--                             "realm": "chaos", "difficulty": "hard", "remaining": 136346 } ],
+--                           "primordials": [ the same and "name": "Axon, the Foundry Mind",
+--                             "overtime": 0 ]
+--                         `remaining` is the seconds until it closes: 964 s after a primordial with
+--                         964 left came a list without it. Also token_* and boss_token_* (earned,
+--                         and what is still to be had by difficulty), and next_portal_minutes 120
+--                         and next_primordial_minutes 300: at most that long until the next one.
+--                         The game's own page ('worldevent') says "Next portal build in under 30
+--                         minutes." and "Next Primordial in under 4 hours." - steps, not a clock.
 --
 -- Every message is kept as it came ('wev raw'), so the next event answers what these could not.
 
@@ -78,6 +88,7 @@ local function decode(v) return v ~= nil and v ~= "" and scrye.json.decode(v) or
 -- -------------------------------------------------------------- settings
 local notify_on = MINE.get("notify") ~= "0"
 local sound_on = MINE.get("sound") ~= "0"
+local login_on = MINE.get("login") ~= "0"    -- 'worldevent' is sent once after a login
 
 -- the plugin.<id>.notify convention: a switch for each in the Companion panel
 local function publish_switches()
@@ -156,12 +167,132 @@ local function facts(e)
 end
 local function when(e) return (e.late and "before " or "") .. clock(e.t) end
 
+-- ------------------------------------------------------------- open now
+-- { at = when the server last said, portals = { ... }, primordials = { ... } }, each with `ends`
+-- as a time of day, so it goes on counting between messages and is right after a restart.
+-- Kept for the MUD: every character sees the same ones.
+local GRACE = 300             -- s: how long one past its time is listed if the server says nothing
+local open = decode(BOOK.get("open"))
+if type(open) ~= "table" then open = {} end
+local heard = {}              -- lists this connection has had: only then is an addition news
+
+local function open_key(o)
+  return table.concat({ S(o.name), S(o.theme), S(o.realm), S(o.region), S(o.difficulty) }, "\n"):lower()
+end
+local function read_open(list, old, loading)
+  local out, known = {}, {}
+  for _, o in ipairs(old or {}) do known[open_key(o)] = o end
+  for _, d in ipairs(list) do
+    if type(d) == "table" then
+      local o = { theme = clean(d.theme), realm = clean(d.realm), region = clean(d.region),
+                  difficulty = clean(d.difficulty), name = clean(d.name), over = (tonumber(d.overtime) or 0) > 0 or nil }
+      local was, secs = known[open_key(o)], tonumber(d.remaining)
+      -- played back at load, `remaining` is as old as the message: what was kept is better
+      if loading and was then o.ends = was.ends
+      elseif secs then o.ends = math.floor(os.time() + secs) end
+      o.new = not was or nil
+      out[#out + 1] = o
+    end
+  end
+  table.sort(out, function(a, b)
+    if (a.ends or math.huge) ~= (b.ends or math.huge) then return (a.ends or math.huge) < (b.ends or math.huge) end
+    return open_key(a) < open_key(b)
+  end)
+  return out
+end
+-- primordials first, they are short; each list by what closes first
+local function open_now()
+  local out = {}
+  for _, kind in ipairs({ "primordials", "portals" }) do
+    for _, o in ipairs(type(open[kind]) == "table" and open[kind] or {}) do
+      if o.over or not o.ends or os.time() - o.ends < GRACE then out[#out + 1] = { o = o, boss = kind == "primordials" } end
+    end
+  end
+  return out
+end
+local function open_title(o) return S(o.name) ~= "" and o.name or title(o) end
+local function open_facts(o)
+  local f, region = {}, words(o.region)
+  if region ~= "" then f[1] = region end
+  if S(o.realm) ~= "" and not region:lower():find(o.realm:lower(), 1, true) then f[#f + 1] = words(o.realm) end
+  if S(o.difficulty) ~= "" then f[#f + 1] = words(o.difficulty) end
+  return table.concat(f, ", ")
+end
+local function open_left(o)
+  if o.over then return "overtime", "error" end
+  if not o.ends then return "open", "success" end
+  local s = o.ends - os.time()
+  if s <= 0 then return "closing", "error" end
+  if s < 3600 then return math.ceil(s / 60) .. " min", s < 900 and "error" or "warning" end
+  return string.format("%d h %02d min", s // 3600, s % 3600 // 60), "success"
+end
+-- the way in of an announced event: its entry, false when it has closed, nil when nobody said
+local function open_for(e)
+  for _, x in ipairs(open_now()) do
+    local o = x.o
+    if S(o.theme):lower() == S(e.theme):lower() and S(o.realm):lower() == S(e.realm):lower()
+       and S(o.difficulty):lower() == S(e.difficulty):lower()
+       and (S(e.region) == "" or S(o.region):lower() == S(e.region):lower()) then return o end
+  end
+  if open.at and e.t < open.at then return false end
+end
+
+-- The next ones: open.next.portals / .primordials = the time by which it opens. The game says
+-- "under 2 hours" and seldom repeats it, so the latest it can be is counted down from there,
+-- and a tighter word (the 'worldevent' page, when you look at it) is taken over a looser one.
+local function next_within(kind, minutes)
+  minutes = tonumber(minutes)
+  open.next = type(open.next) == "table" and open.next or {}
+  if not minutes or minutes <= 0 then open.next[kind] = nil return end
+  local by, was = math.floor(os.time() + minutes * 60), tonumber(open.next[kind])
+  if not (was and was > os.time() and was < by) then open.next[kind] = by end
+end
+local function next_text(kind)
+  local by = type(open.next) == "table" and tonumber(open.next[kind])
+  local s = by and by - os.time()
+  if not s or s <= 0 then return nil end
+  if s < 3600 then return "under " .. math.ceil(s / 60) .. " min" end
+  return string.format("under %d h %02d min", s // 3600, s % 3600 // 60)
+end
+local function next_line()
+  local a, b = next_text("portals"), next_text("primordials")
+  local bits = {}
+  if a then bits[1] = "Next portal in " .. a end
+  if b then bits[#bits + 1] = (a and "next" or "Next") .. " primordial in " .. b end
+  return table.concat(bits, ", ")
+end
+
+-- the tokens, as the game's page puts them: earned so far, and what is still available
+local tokens = {}             -- "token" / "boss_token" -> { earned, limits, remaining }
+local function read_tokens(d)
+  for _, k in ipairs({ "token", "boss_token" }) do
+    for _, f in ipairs({ "earned", "limits", "remaining" }) do
+      if d[k .. "_" .. f] ~= nil then tokens[k] = tokens[k] or {} ; tokens[k][f] = d[k .. "_" .. f] end
+    end
+  end
+end
+local function token_rows()
+  local rows = {}
+  for _, k in ipairs({ "token", "boss_token" }) do
+    local t, bits = tokens[k] or {}, {}
+    local left = type(t.remaining) == "table" and t.remaining or {}
+    for _, d in ipairs({ "easy", "normal", "hard", "extreme" }) do
+      if left[d] then bits[#bits + 1] = d .. " " .. clean(left[d]) end
+    end
+    if #bits > 0 then
+      rows[#rows + 1] = (k == "token" and "Portal tokens" or "Boss tokens") .. "\t" .. esc(table.concat(bits, ", ")) .. "\t"
+        .. string.format("%.0f earned", tonumber(t.earned) or 0)
+    end
+  end
+  return table.concat(rows, "\n")
+end
+
 -- --------------------------------------------------------------- the map
 -- The dungeon's rooms share one number (but the room with the pattern has its own) and its exits
 -- lead to "0", so a room is known by
 -- its name and exits, and its place by dead reckoning: the direction typed, one square on.
 -- (Goran's walk of 28 Dec 2026: 339 arrivals, 57 rooms, not one contradiction, every exit
--- with a way back.) Nothing is ever sent. What can go wrong with counting steps, and what
+-- with a way back.) No step is ever sent. What can go wrong with counting steps, and what
 -- answers it:
 --   a step refused or lost   ("You cannot go south.") an arrival only answers a step that FITS:
 --                            the room left has that exit, the room reached has the way back,
@@ -457,7 +588,6 @@ end)
 
 -- --------------------------------------------------------------- the page
 local status = {}
-local open_t = nil            -- the time of the past event whose text is open
 
 local function flat(t, prefix, out)
   local keys = {}
@@ -478,9 +608,21 @@ local function colour(e) return REALM_COLOUR[S(e.realm):lower()] end
 local function badge(e) return esc(words(e.realm)) .. "\t" .. (colour(e) or "dim") end
 
 local function draw()
-  local all = events()
-  local now = all[1]
+  -- the newest announcement that has not closed; the older ones are in 'wev history'
+  local now
+  for _, e in ipairs(events()) do if open_for(e) ~= false then now = e break end end
   local out = {}
+  local ways = {}
+  for _, x in ipairs(open_now()) do
+    local left, c = open_left(x.o)
+    ways[#ways + 1] = esc(open_title(x.o)) .. "\t" .. (x.boss and "primordial - " or "") .. esc(open_facts(x.o)) .. "\t" .. left .. "\t" .. c
+      .. "\t" .. (REALM_COLOUR[S(x.o.realm):lower()] or "")
+  end
+  scrye.setState(P .. "open", table.concat(ways, "\n"))
+  scrye.setState(P .. "open_any", (open.at or #ways > 0) and "1" or "")
+  scrye.setState(P .. "tokens", token_rows())
+  local nxt = next_line()
+  scrye.setState(P .. "next", (#ways == 0 and open.at and "@{dim}Nothing is open.@{} " or "") .. (nxt ~= "" and "@{dim}" .. nxt .. "@{}" or ""))
   if now then
     out[1] = esc(title(now)) .. "\t" .. (now.late and "" or esc(ago(now.t))) .. "\t" .. badge(now)
     for _, l in ipairs(now.lines or {}) do out[#out + 1] = "| " .. text(l, colour(now) or "info") end
@@ -488,25 +630,19 @@ local function draw()
     if S(now.region) ~= "" then facts_row[1] = "Region\t" .. esc(words(now.region)) end
     if S(now.difficulty) ~= "" then facts_row[#facts_row + 1] = "Difficulty\t" .. esc(words(now.difficulty)) end
     facts_row[#facts_row + 1] = "Announced\t" .. esc(when(now))
+    local way = open_for(now)
+    if way then
+      local left, c = open_left(way)
+      facts_row[#facts_row + 1] = "Closes in\t" .. left .. (c ~= "success" and "\t" .. c or "")
+    end
+    if #facts_row > 3 then table.insert(facts_row, 3, "") end    -- two and two: a region is long
     scrye.setState(P .. "facts", table.concat(facts_row, "\n"))
     scrye.setState(P .. "note", "")
   else
     scrye.setState(P .. "facts", "")
-    scrye.setState(P .. "note", "@{dim}No world event heard yet. One shows here the moment the game announces it.@{}")
+    scrye.setState(P .. "note", not open.at and "@{dim}No world event heard yet. One shows here the moment the game announces it.@{}" or "")
   end
   scrye.setState(P .. "now", table.concat(out, "\n"))
-
-  local past = {}
-  for i = 2, #all do
-    local e = all[i]
-    past[#past + 1] = "@{click=wev show " .. i .. "}" .. esc(title(e)) .. "@{}\t"
-      .. esc(when(e) .. (S(e.region) ~= "" and ", " .. words(e.region) or "") .. (S(e.difficulty) ~= "" and ", " .. words(e.difficulty) or "")) .. "\t" .. badge(e)
-    if e.t == open_t then
-      for _, l in ipairs(e.lines or {}) do past[#past + 1] = "| " .. text(l, colour(e) or "info") end
-    end
-  end
-  scrye.setState(P .. "past", table.concat(past, "\n"))
-  scrye.setState(P .. "past_note", #all > 1 and tostring(#all - 1) or "")
 end
 
 -- the map's page: what the server says of the dungeon, and the floor we are on
@@ -604,7 +740,7 @@ map_draw = function()
   if #mods > 0 then about[#about + 1] = table.concat(mods, ", ") end
   scrye.setState(P .. "map_head", word and (esc(S(status.theme) ~= "" and words(status.theme) or "The dungeon")
     .. "\t" .. esc(table.concat(about, ", ")) .. "\t" .. word .. "\t" .. colour) or "")
-  scrye.setState(P .. "map_note", not word and "@{dim}Step into a world event and its rooms are drawn here as you walk. Nothing is sent to the game.@{}"
+  scrye.setState(P .. "map_note", not word and "@{dim}Step into a world event and its rooms are drawn here as you walk. Nothing walks for you.@{}"
     or lost and "@{warning}Lost track of where you are.@{} Walk to a room that is on the map and it goes on from there, or press Start over."
     or inside and here and here.m and not M.charts[tostring(l)]
       and "The patterns in this room show the whole floor: type @{info}study patterns@{} and it is drawn here."
@@ -659,6 +795,23 @@ end
 -- and one that is not gets listed without a time of its own or a notification.
 local loading = true
 scrye.after(1, function() loading = false end)
+local announced_at = 0
+
+-- what opened is normally announced too; if nothing was, this tells it instead - once for the
+-- characters on this MUD
+local function tell_open(o, boss)
+  scrye.after(3, function()
+    if os.time() - announced_at <= 10 then return end
+    local k = open_key(o)
+    scrye.setState(P .. "attention", os.time() .. " " .. k)
+    local told = decode(BOOK.get("told"))
+    if type(told) == "table" and told.key == k and os.time() - (tonumber(told.t) or 0) <= SAME_WITHIN then return end
+    BOOK.set("told", scrye.json.encode({ key = k, t = os.time() }))
+    local f = open_facts(o)
+    if notify_on then scrye.notify((boss and "Primordial: " or "World event: ") .. open_title(o) .. (f ~= "" and " (" .. f .. ")" or "")) end
+    if sound_on then scrye.sound("beep") end
+  end)
+end
 
 scrye.onGmcp("WorldEvent.Announce", function(json)
   local d = scrye.json.decode(json)
@@ -669,6 +822,7 @@ scrye.onGmcp("WorldEvent.Announce", function(json)
     return                                   -- nothing in it to show; 'wev raw' has it
   end
   e.t = os.time()
+  if not loading then announced_at = e.t end
   local all = events()
   if loading then
     for _, old in ipairs(all) do if same_event(old, e) then return end end
@@ -690,17 +844,85 @@ scrye.onGmcp("WorldEvent.Announce", function(json)
   if sound_on then scrye.sound("beep") end
 end)
 
+-- the lists of what is open: true when the message had one
+local function read_lists(d)
+  local had = false
+  for _, kind in ipairs({ "portals", "primordials" }) do
+    if type(d[kind]) == "table" then
+      had = true
+      local list = read_open(d[kind], open[kind], loading)
+      for _, o in ipairs(list) do
+        if o.new and heard[kind] and not loading then tell_open(o, kind == "primordials") end
+        -- the wait was for this one; how long until the one after has not been said
+        if o.new and heard[kind] and type(open.next) == "table" then open.next[kind] = nil end
+        o.new = nil
+      end
+      open[kind], heard[kind] = list, true
+    end
+  end
+  if not loading then                        -- played back it is as old as `remaining`
+    if d.next_portal_minutes ~= nil then next_within("portals", d.next_portal_minutes) ; had = true end
+    if d.next_primordial_minutes ~= nil then next_within("primordials", d.next_primordial_minutes) ; had = true end
+  end
+  if had then
+    if type(d.portals) ~= "table" and type(d.primordials) ~= "table" then
+      BOOK.set("open", scrye.json.encode(open))
+      return
+    end
+    if not loading or not open.at then open.at = os.time() end
+    BOOK.set("open", scrye.json.encode(open))
+    if #open_now() == 0 and not loading then scrye.setState(P .. "attention", "") end
+  end
+  return had
+end
+
+-- the same words off the game's own page, when you look at it - and once after every login or
+-- relogin the plugin looks itself, because GMCP's words are the looser ones (Joakim, 30 Dec 2026)
+for word, kind in pairs({ ["portal build"] = "portals", ["Primordial"] = "primordials" }) do
+  scrye.addTrigger{ pattern = "^\\s*Next " .. word .. " in under (\\d+) (minute|hour)", regex = true,
+    run = function(n, unit)
+      next_within(kind, (tonumber(n) or 0) * (unit == "hour" and 60 or 1))
+      BOOK.set("open", scrye.json.encode(open))
+      draw()
+    end }
+end
+
+-- Two things come in this package: what is open anywhere, and the dungeon you are in. Only the
+-- fields of the second may touch the map - the first is sent at every login, "full" and all.
+local DUNGEON = { "type", "theme", "difficulty", "depth", "modifiers", "enemies", "remaining" }
+local ELSEWHERE = { full = 1, page = 1, pages = 1, portals = 1, primordials = 1, next_portal_minutes = 1, next_primordial_minutes = 1 }
+local function of_dungeon(k) return not ELSEWHERE[k] and not k:find("^token_") and not k:find("^boss_token_") end
+local asked = true            -- since the last connect; true until one, so a reload sends nothing
+local function ask()
+  if asked or loading or not login_on then return end
+  asked = true
+  scrye.after(3, function() scrye.send("worldevent") end)
+end
+local burst = false           -- this message, or the pages it belongs to, spoke of a dungeon
+
 scrye.onGmcp("WorldEvent.Status", function(json)
   local d = scrye.json.decode(json)
   if type(d) ~= "table" then return end
   if not loading then keep_raw("WorldEvent.Status", json) end
+  ask()                                      -- the first of a login: the character is in the game
+  read_tokens(d)
+  read_lists(d)
+  draw()
+  local page, pages = tonumber(d.page) or 1, tonumber(d.pages) or 1
+  if page <= 1 then burst = false end
+  local about = tonumber(d.inside) == 1
+  for _, k in ipairs(DUNGEON) do if d[k] ~= nil then about = true end end
+  local other = false
+  for k in pairs(d) do if k ~= "inside" and of_dungeon(k) then other = true end end
+  if tonumber(d.inside) ~= 0 and not about and not other and not (burst and page == pages) then return end
   if tonumber(d.inside) == 0 then              -- out of it: what it was stays readable
     if S(status.theme) == "" then status = {} end
     map_draw()
     return
   end
-  if tonumber(d.full) == 1 then status = {} end        -- a snapshot; without it, changes
-  for k, v in pairs(d) do if k ~= "full" then status[k] = v end end
+  if tonumber(d.full) == 1 and not burst then status = {} end   -- a snapshot; without it, changes
+  burst = burst or about
+  for k, v in pairs(d) do if of_dungeon(k) then status[k] = v end end
   local secs = tonumber(d.remaining)
   if secs and secs < 0 then                    -- the boss is dead: the next one is another dungeon
     M.done = true
@@ -710,8 +932,8 @@ scrye.onGmcp("WorldEvent.Status", function(json)
   end
   -- played back at load, `remaining` is as old as the message: what the map remembers is better
   local ends = secs and not (loading and M.ends) and math.floor(os.time() + secs) or nil
-  if tonumber(d.full) == 1 then
-    local sig = table.concat({ S(d.type), S(d.theme), S(d.difficulty), S(d.depth) }, "|")
+  if tonumber(d.full) == 1 and page == pages and S(status.theme) ~= "" then
+    local sig = table.concat({ S(status.type), S(status.theme), S(status.difficulty), S(status.depth) }, "|")
     -- the time left can be put forward, never back: this is another dungeon than the map's
     if M.sig and (M.sig ~= sig or ends and M.ends and ends < M.ends - 600) then forget_old() end
     M.sig, M.done = sig, nil
@@ -724,7 +946,7 @@ end)
 -- a new connection may be a new boot: what Status said is over, the lists are not, and the
 -- first room is a room to be found on the map, not a step from the last
 scrye.onConnect(function()
-  status = {}
+  status, heard, burst, asked = {}, {}, false, false
   inside, lost, outside, here, seen, steps = false, false, false, nil, nil, {}
   M.visit = M.visit + 1
   hold(false)
@@ -737,6 +959,14 @@ scrye.onDisconnect(function() if map_pending then save_map() end end)
 scrye.every(30, function() draw(); map_draw() end)
 
 -- --------------------------------------------------------------- commands
+local function print_open()
+  for _, x in ipairs(open_now()) do
+    local f, left = open_facts(x.o), open_left(x.o)
+    say("open: @{bold}" .. esc(open_title(x.o)) .. "@{}" .. (x.boss and " (primordial)" or "") .. (f ~= "" and " - " .. esc(f) or "")
+      .. " @{dim}(" .. ((left == "overtime" or left == "closing" or left == "open") and left or "closes in " .. left) .. ")@{}")
+  end
+end
+
 local function print_event(e)
   local f = facts(e)
   say("@{bold}" .. esc(title(e)) .. "@{}" .. (f ~= "" and " - " .. esc(f) or "")
@@ -746,12 +976,13 @@ end
 
 local function switch(name, value)
   if value ~= "on" and value ~= "off" then
-    say(name .. " is " .. ((name == "notify" and notify_on or name == "sound" and sound_on) and "on" or "off")
+    local is = { notify = notify_on, sound = sound_on, login = login_on }
+    say(name .. " is " .. (is[name] and "on" or "off")
       .. " - wev " .. name .. " on|off")
     return
   end
   local on = value == "on"
-  if name == "notify" then notify_on = on else sound_on = on end
+  if name == "notify" then notify_on = on elseif name == "sound" then sound_on = on else login_on = on end
   MINE.set(name, on and "1" or "0")
   publish_switches()
   say(name .. " " .. value)
@@ -761,7 +992,12 @@ local function command(typed)
   local cmd, arg = typed:match("^(%S*)%s*(.-)$")
   if cmd == "" then
     local e = events()[1]
-    if e then print_event(e) else say("none heard yet - 'wev help' lists the commands") end
+    print_open()
+    if e then print_event(e) elseif #open_now() == 0 then say("none heard yet - 'wev help' lists the commands") end
+  elseif cmd == "open" then
+    print_open()
+    if #open_now() == 0 then say(open.at and "nothing is open" or "the game has not said what is open") end
+    if next_line() ~= "" then say(next_line()) end
   elseif cmd == "history" then
     local all = events()
     if #all == 0 then say("none heard yet") end
@@ -770,16 +1006,11 @@ local function command(typed)
       say(esc(when(e)) .. "  " .. esc(title(e)) .. (f ~= "" and " - " .. esc(f) or "")
         .. (e.lines and e.lines[1] and "  @{dim}" .. esc(text(e.lines[1])) .. "@{}" or ""))
     end
-  elseif cmd == "show" then                  -- the click on a past event: open or close it
-    local e = events()[tonumber(arg) or 0]
-    if not e then say("no event " .. esc(arg)); return end
-    if e.t == open_t then open_t = nil else open_t = e.t end
-    draw()
   elseif cmd == "map" then
     if arg:lower() == "new" then start_over(); say("map started over")
     else say(#M.rooms == 0 and "no dungeon walked yet" or plural(#M.rooms, "room") .. " on the map"
       .. (lost and ", but not this one" or "") .. " - 'wev map new' starts it over") end
-  elseif cmd == "notify" or cmd == "sound" then switch(cmd, arg:lower())
+  elseif cmd == "notify" or cmd == "sound" or cmd == "login" then switch(cmd, arg:lower())
   elseif cmd == "raw" then
     if #raw == 0 then say("no WorldEvent message has come yet") end
     for _, m in ipairs(raw) do
@@ -787,7 +1018,7 @@ local function command(typed)
     end
   else
     if cmd ~= "help" then say("no such command: " .. esc(cmd)) end
-    say("wev - the latest event | wev history | wev notify on|off | wev sound on|off | wev map new | wev raw - the messages as they came")
+    say("wev - what is open and the latest event | wev open | wev history | wev notify on|off | wev sound on|off | wev login on|off - send 'worldevent' after a login | wev map new | wev raw - the messages as they came")
   end
 end
 
@@ -809,11 +1040,15 @@ scrye.addPanel{
   attention = P .. "attention",
   tabs = {
     { title = "Events", widgets = {
+      { type = "section", text = "Open now", value = P .. "open_any" },
+      { type = "entries", bind = P .. "open", style = "compact" },
+      { type = "text",    bind = P .. "next" },
       { type = "text",    bind = P .. "note" },
+      { type = "section", text = "Latest announcement", value = P .. "now" },
       { type = "entries", bind = P .. "now", style = "card" },
       { type = "stats",   bind = P .. "facts" },
-      { type = "section", text = "Earlier", bind = P .. "past_note", value = P .. "past" },
-      { type = "entries", bind = P .. "past", style = "compact" },
+      { type = "section", text = "Tokens", bind = P .. "tokens_note", value = P .. "tokens" },
+      { type = "entries", bind = P .. "tokens", style = "compact" },
     } },
     { title = "Map", widgets = {
       { type = "text",    bind = P .. "map_note" },
@@ -830,6 +1065,7 @@ scrye.addPanel{
   },
 }
 
+scrye.setState(P .. "tokens_note", "still to be earned")
 publish_switches()
 draw()
 map_draw()

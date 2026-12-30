@@ -90,7 +90,7 @@ local function kv(data)
 end
 -- one character: its own store, the MUD's shared one
 local function client(shared, own)
-  local c = { printed = {}, state = {}, notes = {}, beeps = 0, hooks = {}, timers = {}, own = own or {}, alias = nil, emitted = {}, triggers = {} }
+  local c = { printed = {}, state = {}, notes = {}, beeps = 0, hooks = {}, timers = {}, own = own or {}, alias = nil, emitted = {}, triggers = {}, sends = {} }
   local host = {
     id = "3s-worldevents", api = "1.29",
     print = function(x) c.printed[#c.printed + 1] = tostring(x) end,
@@ -100,6 +100,7 @@ local function client(shared, own)
     onDisconnect = function(fn) c.disconnect = fn end,
     onCommand = function(fn) c.sent = fn end,
     addTrigger = function(t) c.triggers[#c.triggers + 1] = t end,
+    send = function(x) c.sends[#c.sends + 1] = x end,
     emit = function(name, data) c.emitted[#c.emitted + 1] = name .. " " .. data end,
     addAlias = function(a) c.alias = a end,
     addPanel = function(p) c.panel = p end,
@@ -144,7 +145,7 @@ local OTHER = '{ "theme": "invasion", "full": 1, "realm": "Chaos", "difficulty":
 local shared = {}
 local a = client(shared)
 check(a.st("note"):find("No world event heard yet", 1, true) ~= nil, "says there has been none")
-check(a.st("now") == "" and a.st("past") == "", "and draws no rows")
+check(a.st("now") == "", "and draws no rows")
 check(a.type("wev"):find("none heard yet", 1, true) ~= nil, "'wev' says so too")
 a.settle()
 
@@ -175,13 +176,11 @@ NOW = NOW + 86400
 b.gmcp("Announce", TOWER)
 check(#decode(shared.events) == 2 and #b.notes == 1, "the same announcement a day later counts")
 check(b.st("attention") ~= lit, "and lights it again")
-check(b.st("past"):find("Undead tower", 1, true) ~= nil and b.st("past_note") == "1", "the first is under Earlier")
 
 -- 5. time moves on; the first character's panel picks up what the second heard
 NOW = NOW + 12 * 60
 a.tick()
 check(a.st("now"):find("\t12 min ago\t", 1, true) ~= nil, "12 min ago")
-check(a.st("past") ~= "", "the other's event arrived on the tick")
 NOW = NOW + 3 * 3600
 a.tick()
 check(a.st("now"):find("\t3 h 12 min ago\t", 1, true) ~= nil, "3 h 12 min ago")
@@ -266,14 +265,6 @@ check(#a.notes == before and a.beeps == 1, "quiet")
 local a2 = client(shared, a.own)
 check(a2.type("wev notify"):find("notify is off", 1, true) ~= nil, "remembered")
 check(a.type("wev sound"):find("sound is off", 1, true) ~= nil, "bare 'wev sound' reports")
-
--- 13. an earlier event opens and closes on a click
-check(a.st("past"):find("@{click=wev show 2}Undead tower@{}", 1, true) ~= nil, "a past event is a link")
-a.type("wev show 2")
-check(a.st("past"):find("| A dark gateway", 1, true) ~= nil, "opened")
-a.type("wev show 2")
-check(a.st("past"):find("| ", 1, true) == nil, "closed")
-check(a.type("wev show 99"):find("no event 99", 1, true) ~= nil, "a number not in the list")
 
 -- 14. printing
 local h = a.type("wev history")
@@ -702,7 +693,6 @@ do
   other.settle()
   other.gmcp("Announce", (LAB:gsub("Plains", "Hills")))
   check(#other.notes == 1 and #decode(mud.events) == 2, "the same theme elsewhere is another event")
-  check(other.st("past"):find(", Plains, Normal\t", 1, true) ~= nil, "and under Earlier: " .. other.st("past"))
   -- listed by 0.2.0, which dropped the region: the replay at load is that event, not a new one
   local old = {}
   local a1 = client(old) ; a1.settle()
@@ -710,6 +700,161 @@ do
   check(a1.st("facts"):find("Region") == nil, "no region, no tile")
   client(old).gmcp("Announce", LAB)
   check(#decode(old.events) == 1, "an upgrade does not list it twice")
+end
+
+-- 29. what is OPEN, sent to everyone since 30 Dec 2026 (VERBATIM, Goran's capture: the three pages
+-- of the login, and the list 964 s later when the primordial's time was up)
+do
+  local LOGIN = {
+[=[{ "boss_token_ready_at": 0, "inside": 0, "boss_token_cooldown": 0, "next_portal_minutes": 120, "boss_token_remaining": { "normal": 690, "hard": 1005, "easy": 395, "extreme": 1340 }, "boss_token_earned": 0, "boss_token_reset_at": 0, "full": 1, "next_primordial_minutes": 300, "pages": 3, "boss_token_limits": { "normal": 690, "hard": 1005, "extreme": 1340, "easy": 395 }, "page": 1 }]=],
+[=[{ "pages": 3, "portals": [ { "theme": "mirror_dimension", "region": "Eastern Chaos", "realm": "chaos", "remaining": 136346, "difficulty": "hard" }, { "theme": "reality_storm", "region": "Eastern Chaos", "realm": "chaos", "remaining": 124354, "difficulty": "hard" }, { "theme": "nightmare_realm", "region": "Western Chaos", "realm": "chaos", "remaining": 169390, "difficulty": "hard" } ], "page": 2, "full": 1 }]=],
+[=[{ "token_legacy": 0, "token_earned": 0, "primordials": [ { "theme": "cybernetic_factory", "region": "Houston", "realm": "science", "remaining": 964, "overtime": 0, "difficulty": "easy", "name": "Axon, the Foundry Mind" } ], "token_remaining": { "normal": 690, "easy": 395, "hard": 1005 }, "token_limits": { "normal": 690, "hard": 1005, "easy": 395 }, "token_reset_at": 0, "token_cooldown": 0, "full": 1, "pages": 3, "token_ready_at": 0, "page": 3 }]=] }
+  local LATER = [=[{ "primordials": [ ], "portals": [ { "theme": "mirror_dimension", "region": "Eastern Chaos", "realm": "chaos", "remaining": 135382, "difficulty": "hard" }, { "theme": "reality_storm", "region": "Eastern Chaos", "realm": "chaos", "remaining": 123390, "difficulty": "hard" }, { "theme": "nightmare_realm", "region": "Western Chaos", "realm": "chaos", "remaining": 168426, "difficulty": "hard" } ] }]=]
+  local function login(c) for _, m in ipairs(LOGIN) do c.gmcp("Status", m) end end
+  local mud, own = {}, {}
+  local c = client(mud, own)
+  c.settle() ; c.connect() ; login(c)
+  local want = "Axon, the Foundry Mind\tprimordial - Houston, Science, Easy\t17 min\twarning\t#5FA8F5\n"
+    .. "Reality storm\tEastern Chaos, Hard\t34 h 32 min\tsuccess\t#E0605A\n"
+    .. "Mirror dimension\tEastern Chaos, Hard\t37 h 52 min\tsuccess\t#E0605A\n"
+    .. "Nightmare realm\tWestern Chaos, Hard\t47 h 03 min\tsuccess\t#E0605A"
+  check(c.st("open") == want, "open: the primordial, then the portals by what closes first:\n" .. c.st("open"))
+  check(c.st("status") == "" and c.st("map_head") == "", "open: none of it on the Map tab: " .. c.st("status"))
+  check(c.st("note") == "", "open: no 'none heard yet' over a list")
+  check(c.st("tokens") == "Portal tokens\teasy 395, normal 690, hard 1005\t0 earned\nBoss tokens\teasy 395, normal 690, hard 1005, extreme 1340\t0 earned", "tokens, as the game's page has them: " .. c.st("tokens"))
+  check(c.st("next") == "@{dim}Next portal in under 2 h 00 min, next primordial in under 5 h 00 min@{}", "next: " .. c.st("next"))
+  c.settle()
+  check(#c.notes == 0 and c.beeps == 0 and c.st("attention") == "", "open: what was open at login is not news")
+
+  -- it counts down by itself, and after a restart; a message played back at load is not newer
+  NOW = NOW + 600
+  c.tick()
+  check(c.st("open"):find("^Axon, the Foundry Mind\t[^\t]*\t7 min\terror") ~= nil, "open: counts down: " .. c.st("open"))
+  local again = client(mud, own)
+  check(again.st("open") == c.st("open"), "open: kept over a restart")
+  login(again)
+  check(again.st("open") == c.st("open"), "open: the replay at load does not turn the clock back")
+  again.settle() ; again.settle()
+  check(#again.notes == 0, "open: nor is it news")
+  NOW = NOW + 364
+  c.gmcp("Status", LATER)
+  check(c.st("open"):find("Axon") == nil and c.st("open"):find("^Reality storm\t[^\t]*\t34 h 16 min") ~= nil, "open: the primordial's time is up: " .. c.st("open"))
+  check(c.type("wev open"):find("Nightmare realm@{} - Western Chaos, Hard @{dim}(closes in 46 h 47 min)", 1, true) ~= nil, "open: printed")
+
+  -- something opens: announced as always, and told once
+  local NEW = LATER:gsub('"portals": %[', '"portals": [ { "theme": "viral_containment", "region": "Plains", "realm": "science", "remaining": 172800, "difficulty": "normal" },', 1)
+  c.gmcp("Announce", '{ "lines": [ "A @hazard rift@white: opens to a quarantined bio-lab!" ], "full": 1, "theme": "viral_containment", "realm": "science", "region": "Plains", "difficulty": "normal" }')
+  check(c.st("facts"):find("Closes") == nil, "open: announced, not listed yet: nothing claimed (" .. c.st("facts") .. ")")
+  c.gmcp("Status", NEW) ; c.settle()
+  check(#c.notes == 1 and c.beeps == 1, "open: one notification for it: " .. table.concat(c.notes, "|"))
+  check(c.st("facts"):find("\nCloses in\t48 h 00 min$") ~= nil, "open: the announcement says when it closes: " .. c.st("facts"))
+  -- its time is cut short, then it is gone from the list
+  c.gmcp("Status", (NEW:gsub("172800", "840")))
+  check(c.st("facts"):find("Closes in\t14 min\terror", 1, true) ~= nil, "open: the server's word goes: " .. c.st("facts"))
+  c.settle() ; NOW = NOW + 5
+  c.gmcp("Status", LATER)
+  check(c.st("now") == "" and c.st("facts") == "" and #c.notes == 1, "open: closed, its announcement goes: " .. c.st("now"))
+  check(c.type("wev history"):find("Viral containment", 1, true) ~= nil, "open: and stays in the history")
+  -- one that opens with no announcement is told from the list, once for the MUD
+  NOW = NOW + 600
+  local BOSS = LATER:gsub('"primordials": %[ %]', '"primordials": [ { "theme": "cybernetic_factory", "region": "Houston", "realm": "science", "remaining": 1800, "overtime": 0, "difficulty": "easy", "name": "Axon, the Foundry Mind" } ]')
+  c.gmcp("Status", BOSS)
+  check(#c.notes == 1, "open: it waits for an announcement first")
+  NOW = NOW + 3 ; c.settle()
+  check(c.notes[2] == "Primordial: Axon, the Foundry Mind (Houston, Science, Easy)" and c.st("attention"):find("axon", 1, true) ~= nil, "open: none came, so the list tells it: " .. tostring(c.notes[2]))
+  local d = client(mud) ; d.settle() ; d.connect() ; d.gmcp("Status", LATER) ; d.gmcp("Status", BOSS) ; d.settle()
+  check(#d.notes == 0 and d.st("attention") ~= "", "open: another character's tab is lit, without a second notification")
+  c.gmcp("Status", (BOSS:gsub('"overtime": 0', '"overtime": 1')))
+  check(c.st("open"):find("Easy\tovertime\terror", 1, true) ~= nil, "open: overtime is said")
+  -- nothing more from the server: what is past its time goes after a while
+  c.gmcp("Status", BOSS) ; NOW = NOW + 1810 ; c.tick()
+  check(c.st("open"):find("^Axon[^\n]*\tclosing\terror") ~= nil, "open: at its time it is closing")
+  NOW = NOW + 300 ; c.tick()
+  check(c.st("open"):find("Axon") == nil, "open: and then gone")
+  c.gmcp("Status", '{ "primordials": [ ], "portals": [ ] }')
+  check(c.st("open") == "" and c.st("attention") == "" and c.type("wev open"):find("nothing is open", 1, true) ~= nil, "open: nothing open, and the light is out")
+
+  -- tokens, once some are earned
+  c.gmcp("Status", '{ "boss_token_remaining": { "normal": 690, "hard": 1005, "easy": 275, "extreme": 1340 }, "boss_token_earned": 120 }')
+  check(c.st("tokens"):find("\nBoss tokens\teasy 275, normal 690, hard 1005, extreme 1340\t120 earned", 1, true) ~= nil, "tokens: " .. c.st("tokens"))
+  check(c.st("status") == "", "tokens: not on the Map tab")
+
+  -- 'worldevent' goes out once for every login, never for a reload
+  local g = {}
+  local q = client({}, g)
+  login(q) ; q.settle() ; q.gmcp("Status", LATER) ; q.settle()
+  check(#q.sends == 0, "login: a plugin loaded while playing sends nothing")
+  q.connect() ; q.settle()
+  check(#q.sends == 0, "login: not at the name prompt either")
+  login(q) ; q.settle() ; q.gmcp("Status", LATER) ; q.settle()
+  check(#q.sends == 1 and q.sends[1] == "worldevent", "login: once, when the character is in: " .. table.concat(q.sends, ","))
+  q.connect() ; login(q) ; q.settle()
+  check(#q.sends == 2, "login: again after a relogin")
+  q.type("wev login off") ; q.connect() ; login(q) ; q.settle()
+  check(#q.sends == 2 and g.login == "0" and q.type("wev login"):find("login is off", 1, true) ~= nil, "login: switched off")
+
+  -- the newest announcement still open is the one shown
+  local two = client({})
+  two.settle() ; two.connect() ; two.gmcp("Status", LATER)
+  two.gmcp("Announce", '{ "lines": [ "One." ], "theme": "reality_storm", "realm": "chaos", "region": "Eastern Chaos", "difficulty": "hard" }')
+  NOW = NOW + 60
+  two.gmcp("Announce", '{ "lines": [ "Two." ], "theme": "viral_containment", "realm": "science", "region": "Plains", "difficulty": "normal" }')
+  NOW = NOW + 60 ; two.gmcp("Status", LATER)
+  check(two.st("now"):find("^Reality storm") ~= nil, "open: the later one closed, the earlier is shown: " .. two.st("now"))
+
+  -- THE NEXT ONES. 'worldevent' as Goran saw it 68 minutes after the login above (VERBATIM)
+  local n = client({})
+  local function page(text)
+    for _, l in ipairs(text) do
+      for _, t in ipairs(n.triggers) do
+        local word = t.pattern:match("Next (.-) in under")
+        if word then
+          local a, u = l:match("^%s*Next " .. word .. " in under (%d+) (%a+)")
+          if a then t.run(a, (u:gsub("s$", ""))) end
+        end
+      end
+    end
+  end
+  n.settle() ; n.connect() ; login(n)
+  NOW = NOW + 68 * 60 ; n.tick()
+  check(n.st("next"):find("Next portal in under 52 min, next primordial in under 3 h 52 min", 1, true) ~= nil, "next: counted down from the login: " .. n.st("next"))
+  page{ "  Next portal build in under 30 minutes.", "  No Primordials are active.", "  Next Primordial in under 4 hours." }
+  check(n.st("next"):find("Next portal in under 30 min, next primordial in under 3 h 52 min", 1, true) ~= nil, "next: the page's tighter word is taken, its looser one is not: " .. n.st("next"))
+  check(n.type("wev open"):find("Next portal in under 30 min", 1, true) ~= nil, "next: printed")
+  -- one opens: how long until the one after is not known; the primordial's wait goes on
+  n.gmcp("Status", NEW)
+  check(n.st("next") == "@{dim}Next primordial in under 3 h 52 min@{}", "next: a portal opened: " .. n.st("next"))
+  n.gmcp("Status", '{ "next_portal_minutes": 180 }')
+  check(n.st("next"):find("Next portal in under 3 h 00 min", 1, true) ~= nil and n.st("open") ~= "", "next: until the server says: " .. n.st("next"))
+  NOW = NOW + 4 * 3600 ; n.tick()
+  check(n.st("next") == "", "next: past its time it is left out")
+  n.gmcp("Status", '{ "primordials": [ ], "portals": [ ] }')
+  check(n.st("open") == "" and n.st("open_any") == "1" and n.st("next") == "@{dim}Nothing is open.@{} ", "next: nothing open, and it says so")
+
+  -- THE MAP. Logging in again does not touch it, inside or out of the dungeon
+  local m = client({})
+  m.settle() ; m.connect() ; login(m)
+  local v = walker(m)
+  v.town()
+  v.room("Ancient Dungeon", "s,portal", 1)
+  m.gmcp("Status", '{ "inside": 1, "type": "dungeon", "modifiers": [ "no_escape" ], "theme": "elven_ruins", "enemies": 59, "full": 1, "depth": 2, "remaining": 20892, "difficulty": "easy" }')
+  v.go("s") v.room("Dusty hall", "n,e", 1)
+  local function map() return tile(m, "Rooms") .. " " .. m.st("map_head") .. " " .. tile(m, "Time") .. " " .. tile(m, "Enemies") end
+  local before = map()
+  m.gmcp("Status", LATER)
+  check(map() == before, "map: a change in the lists leaves it alone: " .. map())
+  m.connect() ; login(m)
+  check(tile(m, "Rooms") == "2" and m.st("status") == "", "map: logged in outside, the walked rooms stay: " .. m.st("map_tiles"))
+  -- in pages, inside: the dungeon's fields on the first, the lists after
+  m.gmcp("Status", '{ "inside": 1, "type": "dungeon", "theme": "elven_ruins", "enemies": 40, "full": 1, "pages": 3, "page": 1, "depth": 2, "remaining": 20000, "difficulty": "easy" }')
+  m.gmcp("Status", LOGIN[2]) ; m.gmcp("Status", LOGIN[3])
+  check(tile(m, "Rooms") == "2" and tile(m, "Enemies") == "40" and m.st("map_head"):find("^Elven ruins\tEasy") ~= nil, "map: the pages after the first do not blank the dungeon: " .. m.st("map_tiles"))
+  m.connect()
+  m.gmcp("Status", '{ "inside": 1, "type": "dungeon", "theme": "ancient_tomb", "enemies": 70, "full": 1, "pages": 3, "page": 1, "depth": 2, "remaining": 21600, "difficulty": "hard" }')
+  m.gmcp("Status", LOGIN[2]) ; m.gmcp("Status", LOGIN[3])
+  check(m.st("map") == "", "map: the old dungeon's rooms go")
+  walker(m).room("Ancient Dungeon", "e,portal", 1)
+  check(tile(m, "Rooms") == "1" and m.st("map_head"):find("^Ancient tomb\tHard") ~= nil, "map: another dungeon in pages still starts a new map: " .. m.st("map_head") .. m.st("map_tiles"))
 end
 
 print(string.format("%d passed, %d failed", pass, fail))
