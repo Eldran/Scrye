@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "6adca7cd02cef42b0c68e34bc4d916c073ce94ec",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/6adca7cd02cef42b0c68e34bc4d916c073ce94ec/src/Scrye.App/plugins/",
-  "generated": "2026-12-30T15:02:10Z",
+  "ref": "83d990cc9abe12cf321705889a4cdfe64581ba88",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/83d990cc9abe12cf321705889a4cdfe64581ba88/src/Scrye.App/plugins/",
+  "generated": "2026-12-30T15:45:16Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -75,8 +75,8 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "575ed5e9e3a99ceccfcbd3919551c88d5b02cda187db84d4460ad803fd8aec81",
-          "size": 204310
+          "sha256": "8c16dfb447edbc4e85b19ca9143af9708d93e8c867bd58103d2d1d19b62d55bf",
+          "size": 204404
         },
         {
           "path": "plugin.json",
@@ -84,7 +84,7 @@
           "size": 1070
         }
       ],
-      "totalSize": 205380
+      "totalSize": 205474
     },
     {
       "id": "3k-map",
@@ -305,8 +305,8 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "1fb1a4841825d44acc1633fa668927f3ec4b9d7b5b001c93ac79178196a5faac",
-          "size": 185129
+          "sha256": "6474f0b60d170c1f30cdfead644512c7dfdc0e2f49e43b35e3dea956df1634cd",
+          "size": 185223
         },
         {
           "path": "plugin.json",
@@ -314,7 +314,7 @@
           "size": 6614
         }
       ],
-      "totalSize": 191743
+      "totalSize": 191837
     },
     {
       "id": "3s-chat",
@@ -576,8 +576,8 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "8c38df60801af5c7e7153b29ec97e9bdbb5b3aefe7edff01fb69425354614654",
-          "size": 194563
+          "sha256": "d0f28d9adb96da037518d138aef06d95c1efc50159ec1b47b1c04b9ebf4f3728",
+          "size": 194657
         },
         {
           "path": "plugin.json",
@@ -585,7 +585,7 @@
           "size": 12992
         }
       ],
-      "totalSize": 207555
+      "totalSize": 207649
     },
     {
       "id": "3s-gentech",
@@ -663,9 +663,9 @@
     {
       "id": "3s-loot",
       "name": "3S Loot",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": "Joakim",
-      "description": "Picks up what a kill leaves, by rules you set for each area and each character (3Scapes). An area takes everything, only what is on your list, or nothing; an area without a rule uses the default, which is nothing until you change it. The list is parts of names ('pistol' takes 'A scrappy looking pistol'), one for the area and one for everywhere, and coins have a switch of their own. It takes from the corpse, from the ground, or finds out by itself: 'look at corpse' says whether the corpse is still there, and when a guild power has removed it a 'look' shows what fell, compared with what lay there when you walked in. A guild power of your choice can be sent for each corpse, after the looting (or before it, when you loot from the ground). It works by hand and with 3S Farmer 1.21.0 and 3S Chaos Sea 2.11.0, which wait for it; 3S Corpses goes first. Your own kills only, or with the party setting on, the kills of everyone the game's 'members' lists. Alias 'loot'. It only picks up: nothing is sold, donated or dropped.",
+      "description": "Picks up what a kill leaves, by rules you set for each area and each character (3Scapes). An area takes everything, only what is on your list, or nothing; an area without a rule uses the default, which is nothing until you change it. The list is parts of names ('pistol' takes 'A scrappy looking pistol'), one for the area and one for everywhere, and coins have a switch of their own. It takes from the corpse, from the ground, or finds out by itself: 'look at corpse' says whether the corpse is still there, and when a guild power has removed it a 'look' shows what fell, compared with what lay there when you walked in. A guild power of your choice can be sent for each corpse, after the looting (or before it, when you loot from the ground). With the coffin setting on the corpse is wrapped after that power, and its things are taken off the ground; a corpse 3S Corpses has dealt with is left to it. In a party coins are shared with 'divvy'. It works by hand and with 3S Farmer 1.21.0 and 3S Chaos Sea 2.11.0, which wait for it; 3S Corpses goes first. Your own kills only, or with the party setting on, the kills of everyone the game's 'members' lists. Alias 'loot'. It only picks up: nothing is sold, donated or dropped.",
       "mudIds": [
         "*"
       ],
@@ -688,16 +688,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "0f73a5ec802de5839b298197f21a91429796822bff2b974e40a08dadd7096a08",
-          "size": 50484
+          "sha256": "4aead5cbe0f13ad06cf6c50a665d8604c72cf437b6d02aacb7240b55949ae550",
+          "size": 57397
         },
         {
           "path": "plugin.json",
-          "sha256": "b6a8a7f68fef6e7dfd7758e7e5d8d40ba1528056b0acc9fa7da366a089e2d6d2",
-          "size": 1481
+          "sha256": "9187830de8860635272d7d7916e6d336ecfd8a6ba0ac6aa5084c84e23c3ae8ce",
+          "size": 1681
         }
       ],
-      "totalSize": 51965
+      "totalSize": 59078
     },
     {
       "id": "3s-mage",
@@ -781,9 +781,9 @@
     {
       "id": "3s-merc",
       "name": "3S Mercenary",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "author": "Joakim",
-      "description": "Your hired mercenary's HUD, fed by the five Merc.* GMCP packages (3Scapes only, any guild - a merc is an NPC anyone can hire, so this lives beside 3s-vitals rather than inside a guild plugin). Status: HP, stamina and action points as gauges, the merc's own target and how much of it is left, name, class, weapon type, permanent and instance level against their caps, regen, and whether it is following or dormant. Stats: this session's rounds, damage dealt and taken, healing and abilities beside the lifetime twins, xp toward the next permanent and instance level, and what has been spent on what. Talents and Skills: every allocation with its points, effective value and level gate, and the cost of the next point - the 'can I afford to train yet' question, answered from the feed. 'mhud' prints the Status page ('merc' is left to the game's own mercenary command); the panel does the rest. Built from one capture (Goran, 2 Sep 2026): every field shown was seen, and the ones a capture cannot name (dormant, status, cost, theme, abils) are shown raw under their own names until a player says what they are. 1.2.0: on a Scrye with plugin API 1.26 the four tabs are drawn - the name with a badge for following or dormant, gradient bars with the numbers beside them, the target as a card while there is one, tiles for levels and spending, and talents and skills as lists with a badge for trained, open or locked; an older Scrye keeps the gauges, text and tables.",
+      "description": "Your hired mercenary's HUD, fed by the five Merc.* GMCP packages (3Scapes only, any guild - a merc is an NPC anyone can hire, so this lives beside 3s-vitals rather than inside a guild plugin). Status: HP, stamina and action points as gauges, the merc's own target and how much of it is left, name, class, weapon type, permanent and instance level against their caps, regen, and whether it is following or dormant. Stats: this session's rounds, damage dealt and taken, healing and abilities beside the lifetime twins, xp toward the next permanent and instance level, and what has been spent on what. Talents and Skills: every allocation with its points, effective value and level gate, and the cost of the next point - the 'can I afford to train yet' question, answered from the feed. 'mhud' prints the Status page ('merc' is left to the game's own mercenary command); the panel does the rest. Built from one capture (Goran, 2 Sep 2026): every field shown was seen, and the ones a capture cannot name (dormant, status, cost, theme, abils) are shown raw under their own names until a player says what they are. 1.2.0: on a Scrye with plugin API 1.26 the four tabs are drawn - the name with a badge for following or dormant, gradient bars with the numbers beside them, the target as a card while there is one, tiles for levels and spending, and talents and skills as lists with a badge for trained, open or locked; an older Scrye keeps the gauges, text and tables. 1.3.0: 'merc bury' after each of your kills ('mhud bury on|off', off until you switch it on), sent before anything wraps, removes or loots the corpse - asked for by 3S Farmer, 3S Chaos Sea and, for kills by hand, 3S Loot.",
       "mudIds": [
         "*"
       ],
@@ -793,6 +793,8 @@
       "lang": "lua",
       "requires": ">=1.3 <2.0",
       "permissions": [
+        "commands.send",
+        "storage.private",
         "state.read",
         "state.write",
         "timers.manage",
@@ -803,16 +805,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "8f6ff212141dc218c2eb1e4d5c3e5ef47367d0e8beb3f1f3257ed186d409e2c4",
-          "size": 29480
+          "sha256": "30ca0894fd87036fbd483e9ee10e00309423aea718d00d26998b7f02795d04e3",
+          "size": 31784
         },
         {
           "path": "plugin.json",
-          "sha256": "2427c2aba4013b523fd99441cb17e9dcb6d647f0ee83e5fddb8b93c6ed11c4e2",
-          "size": 1851
+          "sha256": "16aba6d09bde5166020eef254893eb4e9adc0cfc4789e705a482626e4ff1036b",
+          "size": 2109
         }
       ],
-      "totalSize": 31331
+      "totalSize": 33893
     },
     {
       "id": "3s-necromancer",
