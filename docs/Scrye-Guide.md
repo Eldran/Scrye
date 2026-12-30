@@ -2233,7 +2233,8 @@ What an entry holds:
   points it cost when it fought you alone. These are kept for each of your characters and the
   panel shows the numbers of the one you are playing.
 - **What it gave.** Coins and items taken after a kill, and what fell on the floor when a
-  corpse was destroyed.
+  corpse was destroyed. *(0.13.0)* With 3S Loot on, also what it **drops**, taken or not, and how
+  often: "Scrappy looking pistol 3 of 12" is three of the twelve kills 3S Loot looked at.
 - **Yours.** A note and a few tags (`avoid`, `quest`, `good-xp`...), never touched by the feed.
   Tags that warn - `avoid`, `danger`, `deadly`, `aggro` - show in red, and 3S Farmer leaves a
   monster tagged `avoid` alone.
@@ -2619,6 +2620,12 @@ out.
 **Guild power.** Write the command under *Guild power* and it is sent once for each corpse: after the
 looting, or before it with `ground`. It goes out in areas set to *Nothing* too. Leave it empty if a
 trigger of yours sends the power already.
+
+**3S Compendium.** *(0.3.0)* What 3S Loot finds after a kill is also written in the monster's entry in
+3S Compendium (0.13.0), taken or not. Nothing is told for a kill it did not look at: in areas on
+*Nothing*, or with `corpse`, *Everything* and `divvy` off, where it takes all without looking first.
+When several mobs have died in the room and the things lie on the ground, they are left out, since
+nobody can tell which mob had what.
 
 **The coffin.** With **Wrap into the coffin** on (it is off to begin with), the corpse is wrapped after
 the guild power, and what it held is taken off the ground. With `corpse` it is looted first and wrapped
