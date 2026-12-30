@@ -1305,6 +1305,7 @@ local function hand_over(who, event, data, fn)
   poll()
 end
 local function corpse_handoff(fn)
+  scrye.emit("merc.bury", "{}")            -- 3S Mercenary, before anybody touches the corpse
   hand_over(CORPSE, "corpse.kill", '{ "bot": "3s-chaossea", "loot": 1 }', function()
     hand_over(LOOT, "loot.kill", '{ "bot": "3s-chaossea" }', fn)
   end)

@@ -3724,6 +3724,11 @@ do
   check(kills() == 1 and asked() == 1, "corpse: then the room is checked for another")
   -- 3S Loot (2.11.0): asked once the corpse is done with, and waited for the same way
   a_kill(true)
+  do
+    local bury, corpse
+    for i, e in ipairs(emitted) do if e.k == "merc.bury" then bury = i elseif e.k == "corpse.kill" then corpse = corpse or i end end
+    check(bury and corpse and bury < corpse, "merc: the mercenary is asked before the corpse is handed over")
+  end
   local answer, asked_loot = scrye.emit, 0
   scrye.emit = function(k, v)
     answer(k, v)

@@ -2653,6 +2653,7 @@ local function hand_over(who, event, data, secs, fn)
   poll()
 end
 local function corpse_handoff(mob, fn)
+  scrye.emit("merc.bury", "{}")            -- 3S Mercenary, before anybody touches the corpse
   hand_over(CORPSE, "corpse.kill", { bot = "3s-farmer", loot = 1 }, CORPSE_WAIT, function()
     if not S.on or no_loot(mob) then return fn() end
     hand_over(LOOT, "loot.kill", { bot = "3s-farmer", mob = mob }, LOOT_WAIT, fn)

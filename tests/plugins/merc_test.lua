@@ -77,13 +77,18 @@ end
 -- ---- the client ----
 local printed, gmcp_hooks, aliases, state, panel, timers, next_id, connect_hooks
 
+local store, sent, events = {}, {}, {}
 local function fresh_client()
+  sent, events = {}, {}
   printed, gmcp_hooks, aliases, connect_hooks = {}, {}, {}, {}
   state, panel, timers, next_id = {}, nil, {}, 0
   scrye = {
     id = "3s-merc",
     print = function(x) printed[#printed + 1] = tostring(x) end,
     json = { decode = decode },
+    store = { get = function(k) return store[k] end, set = function(k, v) store[k] = v end },
+    send = function(x) sent[#sent + 1] = x end,
+    on = function(ev, fn) events[ev] = fn end,
     onGmcp = function(pkg, fn) gmcp_hooks[#gmcp_hooks + 1] = { pkg = pkg, fn = fn } end,
     onConnect = function(fn) connect_hooks[#connect_hooks + 1] = fn end,
     addAlias = function(a) aliases[#aliases + 1] = a end,
@@ -239,8 +244,8 @@ check(st("talents") == "", "reconnect: ...the tables too")
 gmcp("Merc.Vitals", "not json"); fire_timers()
 check(st("hp") == "", "garbage: ignored")
 
--- 11. THE PROPERTY: nothing here ever sends a command
-check(scrye.send == nil, "the client stub has no send, and the plugin never asked for one")
+-- 11. THE PROPERTY: nothing is sent until 'mhud bury on' (its own tests are at the end)
+check(#sent == 0, "and until it is told to, it sends nothing")
 
 -- 12. the drawn panel (plugin API 1.26). The client above has no scrye.api, so every check
 -- so far ran against the gauges, text and tables. Here the host says 1.26 and the same
@@ -271,7 +276,7 @@ fresh_client(); scrye.api = "1.25"; dofile(PLUGIN); fire_timers()
 check(panel.tabs[1].widgets[2].type == "gauge" and panel.tabs[3].widgets[2].type == "table", "API 1.25 is before the drawn widgets: gauges and tables")
 
 fresh_client(); scrye.api = "1.26"; dofile(PLUGIN); fire_timers()
-check(types(panel.tabs[1]) == "text entries meters section entries/card meters section stats section stats/compact", "Status is drawn: " .. types(panel.tabs[1]))
+check(types(panel.tabs[1]) == "text entries meters entries/compact section entries/card meters section stats section stats/compact", "Status is drawn: " .. types(panel.tabs[1]))
 check(types(panel.tabs[2]) == "text section meters stats section entries/compact section stats", "Stats is drawn: " .. types(panel.tabs[2]))
 check(types(panel.tabs[3]) == "text section entries/compact" and types(panel.tabs[4]) == "text section entries/compact" and #panel.tabs == 4, "Talents and Skills are lists")
 check(has_text(st("s.note"), "waiting for Merc.Info") and has_text(st("s.note"), "hired") and st("s.who") == "" and st("s.bars") == "",
@@ -343,6 +348,25 @@ fire_timers()
 check(st("s.who") == "" and st("s.bars") == "" and st("s.levels") == "" and st("a.list") == "" and st("k.list") == "" and st("t.session") == "",
       "reconnect: every drawn row is cleared, so the last merc's bars are not shown")
 check(st("s.note"):find("waiting", 1, true) ~= nil and st("a.on") == "" and st("t.spent_on") == "", "reconnect: the waiting lines are back and the headings hidden")
+
+-- 'merc bury' (1.3.0): when asked, switched on, and a merc is here
+do
+  local said_why
+  local function kill() sent = {} ; scrye.emit = function(_, d) said_why = d:match('"why": "(.-)"') end ; events["merc.bury"]("{}") ; return table.concat(sent, "|") end
+  local function typed(l) for _, a in ipairs(aliases) do
+    if l == "mhud" and a.pattern == "^mhud$" then a.run() elseif l:find("^mhud bury") and a.pattern:find("bury", 1, true) then a.run(l:match("bury (%a+)$")) end
+  end end
+  fresh_client() ; dofile(PLUGIN) ; gmcp("Merc.Info", INFO_FULL) ; gmcp("Merc.Vitals", VIT_FULL)
+  check(kill() == "" and st("s.bury"):find("\toff\t", 1, true) ~= nil, "bury: off until switched on")
+  check(said_why:find("switched off", 1, true) ~= nil, "bury: and it says why")
+  printed = {} ; typed("mhud bury") ; check(said("switched off") and st("s.bury"):find("\toff\t", 1, true) ~= nil, "bury: without on or off it only tells")
+  typed("mhud bury on") ; check(kill() == "merc bury" and st("s.bury"):find("\ton\t", 1, true) ~= nil, "bury: sent when a kill is reported")
+  gmcp("Merc.Vitals", '{ "dormant": 1 }') ; check(kill() == "" and said_why:find("dormant", 1, true) ~= nil, "bury: not to a dormant merc")
+  gmcp("Merc.Vitals", '{ "dormant": 0 }') ; check(kill() == "merc bury", "bury: awake again")
+  for _, h in ipairs(connect_hooks) do h() end ; check(kill() == "", "bury: no merc hired, nothing sent")
+  fresh_client() ; dofile(PLUGIN) ; gmcp("Merc.Vitals", VIT_FULL) ; check(kill() == "merc bury", "bury: kept over a reload")
+  typed("mhud bury off") ; check(kill() == "" and store.bury == "0", "bury: and off")
+end
 
 print(string.format("merc_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

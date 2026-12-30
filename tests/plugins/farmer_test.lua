@@ -4165,6 +4165,11 @@ do
   -- 3S Loot (1.21.0): asked once the corpse is done with, and waited for the same way
   local order = {}
   a_kill(true)
+  do
+    local bury, corpse
+    for i, e in ipairs(emitted) do if e.ev == "merc.bury" then bury = i elseif e.ev == "corpse.kill" then corpse = corpse or i end end
+    check(bury and corpse and bury < corpse, "merc: the mercenary is asked before the corpse is handed over")
+  end
   local answer = scrye.emit
   scrye.emit = function(ev, data)
     answer(ev, data) ; order[#order + 1] = ev

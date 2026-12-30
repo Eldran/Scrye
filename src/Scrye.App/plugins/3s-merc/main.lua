@@ -28,6 +28,13 @@
 -- fix is a gauge that blinks on the one before it. Publishing from the merged
 -- snapshot works on both.
 
+-- 'merc bury' (1.3.0, Joakim, 30 Dec 2026): the merc gets something out of the corpse and leaves
+-- it as it was, so it goes FIRST, before anything wraps, removes or loots it. The game answers
+-- "Stabby solemnly lays the foe to rest." Who knows that a kill was yours asks for it with the
+-- event `merc.bury`: 3S Farmer and 3S Chaos Sea at the killing blow, before 3S Corpses is
+-- asked, and 3S Loot for a kill by hand. This plugin decides whether it is sent: the setting,
+-- and a merc that is hired and not dormant. It is the only thing it ever sends.
+
 local P = "plugin." .. scrye.id .. "."
 
 -- ---------------------------------------------------------------- helpers
@@ -544,6 +551,35 @@ flush = function()
   dirty = {}
 end
 
+-- ------------------------------------------------------------------ merc bury
+local BURY = scrye.store ~= nil and scrye.store.get("bury") == "1"
+-- why it would not be sent now, nil when it would
+local function why_not()
+  if not BURY then return "switched off - 'mhud bury on'" end
+  if S(INFO.merc) == "" and S(VIT.merc) == "" then return "the game has not named a mercenary since you connected" end
+  if N(VIT.dormant) ~= 0 then return "your mercenary is dormant" end
+  if has(VIT, "hp") and N(VIT.hp) <= 0 then return "your mercenary has no HP" end
+end
+local function show_bury()
+  scrye.setState(P .. "s.bury", "Bury after a kill\tmerc bury\t" .. (BURY and "on\tsuccess" or "off\tdim"))
+end
+local function set_bury(v)
+  BURY = v
+  if scrye.store then scrye.store.set("bury", v and "1" or "0") end
+  show_bury()
+  scrye.print("@{#C08A3E,bold}[merc]@{} " .. (v and "'merc bury' is sent first after each of your kills, while a mercenary is with you"
+    or "'merc bury' is not sent"))
+end
+if scrye.on then
+  -- answered with `merc.buried`, so whoever asked can say what became of it ('loot trace')
+  scrye.on("merc.bury", function()
+    local why = why_not()
+    if not why then scrye.send("merc bury") end
+    if scrye.emit then scrye.emit("merc.buried", '{ "why": "' .. (why or "") .. '" }') end
+  end)
+end
+show_bury()
+
 -- ------------------------------------------------------------------ feed
 local function on(pkg, snap, ...)
   local secs = { ... }
@@ -584,6 +620,11 @@ scrye.addAlias{ pattern = "^mhud$", regex = true, run = function()
     scrye.print("@{#C08A3E,bold}[merc]@{} " .. line)
   end
 end }
+scrye.addAlias{ pattern = [[^mhud\s+bury(?:\s+(on|off))?$]], regex = true, run = function(v)
+  if v == "on" or v == "off" then return set_bury(v == "on") end
+  local why = why_not()
+  scrye.print("@{#C08A3E,bold}[merc]@{} 'merc bury' after a kill: " .. (why and "not sent - " .. why or "on"))
+end }
 
 -- --------------------------------------------------------------- panel
 -- On a Scrye with plugin API 1.26 the four tabs are drawn. A heading with `value` hides
@@ -599,6 +640,7 @@ if RICH then
           { type = "text",    bind = P .. "s.note" },
           { type = "entries", bind = P .. "s.who" },
           { type = "meters",  bind = P .. "s.bars" },
+          { type = "entries", bind = P .. "s.bury", style = "compact", onRowClick = function() set_bury(not BURY) end },
           { type = "section", text = "Target", value = P .. "s.target" },
           { type = "entries", bind = P .. "s.target", style = "card" },
           { type = "meters",  bind = P .. "s.targethp" },
