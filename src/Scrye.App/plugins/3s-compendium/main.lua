@@ -62,6 +62,12 @@
 -- drop rate: most kills leave everything in the corpse and show nothing here. Coins of any
 -- pile size are one line. Something picked up faster than the server reports it is missed.
 --
+-- WHAT 3S LOOT FOUND (0.13.0, Joakim, 30 Dec 2026). That plugin looks in the corpse, or at the
+-- ground when the corpse is gone, and says what was there whether it takes it or not
+-- (`loot.seen`: { mob, items }, an empty list for a kill that left nothing). Kept as
+-- held = { key = { name, n = kills that had it } } and heldn = kills looked at - so this one
+-- does say how often: 3 of 12.
+--
 -- LEVELS OF AN AREA (0.8.0). Some areas are several hunting grounds under one name: the
 -- Megacity's floors hold bigger monsters the higher you go, and a Sea of Chaos is as hard
 -- as the number it was opened with. Clumped together their averages mean nothing, so such
@@ -110,7 +116,7 @@
 --   mdb level [text|-]  show, set or clear the level of the area you stand in
 --   mdb best [area]     what pays: the monsters with a measured kill, best XP first
 --                       (the Best tab is the same by area: click an area to open or close it)
---   mdb drops <item>    which monsters have given it (taken after a kill, or left on the floor)
+--   mdb drops <item>    which monsters have given it (taken or found after a kill, or left on the floor)
 --   mdb items [word|-]  search the Items tab for a word; '-' (or nothing) shows everything
 --   mdb note <name> = <text>   your note on it ('=' with nothing after it clears)
 --   mdb tag <name> = <words>   your tags on it (likewise)     mdb tagged [tag]
@@ -138,6 +144,7 @@ local TAG_MAX = 8         -- tags on an entry
 local ITEM_ROWS = 40      -- items shown under one opened area on the Items tab
 local NOTES_ROWS = 40     -- entries on the Notes tab
 local LOOT_WAIT = 2        -- seconds after a death before its drops are read
+local HELD_CAP = 40       -- ...and of what 3S Loot found
 local LOOT_CAP = 20       -- different items remembered per entry
 local TAKE_SECS = 20      -- a line about taking something belongs to a kill this recent
 local SNAP_KEEP = 8       -- Room.Contents snapshots kept for the room you stand in
@@ -578,11 +585,30 @@ local function last_kill_entry()
   return e, k.area
 end
 
+-- "get bag" off the ground is answered "bag: Taken.": the one thing 3S Loot just found with that
+-- word in its name is what it was
+local FOUND = nil         -- { at=, room=, names = { ... } }
+local function full_name(name, key)
+  if not FOUND or FOUND.room ~= HERE.num or now() - FOUND.at > TAKE_SECS or key:find(" ", 1, true) then return name, key end
+  local hit
+  for _, n in ipairs(FOUND.names) do
+    local k = mob_key(n)
+    if k == key then return name, key end
+    if (" " .. k:gsub("[^%w'%-]", " ") .. " "):find(" " .. key .. " ", 1, true) then
+      if hit and mob_key(hit) ~= k then return name, key end       -- two that fit
+      hit = n
+    end
+  end
+  if hit then return hit, mob_key(hit) end
+  return name, key
+end
+
 local function took_item(name, qty)
   local e, area = last_kill_entry()
   if not e then return end
   local key = mob_key(name)
   if key == "" then return end
+  name, key = full_name(name, key)
   if type(e.take) ~= "table" then e.take = {} end
   local t = e.take[key]
   if not t then
@@ -617,6 +643,32 @@ end
 scrye.on("loot.took", function(data)
   local ok, d = pcall(scrye.json.decode, data or "")
   if ok and type(d) == "table" and type(d.name) == "string" and trim(d.name) ~= "" then on_taken(d.name) end
+end)
+
+-- 3S Loot looked at what a kill left (0.13.0)
+scrye.on("loot.seen", function(data)
+  local ok, d = pcall(scrye.json.decode, data or "")
+  if not ok or type(d) ~= "table" or type(d.items) ~= "table" then return end
+  local area, mkey = area_now(), mob_key(d.mob)
+  local e = BOOK[area] and BOOK[area][mkey]
+  if not e or IGN[mkey] then return end
+  if type(e.held) ~= "table" then e.held = {} end
+  e.heldn = N(e.heldn) + 1
+  local kinds, counted, names = 0, {}, {}
+  for _ in pairs(e.held) do kinds = kinds + 1 end
+  for _, it in ipairs(d.items) do
+    local name = type(it) == "table" and type(it.name) == "string" and trim(it.name) or ""
+    if name ~= "" and #name <= 80 and not is_corpse(name) then
+      names[#names + 1] = name
+      local key, label = item_key(name)
+      local h = e.held[key]
+      if key == "" or counted[key] then -- two of a kind in one corpse: one kill that had it
+      elseif h then h.n = N(h.n) + 1 ; counted[key] = true
+      elseif kinds < HELD_CAP then e.held[key] = { n = 1, name = label } ; kinds = kinds + 1 ; counted[key] = true end
+    end
+  end
+  FOUND = { at = now(), room = HERE.num, names = names }
+  touch(area)
 end)
 
 -- "You bind 1 Faint soul from the remains." / "You salvage 2 ... from the remains."
@@ -1066,7 +1118,7 @@ local function best_lines(area, rows)
 end
 
 -- The Items tab (0.10.0): everything a monster has given, by area. Coins, what was taken
--- after a kill and what was left on the floor are one list here, an item a line with how
+-- after a kill, what 3S Loot found and what was left on the floor are one list here, an item a line with how
 -- often it came and from whom. With no search it is one line per area, opened by a click
 -- like the Best tab. With a search ('Search items' box, or 'mdb items <word>') only the
 -- items whose name contains the word are shown, every area that has one already opened -
@@ -1086,6 +1138,7 @@ local function items_of(e)
   end
   for k, l in pairs(type(e.loot) == "table" and e.loot or {}) do add(k, tostring(l.name or k), N(l.n)) end
   for k, l in pairs(type(e.take) == "table" and e.take or {}) do add(k, tostring(l.name or k), N(l.n)) end
+  for k, l in pairs(type(e.held) == "table" and e.held or {}) do add(k, tostring(l.name or k), N(l.n)) end
   add("coins", "Coins", N(e.coinn))
   return items
 end
@@ -1130,7 +1183,7 @@ local function items_tab_lines()
   end
   if #areas == 0 then
     out[#out + 1] = QUERY ~= "" and "@{dim}nothing a monster has given has that in its name@{}"
-      or "@{dim}no items yet - they are booked when you take something after a kill, or a monster leaves it on the floor@{}"
+      or "@{dim}no items yet - they are booked when you take something after a kill, when 3S Loot looks at what one left, or when a monster leaves it on the floor@{}"
     return out
   end
   for _, a in ipairs(areas) do
@@ -1399,7 +1452,7 @@ local function rich_items()
   end
   if #areas == 0 then
     head = head .. (head ~= "" and "\n" or "") .. (QUERY ~= "" and "@{dim}nothing a monster has given has that in its name@{}"
-      or "@{dim}no items yet - they are booked when you take something after a kill, or a monster leaves it on the floor@{}")
+      or "@{dim}no items yet - they are booked when you take something after a kill, when 3S Loot looks at what one left, or when a monster leaves it on the floor@{}")
   end
   scrye.setState(P .. "i.note", head)
   local out = {}
@@ -1551,6 +1604,15 @@ entry_lines = function(area, e)
     if #parts > 0 then
       note("   @{dim}" .. esc(name == NOBODY and "(unnamed)" or name) .. ": " .. table.concat(parts, ", ") .. "@{}")
     end
+  end
+  if N(e.heldn) > 0 then
+    local items = {}
+    for k, l in pairs(type(e.held) == "table" and e.held or {}) do items[#items + 1] = { k = k, n = N(l.n), name = tostring(l.name or k) } end
+    table.sort(items, function(p, q) if p.n ~= q.n then return p.n > q.n end return p.k < q.k end)
+    local parts = {}
+    for i = 1, math.min(12, #items) do parts[#parts + 1] = esc(items[i].name) .. " @{dim}" .. items[i].n .. " of " .. e.heldn .. "@{}" end
+    note("   drops: " .. (#items == 0 and "@{dim}nothing in " .. e.heldn .. (e.heldn == 1 and " kill" or " kills") .. " looked at@{}" or table.concat(parts, ", "))
+         .. (#items > 12 and ("@{dim}, +" .. (#items - 12) .. " more@{}") or ""))
   end
   if N(e.lootn) > 0 then
     local items = {}
@@ -1789,7 +1851,7 @@ local function set_query(text)
   view_dirty = true
 end
 
--- 'mdb drops <item>': who has given it - taken after a kill, or left on the floor
+-- 'mdb drops <item>': who has given it - taken or found after a kill, or left on the floor
 local function cmd_drops(what)
   what = mob_key(what)
   if what == "" then note("mdb drops <item> - part of the name is enough") ; return end
@@ -1799,6 +1861,11 @@ local function cmd_drops(what)
       for k, l in pairs(type(e.loot) == "table" and e.loot or {}) do
         if k:find(what, 1, true) then
           hits[#hits + 1] = { area = area, e = e, item = tostring(l.name or k), n = N(l.n), how = "floor" }
+        end
+      end
+      for k, l in pairs(type(e.held) == "table" and e.held or {}) do
+        if k:find(what, 1, true) then
+          hits[#hits + 1] = { area = area, e = e, item = tostring(l.name or k), n = N(l.n), how = "in " .. N(e.heldn) .. " kills looked at" }
         end
       end
       for k, l in pairs(type(e.take) == "table" and e.take or {}) do
@@ -1812,7 +1879,7 @@ local function cmd_drops(what)
     end
   end
   if #hits == 0 then
-    note("nothing in the book has given '" .. esc(what) .. "' - neither taken after a kill nor left on the floor") ; return
+    note("nothing in the book has given '" .. esc(what) .. "' - not found or taken after a kill, nor left on the floor") ; return
   end
   table.sort(hits, function(p, q)
     if p.n ~= q.n then return p.n > q.n end
@@ -1927,6 +1994,18 @@ local function merge_entry(area, key, x)
         end
       end
     end
+  end
+  -- what 3S Loot found: the book with more kills looked at, whole, so "3 of 12" stays a real one
+  if type(x.held) == "table" and count_of(x.heldn) and count_of(x.heldn) > N(e.heldn) then
+    local held, kinds = {}, 0
+    for k, l in pairs(x.held) do
+      if kinds < HELD_CAP and plain(k, 80) and mob_key(k) == k and type(l) == "table" and count_of(l.n) then
+        held[k] = { n = math.min(count_of(l.n), count_of(x.heldn)),
+                    name = (plain(l.name, 80) and item_key(l.name) == k) and mob_label(l.name) or mob_label(k) }
+        kinds = kinds + 1
+      end
+    end
+    e.held, e.heldn = held, count_of(x.heldn)
   end
   -- coins and what was taken: the larger of each
   if count_of(x.coinn) and count_of(x.coins) and N(x.coinn) > N(e.coinn) then
@@ -2064,7 +2143,7 @@ local HELP = {
   "mdb <name>          every entry whose name contains <name>",
   "mdb level [text|-]  the level of the area you stand in: show, set, or clear",
   "mdb best [area]     what pays: measured kills, best XP first",
-  "mdb drops <item>    which monsters have given it (taken after a kill, or left on the floor)",
+  "mdb drops <item>    which monsters have given it (taken or found after a kill, or left on the floor)",
   "mdb items [word|-]  search the Items tab for a word; '-' shows everything again",
   "mdb note <name> = <text>   your note on it (nothing after '=' clears it)",
   "mdb tag <name> = <words>   your tags on it; 'avoid' and 'danger' show red",

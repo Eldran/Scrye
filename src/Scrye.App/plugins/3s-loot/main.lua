@@ -179,6 +179,7 @@ local BEFORE = {}             -- what lay in the room: key -> count (creatures t
 local CREATURE = {}           -- keys GMCP has listed as a monster or player this session
 local ARRIVED = {}            -- who has walked in while you stood there ("Stabby arrives, following Goran.")
 local STUCK = {}              -- keys that could not be picked up from the ground this session
+local UNREAD = 0              -- deaths in this room whose leavings have not been looked at
 local OTHERS = {}             -- the players here when you walked in, without you
 local fight_at = 0            -- the last moment Char.Combat named an opponent
 local merc = ""
@@ -293,6 +294,14 @@ local function put_away(next_step)
 end
 
 -- for the log, short: "Coins", "scrappy looking pistol", two of a kind as "2 x"
+-- 3S Compendium is told what a kill left, taken or not (0.3.0), once for each kill and only when
+-- it is certain whose it was: a corpse says so itself, the ground only after a single death.
+local function tell(mob, list)
+  if S(mob) == "" then return end
+  local items = {}
+  for _, it in ipairs(list) do items[#items + 1] = { name = it.name, n = it.n } end
+  scrye.emit("loot.seen", scrye.json.encode({ mob = mob, items = items }))
+end
 local function took(name)
   name = is_coins(name) and "Coins" or name:lower():find("^coins? %(") and name or trim(name):gsub("%.$", ""):gsub("^[Aa]n? ", ""):gsub("^[Tt]he ", "")
   for _, g in ipairs(job.got) do if g.name == name then g.n = g.n + 1 ; return end end
@@ -402,8 +411,8 @@ end
 
 -- what is in the corpse: found({ { name, n } }) or absent()
 local function look_in(found, absent)
-  local body, inside, things, part = false, false, {}, ""
-  local function over() return found(things) end
+  local body, inside, things, part, whose = false, false, {}, "", nil
+  local function over() return found(things, whose) end
   ask("look at corpse", function(line, raw)
     -- the prompt, with the next text run into it: "> You hit Einherjer 1 time ..."
     if body and raw:find("^>%s*%S") then answered(over) ; return false end
@@ -411,6 +420,7 @@ local function look_in(found, absent)
     if not body then
       if not (line:find("^This is the dead body of") or line:find("^It contains:")) then return false end
       body = true
+      whose = line:match("^This is the dead body of (.+)%.$")
       wait(QUIET, function() job.ask = nil ; over() end)
     end
     if line == "" then
@@ -480,18 +490,23 @@ local function from_ground(done)
         job.why = "the look at the room was not answered"
         return done()
       end
-      local fell, corpse = {}, false
+      local fell, corpse, certain = {}, false, {}
       for k, it in pairs(there) do
         local more = it.n - (BEFORE[k] or 0)
         if is_corpse(it.name) then corpse = corpse or more > 0
         -- a pile of coins on a pile of coins has the same name: coins are there or they are not
-        elseif is_coins(it.name) then fell[#fell + 1] = { name = it.name, n = 1, k = k }
+        elseif is_coins(it.name) then
+          fell[#fell + 1] = { name = it.name, n = 1, k = k }
+          if more > 0 then certain[#certain + 1] = fell[#fell] end      -- or it may have lain there
         elseif more > 0 and (STUCK[k] or 0) < 2 and not creature(k) then
           fell[#fell + 1] = { name = it.name, n = more, k = k }
+          certain[#certain + 1] = fell[#fell]
         end
       end
       if #fell == 0 and corpse and again then return wait(2, function() try(false) end) end
       if #fell == 0 and corpse then job.why = "the corpse is still there" end
+      if UNREAD == 1 and not corpse then tell(job.mob, certain) end
+      if not corpse then UNREAD = 0 end
       -- what is there now is known from here on, so the next kill is not charged with it
       BEFORE = {}
       for k, it in pairs(there) do BEFORE[k] = it.n end
@@ -557,8 +572,12 @@ run = function()
   end
   -- straight to it when everything goes and the corpse is where you said it is
   if job.from == "corpse" and mode == "all" and not SET.divvy then return get_all(then_power, no_corpse) end
-  return look_in(function(things)
+  return look_in(function(things, whose)
     job.looked = true
+    if UNREAD > 0 then
+      UNREAD = UNREAD - 1
+      if whose or #queue == 0 then tell(whose or job.mob, things) end
+    end
     local list = {}
     for _, it in ipairs(things) do
       saw(it.name, it.n, 0)
@@ -637,6 +656,7 @@ end
 local VISIT = 0               -- one up for every room walked into
 local function moved()
   VISIT = VISIT + 1
+  UNREAD = 0
   for _, p in ipairs(pending) do pcall(scrye.cancel, p.timer) end
   pending = {}
   local waits = job and job.bot
@@ -743,6 +763,7 @@ end
 scrye.onGmcp("Room.Death", function(json)
   local d = decode(json)
   if not d or tonumber(d.npc) == 0 or d.npc == false then return end
+  UNREAD = UNREAD + 1
   local mob = trim(S(d.name):gsub("%b{}", ""):gsub("%b[]", ""))
   if blow and now() - blow.at <= 2 and key_of(blow.mob) == key_of(mob) then set_me(d.killer, "learned from a kill") end
   blow = nil

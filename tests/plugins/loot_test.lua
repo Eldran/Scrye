@@ -507,5 +507,29 @@ y.type("loot default all") ; y.kill() ; y.pass(5) ; check(y.sent() == "look at c
 check(y.type("loot"):find("The Docks: everything (the default)", 1, true) ~= nil, "'loot' says what counts here")
 check(y.type("loot what"):find("loot take <word>", 1, true) ~= nil, "anything else is the help")
 
+-- 12. 3S Compendium is told what a kill left, taken or not (0.3.0)
+do
+  local v = client()
+  local function told()
+    local out = {}
+    for _, e in ipairs(v.emitted) do if e[1] == "loot.seen" then
+      local d, n = decode(e[2]), {}
+      for _, it in ipairs(d.items) do n[#n + 1] = it.name end
+      table.sort(n) ; out[#out + 1] = d.mob .. ": " .. table.concat(n, ", ")
+    end end
+    v.emitted = {} ; return table.concat(out, " | ")
+  end
+  v.enter("Megacity", MOB) ; v.kill() ; v.pass(9) ; check(told() == "", "told: nothing where it does not look")
+  v.type("loot list") ; v.enter("Megacity", MOB) ; v.kill{ COINS, PISTOL, BAG } ; v.pass(9) ; local t = told()
+  check(t == "Wiremouth: " .. COINS .. ", " .. PISTOL .. ", " .. BAG, "told: from the corpse, what is left there too: " .. t)
+  v.enter("Megacity", MOB) ; v.kill{} ; v.pass(9) ; check(told() == "Wiremouth: ", "told: a kill that left nothing is one looked at")
+  v.type("loot now") ; v.pass(9) ; check(told() == "", "told: the same corpse once")
+  v.type("loot from ground") ; v.on_power = "bury corpse" ; v.type("loot power bury corpse")
+  v.enter("Megacity", MOB) ; v.kill{ PISTOL, BAG } ; v.pass(9) ; t = told()
+  check(t == "Wiremouth: " .. PISTOL .. ", " .. BAG, "told: off the ground, not what lay there or walks there: " .. t)
+  v.kill{ PISTOL } ; v.pass(9) ; t = told() ; check(t == "Wiremouth: " .. PISTOL, "told: the next kill, not what the first left: " .. t)
+  v.kill{ PISTOL } ; v.death("Somebody") ; v.pass(9) ; t = told() ; check(t == "", "told: two deaths and the ground - whose is whose? " .. t)
+end
+
 print(pass .. " passed, " .. fail .. " failed")
 os.exit(fail == 0 and 0 or 1)

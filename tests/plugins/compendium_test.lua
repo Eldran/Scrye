@@ -1851,5 +1851,29 @@ do
   check(w.take["scrappy looking pistol"] ~= nil, "loot.took: and a thing by its name")
 end
 
+-- 3S Loot says what a kill left, taken or not (0.13.0)
+do
+  megacity() ; typed("mdb me Keyser")
+  local function seen(j) for _, h in ipairs(event_hooks) do if h.name == "loot.seen" then h.fn(j) end end end
+  local function kill() floor({ { "Wiremouth", 1 } }, {}) ; death("Wiremouth", "Keyser") end
+  kill() ; seen('{ "mob": "Wiremouth", "items": [ { "name": "A really large pile of gold coins", "n": 1 }, { "name": "A scrappy looking pistol", "n": 2 }, { "name": "Bag of dried worm protein", "n": 1 } ] }')
+  line("bag: Taken.") ; tick()
+  kill() ; seen('{ "mob": "Wiremouth", "items": [ { "name": "Some silver coins", "n": 1 } ] }')
+  kill() ; seen('{ "mob": "Wiremouth", "items": [] }')
+  seen("nonsense") ; seen('{ "mob": "Nobody", "items": [] }') ; seen('{ "mob": "Wiremouth" }') ; tick() ; settle()
+  local w = book("Megacity").wiremouth
+  check(w.heldn == 3 and w.held.coins.n == 2 and w.held["scrappy looking pistol"].n == 1, "loot.seen: kills looked at, and in how many it was")
+  check(w.take["bag of dried worm protein"] ~= nil and w.take.bag == nil, "loot.seen: 'bag: Taken.' is the bag it found")
+  check(book("Megacity").nobody == nil, "loot.seen: an unknown monster makes no entry")
+  typed("mdb wiremouth") ; check(said("drops: Coins @{dim}2 of 3@{}") and said("Scrappy looking pistol @{dim}1 of 3@{}"), "loot.seen: the entry says how often")
+  typed("mdb drops pistol") ; check(said("1x in 3 kills looked at"), "loot.seen: 'mdb drops' too")
+  typed("mdb items pistol") ; tick() ; view() ; check(st("items"):find("Scrappy looking pistol", 1, true) ~= nil, "loot.seen: and the Items tab, never taken")
+  FILES["held.json"] = encode({ format = "3s-compendium", ver = 1, areas = { Megacity = { wiremouth = { name = "Wiremouth", seen = 1, heldn = 10,
+    held = { ["scrappy looking pistol"] = { n = 4, name = "Scrappy looking pistol" }, ["x}@{error}"] = { n = 9, name = "x" }, tail = { n = 99, name = "Tail" } } } } } })
+  typed("mdb import held.json") ; tick() ; settle() ; w = book("Megacity").wiremouth
+  check(w.heldn == 10 and w.held["scrappy looking pistol"].n == 4 and w.held.coins == nil and w.held.tail.n == 10 and w.held["x}@{error}"] == nil, "import: the book that looked at more kills, whole and checked")
+  typed("mdb import held.json") ; check(book("Megacity").wiremouth.heldn == 10, "import: twice changes nothing")
+end
+
 print(pass .. " passed, " .. fail .. " failed")
 os.exit(fail == 0 and 0 or 1)
