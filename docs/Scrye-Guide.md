@@ -1058,6 +1058,7 @@ character.
 | `clhud` | 3S Changeling |
 | `bshud` | 3S Bladesinger |
 | `nchud` | 3S Necromancer |
+| `prhud` | 3S Priest |
 | `corpses` | 3S Corpses |
 | `loot` | 3S Loot |
 | `shhud` · `shaman skill` | 3S Shaman |
@@ -1716,7 +1717,7 @@ A Viking gets HP / Seid / Vig / Rad by their own named keys. A **Cyborg** gets H
 power is the resource and heat is what stops you spending it. A **Gentech** gets HP / PU / CPC, its
 two guild pools. A **Mage** gets HP / SP / Umbra / Conc — SP is real for a mage, spells cost it, so it
 keeps its bar and the two guild pools follow. A **Juggernaut** gets HP / SP / Heat / Stim, heat and stims
-as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. A **Shaman** gets HP / SP / Vis / Vis Major, its two pools under the server's own names. A **Necromancer** gets HP / SP / NP, its necro points. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
+as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. A **Shaman** gets HP / SP / Vis / Vis Major, its two pools under the server's own names. A **Necromancer** gets HP / SP / NP, its necro points. A **Priest** gets HP / SP / Mana / Piety. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
 pools, labelled with the server's own names for them — so any guild's bars come out right without
 the plugin having to know that guild exists. On GMCP the Viking and generic sets carry a fifth
 gauge, **Coffin**; the Cyborg set carries it as its fourth.
@@ -1737,6 +1738,7 @@ pools are violet, brass and teal in the order they are listed, heat is orange an
 | `vitals guild bladesinger` | Pin the Bladesinger set regardless. |
 | `vitals guild shaman` | Pin the Shaman set regardless. |
 | `vitals guild necromancer` | Pin the Necromancer set regardless. |
+| `vitals guild priest` | Pin the Priest set regardless. |
 | `vitals guild generic` | Pin the generic set regardless. |
 
 The **Settings** tab has the same choices as buttons, and says which set is active, which feed it's
@@ -2521,6 +2523,37 @@ necromancer figures on the panel, with a line saying which guild it is in now.
 
 A bloodkin, a rage and a used power have not been seen on the wire yet: those rows
 are drawn from the guild's description of them and show whatever the server sends.
+
+---
+
+### 3S Priest — `prhud`
+
+The Priest guild HUD, from the guild's own GMCP feed. It needs Scrye 1.20 or later. Five tabs:
+
+- **Status** — your rank, path, guild level and standing; **mana** and **piety** as bars; how far
+  it is to the next guild level, with the pace per hour and the time left once a couple of minutes
+  have been seen; favor, faith and morale; the last gxp, and what is left of an offering while it
+  runs down. Then the charges — mends, beseech and invincibility, amber when none are left — with
+  the clocks of the mend and cleansing resets, and chariot, heal all and maname as ready, used
+  or locked. Meditating, reciting, strayed and a holy burden get a row only while they are on.
+- **Effects** — everything active on you, with whose protection or where it is when the game says;
+  under it the last eight that have **ended**, with the time, so a dropped protection is seen. An
+  effect that comes back leaves that list. Last, your acolyte (its mana and beseeches) and servant.
+- **Spells** — every attack, healing and miscellaneous spell with its sphere, its reagents and
+  what it costs in sp and mana. A spell above your guild level says which level it needs; one
+  whose reagent has run out is red and says which.
+- **Reagents** — the six lowest as bars, then the whole stock: amber under a quarter of the most
+  you can carry, red when out.
+- **Setup** — paction, hplan, hplan2 and contingency, each with its command and when it fires,
+  the facts of your guild record, and any field the plugin has no row for yet.
+
+`prhud` prints a one-line summary in the output window. Hit points, spell points and the coffin
+are not part of the guild's feed — **3S Vitals** draws them, with mana and piety beside them. A
+character that `gswap`s keeps its last priest figures on the panel, with a line saying which guild
+it is in now.
+
+It was built from one capture of a level 79 priest. An unlocked heal all or maname, a summoned servant
+and a command in hplan2 have not been seen yet: those rows show whatever the server sends.
 
 ---
 
