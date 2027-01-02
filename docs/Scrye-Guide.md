@@ -1059,6 +1059,7 @@ character.
 | `bshud` | 3S Bladesinger |
 | `nchud` | 3S Necromancer |
 | `prhud` | 3S Priest |
+| `wdhud` | 3S Warder |
 | `corpses` | 3S Corpses |
 | `loot` | 3S Loot |
 | `shhud` · `shaman skill` | 3S Shaman |
@@ -1721,7 +1722,7 @@ A Viking gets HP / Seid / Vig / Rad by their own named keys. A **Cyborg** gets H
 power is the resource and heat is what stops you spending it. A **Gentech** gets HP / PU / CPC, its
 two guild pools. A **Mage** gets HP / SP / Umbra / Conc — SP is real for a mage, spells cost it, so it
 keeps its bar and the two guild pools follow. A **Juggernaut** gets HP / SP / Heat / Stim, heat and stims
-as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. A **Shaman** gets HP / SP / Vis / Vis Major, its two pools under the server's own names. A **Necromancer** gets HP / SP / NP, its necro points. A **Priest** gets HP / SP / Mana / Piety. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
+as the percents the guild feed sends. An **Elemental** gets HP / SP / Energy, the guild pool. A **Bladesinger** gets HP / SP / Nekra / Sokra, its two guild pools. A **Shaman** gets HP / SP / Vis / Vis Major, its two pools under the server's own names. A **Necromancer** gets HP / SP / NP, its necro points. A **Priest** gets HP / SP / Mana / Piety. A **Warder** gets HP / Focus / Voids / Boils — no SP bar, since focus is what a warder's weaves cost. None of these have anything in common with each other beyond the package name. **Every other guild** gets HP / SP plus its two guild
 pools, labelled with the server's own names for them — so any guild's bars come out right without
 the plugin having to know that guild exists. On GMCP the Viking and generic sets carry a fifth
 gauge, **Coffin**; the Cyborg set carries it as its fourth.
@@ -1743,6 +1744,7 @@ pools are violet, brass and teal in the order they are listed, heat is orange an
 | `vitals guild shaman` | Pin the Shaman set regardless. |
 | `vitals guild necromancer` | Pin the Necromancer set regardless. |
 | `vitals guild priest` | Pin the Priest set regardless. |
+| `vitals guild warder` | Pin the Warder set regardless. |
 | `vitals guild generic` | Pin the generic set regardless. |
 
 The **Settings** tab has the same choices as buttons, and says which set is active, which feed it's
@@ -2558,6 +2560,32 @@ it is in now.
 
 It was built from one capture of a level 79 priest. An unlocked heal all or maname, a summoned servant
 and a command in hplan2 have not been seen yet: those rows show whatever the server sends.
+
+---
+
+### 3S Warder — `wdhud`
+
+The Warder guild HUD, from the guild's own GMCP feed. It needs Scrye 1.20 or later. Three tabs:
+
+- **Status** — your guild level; **focus** as a bar, with the last change beside it while it is not
+  full; and the **reset** clock, with the time left once it has moved a couple of steps. Then your
+  voids and boils, amber when none are left. While focus is moving, **Focus / min** is the net
+  change over the last minute, spending and regeneration together, and **Empty in** is how long it
+  lasts at that pace — red under a minute — so you can see whether a strategy costs more than you
+  regain. Under that what you are set to (the combat strategy, pwards in order, baijan), what is
+  left to the next guild level with the gxp per hour and the time left, and the darkfriends you
+  have killed, in all and this session.
+- **Skills** — your skills, talents and character levels. The feed sends no maximum for them, so
+  they are numbers and not bars. Talents you have not trained are on a line of their own.
+- **Guild** — the gxp you have to spend on skills, talents and character, with what is already
+  spent; your gxp in all, treasury, box and salutes; and any field the plugin has no row for yet.
+
+`wdhud` prints a one-line summary in the output window. Hit points and the coffin are not part of
+the guild's feed — **3S Vitals** draws them, with focus, voids and boils beside them. A character
+that `gswap`s keeps its last warder figures on the panel, with a line saying which guild it is in now.
+
+It was built from one capture of a level 92 warder. Which gxp goes to what is read from the server's
+field names (`gxp`, `tgxp`, `cgpx`), which the Guild tab shows beside each.
 
 ---
 
