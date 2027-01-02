@@ -60,6 +60,36 @@ public sealed class DrawnPanelPluginTests
     }
 
     [Fact]
+    public void ThePriestPanelIsDrawnFromTheGuildsFeed()
+    {
+        var host = new FakeHost();
+        const string id = "3s-priest";
+        IPluginRuntime rt = new KeraLuaPluginRuntime(new PluginDescriptor(
+            new PluginManifest { Id = id, Name = id }, PluginFolder(id)), host);
+        rt.Load();
+        Assert.Equal(new[] { "Status", "Effects", "Spells", "Reagents", "Setup" },
+                     Assert.Single(host.Panels).Tabs.Select(t => t.Title).ToArray());
+
+        rt.DispatchGmcp("Guild.Progress", """{ "full": 1, "guild": "priest", "guild_level": 79, "guild_level_max": 125, "gxp_pct": 42.020004716981134 }""");
+        rt.DispatchGmcp("Guild.State", """{ "full": 1, "guild": "priest", "mana": 2486, "mana_max": 2550, "mends": { "current": 14, "reset_pct": 18, "max": 14 }, "cleansing": { "beseech": 3, "beseech_max": 3, "reset_pct": 28 } }""");
+        // the guild's own pages: "souls" begins at the end of one and ends at the start of the next
+        rt.DispatchGmcp("Guild.Abilities", """{ "attack1": [ "acidspray", "Celestial", 55, 75, 0, "", "armageddon", "Celestial", 55, 125, 0, "", "chilltouch", "Combat", 30, 80, 0, "", "earthquake", "Partic", 53, 50, 0, "clay, dirt, pebble", "ffire", "Weather", 3, 50, 0, "foxfire", "firestorm", "Partic", 54, 100, 0, "", "flamestrike", "Combat", 43, 80, 0, "", "hammer", "Combat", 6, 40, 0, "tiny hammer", "lstrike", "Weather", 50, 60, 0, "", "mstone", "Combat", 2, 20, 0, "pebble", "paralyze", "Charcom", 32, 60, 0, "dung, lead, silver", "phold", "Celestial", 55, 75, 0, "iron rod", "smite", "Combat", 17, 35, 0, "", "souls", "Combat" ], "full": 1, "pages": 2, "guild": "priest", "page": 1 }""");
+        rt.DispatchGmcp("Guild.Abilities", """{ "attack1": [ 48, 100, 0, "", "sunray", "Weather", 54, 80, 0, "", "twister", "Weather", 53, 80, 0, "", "vtouch", "Mortic", 54, 40, 30, "", "word", "Combat", 10, 50, 0, "" ], "full": 1, "pages": 2, "guild": "priest", "page": 2 }""");
+        for (int i = 0; i < 8; i++) rt.Tick(0.25);
+
+        string S(string key) => host.State.TryGetValue($"plugin.{id}.{key}", out string? v) ? v : "";
+        Assert.Equal("guild level 79 of 125", Assert.Single(HudRows.Entries(S("s.who"))).Note);
+        Assert.Equal("2,486 / 2,550", Assert.Single(HudRows.Meters(S("s.bars")), m => m.Label == "Mana").Caption);
+        Assert.Equal("42.02%", Assert.Single(HudRows.Meters(S("s.bars")), m => m.Label == "Next level").Caption);
+        IReadOnlyList<StatRow> charges = Assert.Single(HudRows.Stats(S("s.charges")));
+        Assert.Equal(("14/14", 0), (charges[0].Value, charges[0].PipsOf));
+        Assert.Equal((3, 3), (charges[1].PipsHave, charges[1].PipsOf));
+        EntryRow souls = Assert.Single(HudRows.Entries(S("p.list")), e => e.Title == "souls");
+        Assert.Equal(("Combat", "100 sp"), (souls.Note, souls.Badge));
+        rt.Dispose();
+    }
+
+    [Fact]
     public void TheNecromancerPanelIsDrawnOnAHostThatSpeaks126()
     {
         Assert.True(ScryeApi.Current >= new Version(1, 26));
