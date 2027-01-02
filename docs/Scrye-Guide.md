@@ -1580,6 +1580,10 @@ now guarded where it used to slip:
   after a teleport) and, if it cannot find the place, relearns from where it stands. The same
   when an exit it has taken twice still reads as never walked. With Auto off this stays quiet —
   you are walking, and the room is yours to explain.
+- **A `look` is not an arrival (2.11.1).** A `look` sent just before a step — 3S Loot's own, which it
+  hides, or yours — prints the header of the room being left. That header no longer confirms the
+  step. And while 3S Corpses and 3S Loot are busy with a corpse, the bot sends no `kill` and takes
+  no step.
 - A direction you type yourself is followed, so a step by hand between the bot's own does not
   leave it believing it is still where it was.
 
