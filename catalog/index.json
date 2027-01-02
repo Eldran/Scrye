@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "ref": "027e38cfd99508ff1655d1f67e018e56de3dc0d7",
-  "base": "https://raw.githubusercontent.com/Eldran/Scrye/027e38cfd99508ff1655d1f67e018e56de3dc0d7/src/Scrye.App/plugins/",
-  "generated": "2026-12-30T16:13:09Z",
+  "ref": "06bb3e49dc910a6bf9913d280cc81e5cc2206e7a",
+  "base": "https://raw.githubusercontent.com/Eldran/Scrye/06bb3e49dc910a6bf9913d280cc81e5cc2206e7a/src/Scrye.App/plugins/",
+  "generated": "2027-01-02T09:03:18Z",
   "plugins": [
     {
       "id": "3k-chaossea",
@@ -884,6 +884,42 @@
       "totalSize": 195936
     },
     {
+      "id": "3s-priest",
+      "name": "3S Priest",
+      "version": "0.1.0",
+      "author": "Joakim",
+      "description": "The Priest guild HUD, fed by the guild's own GMCP feed - Guild.State, Guild.Progress, Guild.Effects, Guild.Assets, Guild.Abilities, Guild.Reagents, Guild.Automation and Guild.Info (3Scapes only). Tabs: Status (rank, path and guild level, mana and piety as bars, how far to the next level with the pace and the time left, favor / faith / morale, mends, beseech and invincibility charges with the reset clocks, chariot / heal all / maname), Effects (what is active now, what has ended and when, the acolyte and the servant), Spells (every spell with its sphere, cost and reagents, red when a reagent has run out), Reagents (the lowest as bars, then the whole stock) and Setup (paction, hplan, hplan2 and contingency, the guild facts, and any field the plugin has no row for). 'prhud' prints a one-line summary. Hit points, spell points and the coffin are Char.Vitals - 3S Vitals draws them, with mana and piety beside them. Another guild's same-named packages are ignored. 0.1.0: built from one capture of a level 79 priest of Galan; an unlocked heal all or maname, a summoned servant and an hplan2 command have not been seen yet.",
+      "mudIds": [
+        "*"
+      ],
+      "feeds": [
+        "gmcp"
+      ],
+      "lang": "lua",
+      "requires": ">=1.26 <2.0",
+      "permissions": [
+        "state.read",
+        "state.write",
+        "timers.manage",
+        "aliases.manage",
+        "ui.panels"
+      ],
+      "folder": "3s-priest",
+      "files": [
+        {
+          "path": "main.lua",
+          "sha256": "6ed902b7dd7f2c225ec1ccd728e73bc2b791668040bf858eb0c5bc96f364eb02",
+          "size": 31699
+        },
+        {
+          "path": "plugin.json",
+          "sha256": "c4bd2a30c5698a4d346278d6175e9d69630e8af0387683a9a9db1dd282a18275",
+          "size": 1518
+        }
+      ],
+      "totalSize": 33217
+    },
+    {
       "id": "3s-raid-gmcp",
       "name": "3S Auto-Raid (GMCP)",
       "version": "2.4.0",
@@ -1170,9 +1206,9 @@
     {
       "id": "3s-vitals",
       "name": "3S Vitals",
-      "version": "2.7.0",
+      "version": "2.8.0",
       "author": "Joakim",
-      "description": "Compact vitals HUD: stat gauges plus the current enemy and its health, now with a Settings tab. Works on both feeds: GMCP (3Scapes - Char.Vitals + Guild.State, enemy from Char.Combat, plus a Coffin gauge) and MIP (3K, or 3S with MIP on - the classic character./vik./enemy. paths). A Viking gets HP / Seid / Vig / Rad by their drift-proof named keys; every other guild gets HP / SP plus its two guild pools labelled with the server's own names for them (guild.info gp1_name/gp2_name), so any guild's bars come out right without the plugin knowing the guild. A Cyborg gets HP / Power / Heat, a Gentech HP / PU / CPC, a Mage HP / SP / Umbra / Conc (2.1.0), a Juggernaut HP / SP / Heat / Stim (2.2.0), an Elemental HP / SP / Energy (2.3.0), a Bladesinger HP / SP / Nekra / Sokra (2.4.0), a Shaman HP / SP / Vis / Vis Major, the two pools under the server's own names (2.5.0), and a Necromancer HP / SP / NP, its necro points (2.6.0). Settings pins Auto / Viking / Cyborg / Gentech / Mage / Juggernaut / Elemental / Bladesinger / Shaman / Necromancer / Generic ('vitals guild ...' works too). 2.7.0: the bars are drawn like the guild panels' - light when full and darker the lower they get, with the numbers beside them. HP is green, SP blue, the enemy red, and the guild's pools, heat and the coffin each have a colour of their own (Scrye 1.20 or later; an older one keeps the plain bars).",
+      "description": "Compact vitals HUD: stat gauges plus the current enemy and its health, now with a Settings tab. Works on both feeds: GMCP (3Scapes - Char.Vitals + Guild.State, enemy from Char.Combat, plus a Coffin gauge) and MIP (3K, or 3S with MIP on - the classic character./vik./enemy. paths). A Viking gets HP / Seid / Vig / Rad by their drift-proof named keys; every other guild gets HP / SP plus its two guild pools labelled with the server's own names for them (guild.info gp1_name/gp2_name), so any guild's bars come out right without the plugin knowing the guild. A Cyborg gets HP / Power / Heat, a Gentech HP / PU / CPC, a Mage HP / SP / Umbra / Conc (2.1.0), a Juggernaut HP / SP / Heat / Stim (2.2.0), an Elemental HP / SP / Energy (2.3.0), a Bladesinger HP / SP / Nekra / Sokra (2.4.0), a Shaman HP / SP / Vis / Vis Major, the two pools under the server's own names (2.5.0), a Necromancer HP / SP / NP, its necro points (2.6.0), and a Priest HP / SP / Mana / Piety (2.8.0). Settings pins Auto / Viking / Cyborg / Gentech / Mage / Juggernaut / Elemental / Bladesinger / Shaman / Necromancer / Priest / Generic ('vitals guild ...' works too). 2.7.0: the bars are drawn like the guild panels' - light when full and darker the lower they get, with the numbers beside them. HP is green, SP blue, the enemy red, and the guild's pools, heat and the coffin each have a colour of their own (Scrye 1.20 or later; an older one keeps the plain bars).",
       "mudIds": [
         "*"
       ],
@@ -1192,16 +1228,16 @@
       "files": [
         {
           "path": "main.lua",
-          "sha256": "b0da0ecfef8a86662f0572a029468b2d4208d2b37b29713e6886353b94ebc8f7",
-          "size": 23376
+          "sha256": "756e715a7ea82a59bb217264f54524ec4d74b812267a61f568f1f570b71e2222",
+          "size": 24504
         },
         {
           "path": "plugin.json",
-          "sha256": "589b2aff2f21c2fd8821a4f89cd0796324bf4dee9d5a57e50026978f7e0fb881",
-          "size": 1776
+          "sha256": "7db3280cbff8c8c2d07112fe0a62a640a30a875dfdb7eaaff1386f652e268270",
+          "size": 1826
         }
       ],
-      "totalSize": 25152
+      "totalSize": 26330
     },
     {
       "id": "3s-warfields",
