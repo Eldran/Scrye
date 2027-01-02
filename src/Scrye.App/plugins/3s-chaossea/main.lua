@@ -217,6 +217,20 @@ local map_serial = 1           -- bumped on every GRAPH change (rooms/exits), no
                                -- the wasm pathfinder caches the graph keyed on this
 
 local cs_flags = { item = false, gold = false, player = false }
+-- (2.11.1) Two more kept there. `handing`: corpses being dealt with by 3S Corpses / 3S Loot -
+-- nothing is attacked and no step goes out until they are done. `looks`: every 'look' at the
+-- room sent to the MUD, by you or any plugin, whose header has not printed yet. Commands are
+-- answered in the order they went out, so `seq` counts looks and steps alike and tells whose
+-- header the next one is.
+cs_flags.handing, cs_flags.looks, cs_flags.seq = 0, {}, 0
+-- Is the header that has just printed the answer to a look, not to our step? Uses the look up.
+function cs_flags.look_answered(step_out, step_seq)
+  local q = cs_flags.looks
+  while q[1] and now - q[1].at > 10 do table.remove(q, 1) end     -- never answered
+  if not q[1] or (step_out and q[1].seq > (step_seq or 0)) then return false end
+  table.remove(q, 1)
+  return true
+end
 -- Has Room.Contents spoken for the room we are standing in? It arrives BEFORE the MUD
 -- prints the same contents as text, so when it has, the '=M=' / '=P=' / '=A|W|I=' triggers
 -- are redundant and must not run: they would set the same flags a second time from lines
@@ -901,8 +915,11 @@ cs_advance = function()
   -- fine and long routes drifted, which is why it only happened sometimes.
   if not armed then return end
   if now < hold_until then return end      -- the line is being let go quiet: the ticker resumes
+  if cs_flags.handing > 0 then return end  -- the corpse first: the kill after it resumes the walk
   armed = false
   plan.awaiting = true
+  cs_flags.seq = cs_flags.seq + 1
+  plan.seq = cs_flags.seq
   plan.sent_at = now            -- anything older than this is not what is printing
   plan.answered = nil           -- no prompt since THIS step went out (see cs_step_timeout)
   plan.lag_said = nil
@@ -1254,6 +1271,7 @@ end
 local function cs_no_mob(name)
   if not (enabled and fighting) then return end
   if name ~= killname then return end      -- only OUR target counts as room-clear
+  if cs_flags.handing > 0 then return end  -- the corpse is being dealt with: we ask again after it
   if in_combat() then return end           -- something is still hitting us
   -- Nothing here answers to the keyword, nothing was fought here, and the room still lists
   -- a monster: that one is not what we hunt (see `companion`).
@@ -1305,14 +1323,20 @@ local function hand_over(who, event, data, fn)
   poll()
 end
 local function corpse_handoff(fn)
+  cs_flags.handing = cs_flags.handing + 1
   scrye.emit("merc.bury", "{}")            -- 3S Mercenary, before anybody touches the corpse
   hand_over(CORPSE, "corpse.kill", '{ "bot": "3s-chaossea", "loot": 1 }', function()
-    hand_over(LOOT, "loot.kill", '{ "bot": "3s-chaossea" }', fn)
+    hand_over(LOOT, "loot.kill", '{ "bot": "3s-chaossea" }', function()
+      cs_flags.handing = cs_flags.handing - 1
+      idle_fight_prompts = 0
+      return fn()
+    end)
   end)
 end
 
 local function cs_after_kill()
   if not (enabled and fighting) then return end
+  if cs_flags.handing > 0 then return end   -- another fell meanwhile: its own hand-over ends here too
   if in_combat() then
     -- still fighting the next one: check again soon instead of giving up
     scrye.after(2, cs_after_kill)
@@ -2333,6 +2357,17 @@ local function on_sea_header(exitstr)
     if d then set[d] = true end
   end
   if F.on and not (plan and plan.awaiting) then F.header(keys, set) return end
+  -- THE ANSWER TO A LOOK (2.11.1). A 'look' that went out before our step is answered before
+  -- it, with the header of the room we are leaving - 3S Loot sends one after a wrap, its
+  -- output hidden. Taken for the arrival it put the bot a room ahead, and every step after
+  -- was confirmed by the one before (Goran's log, 2 Jan 2027). A header still owed by a room
+  -- GMCP has described is that room's, and comes before any look sent from it.
+  local owes = cs_flags.owed and now - cs_flags.owed.at <= 5
+  local out = plan and plan.awaiting
+  if not owes and cs_flags.look_answered(out, out and plan.seq) and out then
+    trail(string.format("  header (%s) answers a look sent before the step: not an arrival", exits_word(keys)))
+    return
+  end
   obs.exits = set
   obs.exits_at = now
   if lost then lost_check(false) end
@@ -2490,7 +2525,7 @@ local function cs_on_prompt()
       MOBS.fought = true
       fighting = true
       idle_fight_prompts = 0
-    elseif fighting then
+    elseif fighting and cs_flags.handing == 0 then
       -- flagged as fighting but MIP says no enemy (mob fled / killed by
       -- someone else): after a few prompts, probe the room to recover
       idle_fight_prompts = idle_fight_prompts + 1
@@ -2926,6 +2961,7 @@ local function cs_watchdog()
     idle_ticks = 0
     return
   end
+  if cs_flags.handing > 0 then stuck_since = nil ; return end   -- busy with the corpse, not stuck
   if fighting and not in_combat() then
     -- fight flag stuck but the mud says no enemy (missed killblow, fled mob...)
     stuck_since = stuck_since or now
@@ -3860,8 +3896,14 @@ scrye.onCommand(function(text)
   first = first:lower()
   -- Following: a header you asked for yourself is the same room shown again, not an arrival.
   -- (Of the room, that is: 'look at corpse', which 3S Loot sends after every kill, shows no header.)
-  if F.on and (first == "l" or first == "look" or first == "glance" or first == "gl")
-     and not tostring(text):find("^%s*%S+%s+%S") then F.looked = now end
+  if (first == "l" or first == "look" or first == "glance" or first == "gl")
+     and not tostring(text):find("^%s*%S+%s+%S") then
+    if F.on then F.looked = now
+    elseif enabled then
+      cs_flags.seq = cs_flags.seq + 1
+      cs_flags.looks[#cs_flags.looks + 1] = { at = now, seq = cs_flags.seq }
+    end
+  end
   if DELTA[first] and not (plan and plan.awaiting) then
     -- The search walk's own step, seen coming back through here: already accounted for.
     if lost and lost.echo == SHORT_DIR[first] then lost.echo = nil ; return end

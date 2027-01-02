@@ -3743,6 +3743,91 @@ do
   scrye.emit = plain
 end
 
+-- A `look` SENT BEFORE THE STEP IS NOT ITS ARRIVAL (2.11.1; Goran's log, 2 Jan 2027). 3S Loot
+-- looks at the ground after a wrap, its output hidden; the bot, tired of waiting for a fight
+-- that was over, had put its own 'kill mutant' in between, was told the room was clear, and
+-- stepped. The look's header then confirmed that step and every step after was one behind.
+(function()
+  local function event(ev, data) for _, h in ipairs(event_hooks) do if h.ev == ev then h.fn(data, "3s-loot") end end end
+  local function kills() local n = 0 ; for _, c in ipairs(sent) do if c == "kill mutant" then n = n + 1 end end ; return n end
+  local function at(x, y) clear() ; csg("debug_all") ; return said("Current position " .. x .. " " .. y .. " 0") end
+  local function start(ex)
+    fresh_client() ; dofile(PLUGIN) ; csg("enable") ; csg("auto on")
+    header(ex) ; sent = {}
+  end
+
+  -- the look first, then the step
+  start("e")
+  cmd("look") ; prompt()
+  check(sent[1] == "e", "look: (the step goes out behind it)")
+  header("e")                                  -- the look's answer: the room we are leaving
+  prompt()
+  check(#sent == 1 and at(0, 0), "look: a header asked for before the step does not confirm it")
+  header("e,s,w")
+  check(at(1, 0), "look: ...the next one does")
+  clear() ; csg("debug_all")
+  check(said("[ 1 0 ] : ") and not said("blocked"), "look: ...and that room is the one written there")
+
+  -- the step first, then the look: the first header is the arrival, the second the look's
+  start("e")
+  prompt() ; cmd("look")
+  header("w,e") ; check(at(1, 0), "look: sent after the step, it does not hide the arrival")
+  sent = {} ; prompt()
+  check(sent[1] == "e", "look: (the next step is out)")
+  header("w,e") ; check(at(1, 0), "look: its own header, a step later, confirms nothing")
+  header("w") ; check(at(2, 0), "look: ...and the real arrival does")
+
+  -- answered with no step out, it is used up
+  start("e")
+  cmd("look") ; header("e") ; prompt() ; header("w,e")
+  check(at(1, 0), "look: one already answered is not held against the next step")
+  -- looking AT something prints no header; an old look is forgotten
+  start("e")
+  cmd("look at corpse") ; prompt() ; header("w,e")
+  check(at(1, 0), "look: 'look at corpse' is no look at the room")
+  start("e")
+  cmd("look") ; for _ = 1, 11 do tick() end
+  if #sent == 0 then prompt() end
+  header("w,e")
+  check(at(1, 0), "look: one that was never answered is forgotten")
+  -- GMCP told the arrival before the look was sent: its own header is still the first to come
+  start("e")
+  prompt() ; room('{ "exits": { "w": 1, "e": 0 }, "name": "Layer one of the Sea of Chaos", "num": 1 }') ; arm()
+  cmd("look") ; sent = {} ; prompt()
+  check(sent[1] == "e", "look: (a second step is out)")
+  header("w,e") ; header("w,e")
+  check(at(1, 0), "look: the arrival's own header and then the look's, neither is the next room")
+  header("w") ; check(at(2, 0), "look: ...which comes after them")
+
+  -- ...also when that first header prints with no step out: the look is still owed its own
+  start("e")
+  prompt() ; room('{ "exits": { "w": 1, "e": 0 }, "name": "Layer one of the Sea of Chaos", "num": 1 }') ; arm()
+  cmd("look") ; header("w,e") ; sent = {} ; prompt()
+  check(sent[1] == "e", "look: (the step goes out between the two headers)")
+  header("w,e") ; check(at(1, 0), "look: the second is still known for the look's")
+  header("w") ; check(at(2, 0), "look: ...and the third for the arrival")
+
+  -- while the corpse is being dealt with the bot keeps its hands still
+  into_fight()
+  local plain = scrye.emit
+  scrye.emit = function(k, v) plain(k, v) ; if k == "loot.kill" then event("loot.busy", "{}") end end
+  fire_trigger("killing blow", "a chaos mutant") ; combat(CC_END)
+  sent = {}
+  for _ = 1, 8 do prompt() end
+  for _ = 1, 9 do tick() end
+  check(kills() == 0 and #sent == 0, "hand-over: no 'kill' to see whether the fight is over while the loot is picked up (" .. #sent .. " sent)")
+  fire_trigger("There is no", "mutant") ; prompt() ; fire_timers() ; prompt()
+  check(#sent == 0, "hand-over: nor a step, though something else says the room is clear")
+  csg("step") ; prompt()
+  check(#sent == 0, "hand-over: not even one asked for with 'cs step': it waits its turn")
+  event("loot.done", "{}")
+  for _ = 1, 4 do fire_timers() end
+  check(kills() >= 1, "hand-over: done, and the room is checked for another")
+  sent = {} ; fire_trigger("There is no", "mutant") ; fire_timers()
+  check(#sent == 1, "hand-over: ...and then the walk goes on (" .. table.concat(sent, " ") .. ")")
+  scrye.emit = plain
+end)()
+
 check(not glanced, "!glance is never sent, all suite long")
 
 -- ============================================================
