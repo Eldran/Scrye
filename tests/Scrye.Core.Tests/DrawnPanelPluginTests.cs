@@ -90,6 +90,30 @@ public sealed class DrawnPanelPluginTests
     }
 
     [Fact]
+    public void TheWarderPanelIsDrawnFromTheGuildsFeed()
+    {
+        var host = new FakeHost();
+        const string id = "3s-warder";
+        IPluginRuntime rt = new KeraLuaPluginRuntime(new PluginDescriptor(
+            new PluginManifest { Id = id, Name = id }, PluginFolder(id)), host);
+        rt.Load();
+        Assert.Equal(new[] { "Status", "Skills", "Guild" },
+                     Assert.Single(host.Panels).Tabs.Select(t => t.Title).ToArray());
+
+        rt.DispatchGmcp("Guild.Info", """{ "gp2_name": "Voids", "next_reset": 81, "voids": { "current": 3, "max": 3 }, "gxp": { "total": 482747511, "gtnl": 4835604, "spent": 247749815, "to_spend": 10164396 }, "cstrat": "assist balefire", "boils": { "current": 10, "max": 10 }, "gp1_name": "Focus", "full": 1, "guild": "warder" }""");
+        rt.DispatchGmcp("Guild.State", """{ "bars": { "gp1_max": 850, "gp2_max": 3, "gp1": 743, "gp2": 0 }, "focus": { "current": 743, "delta": -107, "max": 850 }, "skills": { "blade": 20, "dodge": 10, "speed": 5, "sedai_healing": 10 }, "guild": "warder" }""");
+        for (int i = 0; i < 8; i++) rt.Tick(0.25);
+
+        string S(string key) => host.State.TryGetValue($"plugin.{id}.{key}", out string? v) ? v : "";
+        Assert.Equal("743 / 850   -107", Assert.Single(HudRows.Meters(S("s.bars")), m => m.Label == "Focus").Caption);
+        IReadOnlyList<StatRow> pools = Assert.Single(HudRows.Stats(S("s.tiles")));
+        Assert.Equal(("0/3", 0, 3), (pools[0].Value, pools[0].PipsHave, pools[0].PipsOf));
+        Assert.Equal((10, 10), (pools[1].PipsHave, pools[1].PipsOf));
+        Assert.Equal(new[] { 3, 1 }, HudRows.Stats(S("k.skills")).Select(g => g.Count).ToArray());   // three to a row
+        rt.Dispose();
+    }
+
+    [Fact]
     public void TheNecromancerPanelIsDrawnOnAHostThatSpeaks126()
     {
         Assert.True(ScryeApi.Current >= new Version(1, 26));
