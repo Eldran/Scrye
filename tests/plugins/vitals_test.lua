@@ -169,7 +169,7 @@ do
   local labels = {}
   for _, b in ipairs(btns or {}) do labels[#labels + 1] = b.text end
   local joined = table.concat(labels, ",")
-  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Shaman,Necromancer,Generic",
+  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Shaman,Necromancer,Priest,Generic",
     "settings: a button per guild set, Auto first (got " .. joined .. ")")
 end
 btns[2].action()   -- "Viking"
@@ -537,6 +537,30 @@ do
   fresh_client(); dofile(PLUGIN)
   set_alias("necromancer")
   check(gauge("HP") ~= nil and gauge("NP") == nil and mode():find("Generic", 1, true) ~= nil, "necromancer: pinned on MIP falls back to the generic set")
+end
+
+-- =====================================================================
+-- Priest (capture: Whiskey, 2 Jan 2027)
+do
+  fresh_client(); dofile(PLUGIN)
+  state["char.vitals.hp"] = 2954
+  state["guild.state.guild"] = "priest"
+  prompt()
+  local order = {}
+  for _, g in ipairs(gauges()) do order[#order + 1] = g.text end
+  check(table.concat(order, ",") == "HP,SP,Mana,Piety,Coffin,Enemy", "priest: HP, SP, Mana, Piety, Coffin, then the enemy (" .. table.concat(order, ",") .. ")")
+  check(gauge("Mana").value == "guild.state.mana" and gauge("Mana").max == "guild.state.mana_max"
+    and gauge("Piety").value == "guild.state.piety" and gauge("Piety").max == "guild.state.piety_max", "priest: the pools are bound to Guild.State")
+  check(mode():find("Priest", 1, true) and mode():find("auto", 1, true), "priest: the Settings line names the set (" .. mode() .. ")")
+  state["guild.state.guild"] = "druid" ; prompt()
+  check(gauge("Mana") == nil and gauge("GP1") ~= nil, "priest: another guild's character gets its own set")
+  set_alias("priest")
+  check(gauge("Mana") ~= nil and store["guild"] == "priest", "priest: 'vitals guild priest' pins it")
+  local pat = ""
+  for _, a in ipairs(aliases) do if tostring(a.pattern):find("^%^vitals guild ") then pat = a.pattern end end
+  check(pat:find("|priest|", 1, true) ~= nil, "priest: the alias takes 'vitals guild priest'")
+  fresh_client(); dofile(PLUGIN) ; set_alias("priest")
+  check(gauge("HP") ~= nil and gauge("Mana") == nil, "priest: pinned on MIP falls back to the generic set")
 end
 
 -- =====================================================================
