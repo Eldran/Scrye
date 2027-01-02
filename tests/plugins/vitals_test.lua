@@ -169,7 +169,7 @@ do
   local labels = {}
   for _, b in ipairs(btns or {}) do labels[#labels + 1] = b.text end
   local joined = table.concat(labels, ",")
-  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Shaman,Necromancer,Priest,Generic",
+  check(joined == "Auto,Viking,Cyborg,Gentech,Mage,Juggernaut,Elemental,Bladesinger,Shaman,Necromancer,Priest,Warder,Generic",
     "settings: a button per guild set, Auto first (got " .. joined .. ")")
 end
 btns[2].action()   -- "Viking"
@@ -561,6 +561,31 @@ do
   check(pat:find("|priest|", 1, true) ~= nil, "priest: the alias takes 'vitals guild priest'")
   fresh_client(); dofile(PLUGIN) ; set_alias("priest")
   check(gauge("HP") ~= nil and gauge("Mana") == nil, "priest: pinned on MIP falls back to the generic set")
+end
+
+-- =====================================================================
+-- Warder (capture: Rocky, 2 Jan 2027)
+do
+  fresh_client(); dofile(PLUGIN)
+  state["char.vitals.hp"] = 5188
+  state["guild.state.guild"] = "warder"
+  prompt()
+  local order = {}
+  for _, g in ipairs(gauges()) do order[#order + 1] = g.text end
+  check(table.concat(order, ",") == "HP,Focus,Voids,Boils,Coffin,Enemy", "warder: HP, Focus, Voids, Boils, Coffin, then the enemy (" .. table.concat(order, ",") .. ")")
+  check(gauge("Focus").value == "guild.state.focus.current" and gauge("Focus").max == "guild.state.focus.max"
+    and gauge("Voids").value == "guild.state.bars.gp2" and gauge("Voids").max == "guild.state.bars.gp2_max"
+    and gauge("Boils").value == "guild.info.boils.current" and gauge("Boils").max == "guild.info.boils.max", "warder: the pools and where they come from")
+  check(mode():find("Warder", 1, true) and mode():find("auto", 1, true), "warder: the Settings line names the set (" .. mode() .. ")")
+  state["guild.state.guild"] = "druid" ; prompt()
+  check(gauge("Focus") == nil and gauge("GP1") ~= nil, "warder: another guild's character gets its own set")
+  set_alias("warder")
+  check(gauge("Focus") ~= nil and store["guild"] == "warder", "warder: 'vitals guild warder' pins it")
+  local pat = ""
+  for _, a in ipairs(aliases) do if tostring(a.pattern):find("^%^vitals guild ") then pat = a.pattern end end
+  check(pat:find("|warder|", 1, true) ~= nil, "warder: the alias takes 'vitals guild warder'")
+  fresh_client(); dofile(PLUGIN) ; set_alias("warder")
+  check(gauge("HP") ~= nil and gauge("Focus") == nil, "warder: pinned on MIP falls back to the generic set")
 end
 
 -- =====================================================================
